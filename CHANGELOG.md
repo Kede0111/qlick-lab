@@ -40,6 +40,22 @@ their files (`docs/q-formats.md`).
 - **QLab's developments before the import**: Import's grid, its loupe and the import's progress show each photograph
   as QLab developed it (its active version, through the lab's engine, in the background; the camera's preview until
   it's ready), with the name of its recipe. The loupe can show the camera's preview beside it (`\`).
+- **Auto White Balance finds each photograph's own**: it used to fall back on the camera's preview, already balanced,
+  and seemed to do nothing. Each RAW is now read As Shot first and balanced once; one opened before its turn in a
+  batch gets its own as soon as it's developed.
+- **Import's Type menu**: beside Show, when a source holds more than one kind of file (RAW, JPEG, TIFF…), show one kind
+  only, or check one kind alone (RAW Only, JPEG Only…), which also sets the RAW + JPEG choice for pairs. Each frame
+  keeps its own check.
+- **Leave in Place takes only what's checked**: 10 photographs checked out of a folder of 200 now bring 10 into the
+  Archive, not 200. The others are kept out of the lab (the files are untouched) and come back when checked later;
+  Restore Removed Photos brings the rest.
+- **The Library opens on the photograph in hand**: from the Lab or Print, ⌘1 shows the Folder, Box or Archive it was
+  opened from, the photograph selected and in view.
+- **Lighter exports**: HEIF has its own quality (90, at most 95; at 100 it weighed twice the RAW), JPEG starts at 92,
+  the first format is JPEG and TIFF starts at 8 bits, compressed without loss (Deflate). Every file carries a print
+  resolution (300 ppi) and, inside it, its film, paper, recipe, stars and the photographer's words. Print offers the
+  lab's three orders (Proof, Scan, Print), and the line over Export gives the file's estimated weight. Batches keep
+  every encoding choice (they dropped sharpening and metadata).
 
 ## 0.2.0 — the lab in three parts
 
