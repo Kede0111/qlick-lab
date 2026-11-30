@@ -24,5 +24,10 @@ QlickLab.xcodeproj/project.xcworkspace/xcuserdata/
 # Photographs and reference pictures kept beside the project, never published
 /Photos/
 
-# Local editor state
+# Local working notes, never published.
 /.claude/
+/CLAUDE.md
+/AGENTS.md
+/docs/handoff/
+/docs/audit-*.md
+/docs/performance/
