@@ -205,11 +205,13 @@ extension LabState {
     static var oneStockPerRoll: Bool { UserDefaults.standard.bool(forKey: oneStockKey) }
 
     /// A Roll's look chosen from its menu: kept on the Roll and given to its photographs.
-    func setRollLook(_ look: String, of holder: Holder) {
+    /// nil takes the look off the Roll: photographs put in it later get none, and those in it keep their development.
+    func setRollLook(_ look: String?, of holder: Holder) {
         guard case .roll(let id, let box) = holder else { return }
         projects.changeBox(box) { b in
             if let i = b.rolls.firstIndex(where: { $0.id == id }) { b.rolls[i].look = look }
         }
+        guard let look else { return }
         let photos = projects.frames(of: holder).map { URL(fileURLWithPath: $0, isDirectory: false) }
         model.labApplyLook(look, to: photos)
     }

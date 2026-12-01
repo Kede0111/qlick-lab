@@ -188,7 +188,24 @@ struct ContactSheetRenderer {
         }
         drawEdgePrint(context, index: index, content, window: window)
         drawLabel(context, content, picture: content.image == nil ? window : pictureRect(index, content))
+        drawEdited(context, content, picture: content.image == nil ? window : pictureRect(index, content))
         drawStack(context, content, picture: content.image == nil ? window : pictureRect(index, content))
+    }
+
+    /// Qlick Lab: an edited photograph's red dot at the picture's top right, as in the grid and the strip
+    /// (`PhotoMarks`), with a dark rim so it reads on a bright sky.
+    func drawEdited(_ context: CGContext, _ content: SheetFrameContent, picture: CGRect) {
+        guard content.edited else { return }
+        let diameter = min(max(layout.frame.width * 0.045, 6), 10)
+        let inset = max(diameter * 0.9, 5)
+        let dot = CGRect(x: picture.maxX - inset - diameter, y: picture.minY + inset, width: diameter, height: diameter)
+        context.saveGState()
+        context.setFillColor(palette.pencil)
+        context.fillEllipse(in: dot)
+        context.setStrokeColor(CGColor(gray: 0, alpha: 0.45))
+        context.setLineWidth(max(diameter * 0.1, 0.75))
+        context.strokeEllipse(in: dot.insetBy(dx: 0.4, dy: 0.4))
+        context.restoreGState()
     }
 
     /// A stack's badge at the picture's bottom right: two cards and how many, filled while it's closed.

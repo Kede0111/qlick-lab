@@ -206,6 +206,21 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertThrowsError(try patch.applied(to: newer))
     }
 
+    /// A recipe forgotten (Reset Edits, Recipe › None) leaves the variant naming none: its name and QLab's
+    /// reference both go. A new name also drops the reference, which named the recipe before.
+    func testForgettingARecipeDropsItsNameAndReference() throws {
+        let raw = try json(#"{"qsidecar": 1, "defaultsVersion": 1, "app": "QLab 1.4", "variants": [{"id": "v", "rating": 3, "recipe": "Portra", "recipeRef": {"id": "ID-PORTRA"}}]}"#)
+        let forgotten = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, recipe: .some(nil), defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(forgotten["variants"].array[0]["recipe"], .null)
+        XCTAssertEqual(forgotten["variants"].array[0]["recipeRef"], .null)
+        XCTAssertEqual(forgotten["variants"].array[0]["rating"], .number(3), "the rest stays")
+        let renamed = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, recipe: .some("Gold"), defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(renamed["variants"].array[0]["recipe"], .string("Gold"))
+        XCTAssertEqual(renamed["variants"].array[0]["recipeRef"], .null)
+        let untouched = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, rating: 4, defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(untouched["variants"].array[0]["recipeRef"]["id"], .string("ID-PORTRA"), "a change without a recipe leaves the reference")
+    }
+
     func testStoreWritesAtomicallyQueuesReadsAndRemovesEmptySidecars() async throws {
         let table = try table
         let dir = try folder()
@@ -561,6 +576,61 @@ final class SidecarFormatTests: XCTestCase {
         undo.undo()
         try await waitUntil { !FileManager.default.fileExists(atPath: file.path) }
         model.undoManager = nil
+    }
+
+    /// The film card's recipe can be taken off: Recipe › None develops the photograph as a new one (its framing
+    /// kept), Reset Edits forgets the recipe with the edits, and undo brings the recipe back each time.
+    func testRemovingOrResettingARecipeForgetsItAndUndoBringsItBack() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = try fixture(in: dir, "photo.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(photo)
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+        defer { model.undoManager = nil }
+        let recipe = dir.appendingPathComponent("Portra.qrecipe")
+        func step(_ change: () -> Void) { undo.beginUndoGrouping(); change(); undo.endUndoGrouping() }
+        func expectStoredRecipe(_ expected: JSONValue, line: UInt = #line) async throws {
+            await store.flush()
+            let stored = try XCTUnwrap(store.read(photo: photo)).raw["variants"].array.first?["recipe"] ?? .null
+            XCTAssertEqual(stored, expected, line: line)
+        }
+
+        // A recipe's look, noted as a recipe applied is, and a rotation of the photograph's own.
+        step {
+            model.chooseFilm("kodak_portra_400")
+            model.set("prep.contrast", .number(25))
+            model.set("io.rotate_cw", .number(1))
+            model.notePresetApplied(recipe)
+        }
+        XCTAssertEqual(model.appliedPreset, recipe)
+        await model.flushSidecars()
+        try await expectStoredRecipe(.string("Portra"))
+
+        // None: the lab's own development, the rotation kept, no recipe named.
+        step { model.removeRecipe() }
+        XCTAssertNil(model.appliedPreset)
+        XCTAssertEqual(model.film, model.newPhotoFilm)
+        XCTAssertEqual(model.value("prep.contrast"), model.defaultValue("prep.contrast"))
+        XCTAssertEqual(model.value("io.rotate_cw"), .number(1))
+        try await expectStoredRecipe(.null)
+        undo.undo()
+        XCTAssertEqual(model.appliedPreset, recipe)
+        XCTAssertEqual(model.film, "kodak_portra_400")
+        XCTAssertEqual(model.value("prep.contrast"), .number(25))
+        try await expectStoredRecipe(.string("Portra"))
+
+        // Reset Edits forgets it too; undo puts the file back as it was, recipe included.
+        step { model.resetEdits(of: [photo]) }
+        XCTAssertNil(model.appliedPreset)
+        await model.flushSidecars()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path), "as never edited")
+        undo.undo()
+        try await expectStoredRecipe(.string("Portra"))
+        XCTAssertEqual(model.value("prep.contrast"), .number(25))
     }
 
     /// The automatic brightness match is no edit: opening a photograph and

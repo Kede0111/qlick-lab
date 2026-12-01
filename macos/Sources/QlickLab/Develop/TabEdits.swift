@@ -206,3 +206,42 @@ struct TabEditsList: View {
         .onChange(of: edits.isEmpty) { _, empty in if empty { dismiss() } }
     }
 }
+
+// MARK: Reset Edits
+
+/// Qlick Lab: the foot of the Lab panel: how many edits the photograph holds, and Reset Edits (⇧⌘R), always in view
+/// under the tab's settings. It develops the photograph again as a new one: no recipe, no crop, no rotation.
+struct ResetEditsBar: View {
+    let model: EditorModel
+
+    var body: some View {
+        // Only what Reset Edits resets: Print's output settings (the export colour space) are not counted, as
+        // Reset Edits keeps them.
+        let edits = [InspectorTab.prep, .lab].map { InspectorEdits.count($0, model) }.reduce(0, +)
+        let edited = model.source != nil && (model.openPhotographEdited || model.appliedPreset != nil)
+        HStack(spacing: 10) {
+            if edits > 0 {
+                Text(edits == 1 ? "1 edit" : "\(edits) edits").font(Theme.ui(11)).monospacedDigit().foregroundStyle(Theme.dim)
+            }
+            Spacer(minLength: 0)
+            Button { model.resetEdits(of: model.sourceItem.map { [$0] }) } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .semibold))
+                    Text("Reset Edits").font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(Color(white: edited ? 0.9 : 0.45))
+                .padding(.horizontal, 12).frame(height: 26)
+                .background(Capsule().fill(Color.white.opacity(0.06)))
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.07), lineWidth: 1))
+                .contentShape(Capsule())
+            }
+            .buttonStyle(InkPressStyle())
+            .disabled(!edited || !model.canChangeEdits)
+            .help("Develops this photograph again as a new one: no recipe, every setting at its default, no crop or rotation (⇧⌘R). You can undo this.")
+            .accessibilityLabel("Reset Edits")
+        }
+        .padding(.horizontal, Theme.Size.gutter)
+        .frame(height: 40)
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
+    }
+}

@@ -676,6 +676,12 @@ private struct PresetRow: View {
             Menu {
                 let recipes = model.listedPresets
                 let favourites = recipes.filter(model.lab.isFavourite(recipe:))
+                // Qlick Lab: back to no recipe: the lab's own development, the photograph's framing kept.
+                Button { model.removeRecipe() } label: {
+                    if name == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                .disabled(name == nil)
+                Divider()
                 if recipes.isEmpty { Text("No recipes yet") }
                 if !favourites.isEmpty {
                     Section("Favourites") { ForEach(favourites) { preset in item(preset) } }

@@ -87,7 +87,9 @@ extension EditorModel {
                     next.film = film; next.paper = paper; next.params = result["params"]
                     if let develop = recipeDevelop(text) { next = develop.applied(to: next, photo: snapshot) }
                     apply(next, action: "Apply Recipe “\(preset.name)”")
+                    let previous = appliedPreset
                     notePresetApplied(preset.url)
+                    if let item = sourceItem { registerRecipeUndo(item, previous: previous) }
                     status = "Applied recipe “\(preset.name)”"
                     return
                 }
@@ -315,6 +317,49 @@ extension EditorModel {
 
     func forgetApplied(_ preset: URL) {
         appliedPresets = appliedPresets.filter { $0.value != preset }
+    }
+
+    /// Qlick Lab: the photographs no longer name a recipe: the film card says None, and their sidecars drop it, so
+    /// Smart Rolls and the search stop finding them under it. Their settings are left as they are.
+    func forgetRecipe(of items: [URL]) {
+        for item in items { appliedPresets[item] = nil }
+        guard sidecarsEnabled, let sidecars, sidecars.writes else { return }
+        for item in items where PhotoLibrary.canWrite(beside: item.photoFile) {
+            sidecars.enqueue(SidecarPatch(variant: item.variantID ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
+                                          recipe: .some(nil), defaultsVersion: SidecarDefaults.latest, app: Self.appVersion), for: item.photoFile)
+        }
+        writeSidecars()
+    }
+
+    /// Qlick Lab: undo gives the film card back the recipe it named before `item`'s change (and redo the one after),
+    /// in the same step as the change itself.
+    func registerRecipeUndo(_ item: URL, previous: URL?) {
+        undoManager?.registerUndo(withTarget: self) { model in
+            let now = model.appliedPresets[item]
+            guard now != previous else { return }
+            model.registerRecipeUndo(item, previous: now)
+            if let previous {
+                model.notePresetApplied(previous, to: item)
+                model.writeSidecars()
+            } else {
+                model.forgetRecipe(of: [item])
+            }
+        }
+    }
+
+    /// Qlick Lab: Recipe › None. The photograph is developed as a new one would be (the lab's film and paper, every
+    /// setting at its default), keeping its own framing: rotation, crop, border, Image Size. The film card then names
+    /// no recipe. One undo step brings back the recipe and its look.
+    func removeRecipe() {
+        guard !cropping, let item = sourceItem, let applied = appliedPreset else { return }
+        var next = newPhotoState(after: state)
+        next.crop = state.crop
+        next.border = state.border
+        next.params["io.rotate_cw"] = state.params["io.rotate_cw"]
+        customFilmFormat = false
+        apply(next, action: "Remove Recipe")
+        forgetRecipe(of: [item])
+        registerRecipeUndo(item, previous: applied)
     }
 
     func deletePreset(_ preset: PresetFile) {
