@@ -17,21 +17,26 @@ extension LabState {
     @discardableResult func undoable(_ name: String, _ change: () -> Bool) -> Bool {
         let before = projects.snapshot
         guard change(), projects.snapshot != before else { return false }
-        registerUndo(name, back: before)
+        registerUndo(name, from: projects.snapshot, to: before)
         libraryChanged()
         return true
     }
 
-    private func registerUndo(_ name: String, back: ProjectStore.Snapshot) {
+    /// One undo step: the change from `after` back to `before`, made on the catalogue as it is then
+    /// (`ProjectStore.revert`), so what came since by other means (an import) stays.
+    private func registerUndo(_ name: String, from after: ProjectStore.Snapshot, to before: ProjectStore.Snapshot) {
         guard let undo = model.undoManager else { return }
-        let now = projects.snapshot
-        undo.registerUndo(withTarget: libraryEdits) { [weak self] _ in
+        undo.registerUndo(withTarget: libraryEdits) { [weak self, weak undo] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.projects.restore(back)
+                let undoing = undo?.isRedoing != true
+                self.projects.revert(from: after, to: before)
                 // Undone, it can be done again.
-                self.registerUndo(name, back: now)
+                self.registerUndo(name, from: before, to: after)
                 self.libraryChanged()
+                // Qlick Lab: the status line says which of the catalogue's gestures was undone: in the Lab, ⌘Z comes
+                // to it once the photograph's own steps are spent.
+                self.note(undoing ? "Undone" : "Redone", name)
             }
         }
         undo.setActionName(name)
