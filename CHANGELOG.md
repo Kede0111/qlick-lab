@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased — exposure as shot
+
+- **A new photograph develops as shot**, as bright as its camera made it: the camera's own exposure, with its
+  per-camera baseline (the RAW decoder's, or a DNG's) and the lab's anchor, measured against the cameras' own
+  JPEGs (Leica M11 within ±0.3 EV over 26 frames, sunny or not; Nikon Z f within ±0.3 EV). No meter is ever applied
+  by itself any more: the old centre-weighted meter darkened sunlit frames by up to 1.6 EV.
+- **Match camera brightness** (Settings › Photographs) is off for a new preference, and when on it starts from the
+  exposure as shot.
+- **Apply Auto Exposure** (was Auto Exposure) in the Photograph menu, the contact sheet's and Develop's menus, on the
+  open photograph or the selected frames (one undo step): the new Scene meter averages the frame in stops without
+  the sun and bright reflections, and corrects the exposure as shot part of the way (four fifths up, half down), so
+  harsh light no longer darkens the subject. **Exposure as Shot** takes a selection back to the camera's own.
+- A recipe never turns the meter on or off: the photograph keeps its own exposure unless the recipe's Brightness
+  part is applied. Photographs edited before keep exactly their look.
+
 ## 0.2.1 — one engine, one recipe format and one sidecar with QLab
 
 QLab, the iPhone camera, now develops with this lab's engine (the same code, at one commit), and the two apps share

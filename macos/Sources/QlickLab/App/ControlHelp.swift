@@ -16,7 +16,7 @@ enum ControlHelp {
         "io.raw_white_balance.mode": "How the RAW’s colours are balanced before the film. As Shot uses the camera’s setting; Daylight and Tungsten balance for that light; Custom sets temperature and tint. Recipes set it too, as they do in the Python app.",
         "io.raw_white_balance.temperature": "The colour of the light to balance for, in kelvin. Lower makes the photograph cooler, higher warmer; 6504 K is Daylight.",
         "io.raw_white_balance.tint": "1 is neutral. Higher is greener, lower more magenta.",
-        "camera.auto_exposure_method": "Which part of the photograph the meter reads. Average and Median read the whole frame; Center-Weighted, Partial and Multi-Zone favour the centre; Matrix weighs a 5 × 5 grid; Highlight-Weighted favours bright areas, to keep them from clipping.",
+        "camera.auto_exposure_method": "Which part of the photograph the meter reads. Scene, Apply Auto Exposure's, averages the whole frame in stops without the sun and bright reflections, and corrects the exposure as shot part of the way; Average and Median read the whole frame; Center-Weighted, Partial and Multi-Zone favour the centre; Matrix weighs a 5 × 5 grid; Highlight-Weighted favours bright areas, to keep them from clipping.",
 
         // Prep: tone, colour, detail. Applied to the scene before the film.
         "prep.highlights": "Darkens (left) or brightens (right) the brightest parts of the scene before the film sees them. Far left recovers highlights that would otherwise crowd the film’s shoulder.",

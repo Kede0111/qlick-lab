@@ -56,6 +56,10 @@ fn raw_fixture() -> RawImage {
 }
 
 fn write_fixture() -> TempFile {
+    write_fixture_with(|_| {})
+}
+
+fn write_fixture_with(root: impl FnOnce(&mut rawler::formats::tiff::writer::DirectoryWriter)) -> TempFile {
     let file = TempFile::new("DNG");
     let raw = raw_fixture();
     let mut writer = DngWriter::new(std::fs::File::create(&file.0).unwrap(), [1, 4, 0, 0]).unwrap();
@@ -63,6 +67,7 @@ fn write_fixture() -> TempFile {
     writer
         .root_ifd_mut()
         .add_tag(rawler::tags::TiffCommonTag::Orientation, 6_u16);
+    root(writer.root_ifd_mut());
     let mut frame = writer.subframe_on_root(0);
     frame
         .raw_image(
@@ -88,6 +93,24 @@ fn unsupported_tiny_dng_falls_through_to_rawler_with_orientation_intact() {
     assert_eq!(automatic.decoder_version, None);
     assert_eq!((automatic.image.width, automatic.image.height), (3, 4));
     assert_eq!(automatic.image.data, portable.image.data);
+}
+
+/// Qlick Lab: a DNG's BaselineExposure reaches the loaded colour as the
+/// exposure as shot, with the lab's anchor; a file without one has the anchor
+/// alone.
+#[test]
+fn baseline_exposure_gives_the_exposure_as_shot() {
+    let plain = load_image_colour(&write_fixture().0, Formats::Any, Default::default(), Default::default(), &Default::default()).unwrap();
+    assert!((plain.colour.as_shot_ev - raw::AS_SHOT_ANCHOR_EV).abs() < 1e-9, "{}", plain.colour.as_shot_ev);
+    let file = write_fixture_with(|root| {
+        root.add_tag(rawler::tags::DngTag::BaselineExposure, rawler::formats::tiff::SRational::new(3, 4));
+    });
+    let decoded = raw::decode_raw(&file.0, raw::RawDecodeOptions::default(), raw::RawDecoderPreference::Rawler).unwrap();
+    assert!((decoded.baseline_exposure_ev - 0.75).abs() < 1e-9, "{}", decoded.baseline_exposure_ev);
+    let loaded = load_image_colour(&file.0, Formats::Any, Default::default(), Default::default(), &Default::default()).unwrap();
+    assert!((loaded.colour.as_shot_ev - (0.75 + raw::AS_SHOT_ANCHOR_EV)).abs() < 1e-9, "{}", loaded.colour.as_shot_ev);
+    // The pixels are the scene-linear development's: the exposure is the pipeline's to apply.
+    assert_eq!(loaded.image.data, plain.image.data);
 }
 
 #[test]

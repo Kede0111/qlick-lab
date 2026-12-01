@@ -966,10 +966,10 @@ struct AdjustmentInspector: View {
             // starts, so it shows when matching is off, or when changed.
             if !model.brightnessMatchActive || model.isModified("camera.auto_exposure") || model.isModified("camera.auto_exposure_method") {
                 TickRow(title: "Auto exposure", isOn: model.toggle("camera.auto_exposure"), changed: model.isModified("camera.auto_exposure"),
-                        help: "Meters the photograph and exposes the film so the metered area lands on mid-grey, as a camera's meter does. Exposure adds to it.")
+                        help: "Meters the photograph and exposes the film so the metered area lands on mid-grey, as a camera's meter does. Off, the photograph develops as shot, as bright as its camera made it. Exposure adds to it.")
                 if model.value("camera.auto_exposure").bool {
                     RevealedRows {
-                        control(.choice("Metering", "camera.auto_exposure_method", ["average", "median", "center_weighted", "partial", "matrix", "multi_zone", "highlight_weighted"]))
+                        control(.choice("Metering", "camera.auto_exposure_method", ["scene", "average", "median", "center_weighted", "partial", "matrix", "multi_zone", "highlight_weighted"]))
                     }
                 }
             }

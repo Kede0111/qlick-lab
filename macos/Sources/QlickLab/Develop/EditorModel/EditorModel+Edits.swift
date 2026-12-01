@@ -89,7 +89,10 @@ extension EditorModel {
     func restoredState(_ saved: EditState, legacy: Bool, matchSolved: Bool = false) -> EditState {
         var restored = saved
         let lensCorrection = restored.params[Self.lensCorrectionPath]
+        let asShot = restored.params[Self.asShotExposurePath]
         restored.params = defaults.restoring(restored.params, nullable: Set(catalog["nullable_paths"].array.map(\.string)))
+        // Qlick Lab: edits from before the exposure as shot keep the brightness they were made with.
+        if asShot == .null { restored.params[Self.asShotExposurePath] = .bool(false) }
         // A session from before lens correction was developed without it.
         if legacy, lensCorrection == .null { restored.params[Self.lensCorrectionPath] = .bool(false) }
         // Sessions from before Image Size may carry the old working-resolution factor.

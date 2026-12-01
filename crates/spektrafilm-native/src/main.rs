@@ -639,7 +639,7 @@ fn catalog(data: &Path) -> Result<Value> {
     catalog["protocol"] = json!(1);
     catalog["capabilities"] = json!({"save_options": true, "crop_after_post": true, "color_space": true, "presets": true, "input_interpretation": true, "preview_color_space": true, "tone_curve": true, "place_exposure": true, "brightness_reference": true});
     // What a preset leaves as it is: a preset's thumbnail changes only with these.
-    catalog["preset_kept"] = json!(presets::KEPT);
+    catalog["preset_kept"] = json!(presets::KEPT.iter().chain(&presets::EXPOSURE_KEPT).collect::<Vec<_>>());
     Ok(catalog)
 }
 
@@ -1671,7 +1671,7 @@ impl Session {
                             .metering
                             .get_or_insert_with(|| spektrafilm_core::stages::filming::metering_preview(source)),
                     };
-                    let ae = if params.camera.auto_exposure { pipeline.metering_film_raw(metering).1 } else { 0.0 };
+                    let ae = if params.camera.auto_exposure { pipeline.metering_film_raw(metering).1 } else { params.io.as_shot_base_ev() };
                     let reshaped = !spektrafilm_core::prep::PrepParams { exposure_ev: 0.0, ..params.prep }.is_identity();
                     let mut stops_key = format!("{}|{source_generation}|{}", input.display(), key);
                     if balance.is_some() {

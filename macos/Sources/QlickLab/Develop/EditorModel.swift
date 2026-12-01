@@ -133,8 +133,9 @@ import UserNotifications
     /// (`inputs` nil, e.g. no camera preview) or for these match inputs.
     var brightnessMatchFailure: (generation: Int, inputs: JSONValue?, message: String)?
     /// Settings › Match new photographs to camera brightness: whether a new
-    /// photograph starts with Prep › Match camera brightness on.
-    var autoPlaceNewImages = UserDefaults.standard.object(forKey: "autoPlaceNewImages") as? Bool ?? true {
+    /// photograph starts with Prep › Match camera brightness on. Off until
+    /// chosen: a new photograph develops as shot.
+    var autoPlaceNewImages = UserDefaults.standard.object(forKey: "autoPlaceNewImages") as? Bool ?? false {
         didSet {
             UserDefaults.standard.set(autoPlaceNewImages, forKey: "autoPlaceNewImages")
             refreshUneditedLook()
@@ -720,6 +721,11 @@ import UserNotifications
         // The engine leaves lens correction off for params from before it, so
         // their crops keep their place; the app corrects every new edit.
         defaults[Self.lensCorrectionPath] = .bool(true)
+        // Qlick Lab: every new photograph develops as shot, as bright as its camera made it: the meter only on
+        // demand (Apply Auto Exposure). The engine's own defaults keep the meter, as upstream, and edits from
+        // before keep what they were saved with.
+        defaults[Self.autoExposurePath] = .bool(false)
+        defaults[Self.asShotExposurePath] = .bool(true)
         // Keep anything already applied to the photograph, such as its rotation.
         let rotation = state.params["io.rotate_cw"]
         var next = state

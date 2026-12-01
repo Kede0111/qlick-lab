@@ -232,7 +232,7 @@ extension Stock {
 /// Human-readable names for engine option identifiers.
 func optionTitle(_ option: String) -> String {
     let titles = [
-        "average": "Average", "median": "Median", "center_weighted": "Center-Weighted", "partial": "Partial",
+        "scene": "Scene", "average": "Average", "median": "Median", "center_weighted": "Center-Weighted", "partial": "Partial",
         "matrix": "Matrix", "multi_zone": "Multi-Zone", "highlight_weighted": "Highlight-Weighted",
         "as_shot": "As Shot", "daylight": "Daylight", "tungsten": "Tungsten", "custom": "Custom",
         "black_pro_mist": "Black Pro-Mist", "glimmerglass": "Glimmerglass", "pro_mist": "Pro-Mist", "cinebloom": "CineBloom",

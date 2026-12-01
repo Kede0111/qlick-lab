@@ -460,11 +460,7 @@ impl Pipeline {
             self.tc_lut.as_ref(),
             &select_illuminant(&self.front_illuminant),
         );
-        let ev = stages::filming::measure_raw_autoexposure_ev(
-            raw.as_ref().unwrap_or(preview),
-            &self.params.camera.auto_exposure_method,
-            1.0,
-        );
+        let ev = self.metered_ev(raw.as_ref().unwrap_or(preview));
         tracing::info!(
             width = preview.width,
             height = preview.height,
@@ -477,10 +473,15 @@ impl Pipeline {
 
     /// The EV `process` applies to `image`, the full frame it was given: the
     /// metering preview's EV if the caller supplied one, else `image`'s.
+    /// Qlick Lab: with the meter off, the frame's exposure as shot
+    /// ([`crate::params::IoParams::as_shot_base_ev`]).
     pub fn frame_autoexposure_ev(&self, image: &ImageBuf) -> f64 {
         // Qlick Lab: with no film, the image keeps its own brightness.
-        if !self.params.camera.auto_exposure || self.params.io.no_film {
+        if self.params.io.no_film {
             return 0.0;
+        }
+        if !self.params.camera.auto_exposure {
+            return self.params.io.as_shot_base_ev();
         }
         if let Some(ev) = self.autoexposure_ev {
             return ev;
@@ -1190,7 +1191,8 @@ impl Pipeline {
 
     /// The film's raw exposure of an auto-exposure metering frame
     /// ([`stages::filming::metering_preview`]) before any exposure scale, and
-    /// the auto-exposure EV metered on it (0 with auto exposure off), as
+    /// the auto-exposure EV metered on it (the exposure as shot with auto
+    /// exposure off: [`Self::frame_autoexposure_ev`]), as
     /// [`Self::autoexposure_ev`] meters it. On the CPU.
     pub fn metering_film_raw(&self, preview: &ImageBuf) -> (ImageBuf, f64) {
         static CPU: spektrafilm_gpu::cpu_backend::CpuBackend = spektrafilm_gpu::cpu_backend::CpuBackend;
@@ -1202,12 +1204,17 @@ impl Pipeline {
             &select_illuminant(&self.front_illuminant),
         )
         .unwrap_or_else(|| preview.clone());
-        let ev = if self.params.camera.auto_exposure {
-            stages::filming::measure_raw_autoexposure_ev(&raw, &self.params.camera.auto_exposure_method, 1.0)
-        } else {
-            0.0
-        };
+        let ev = if self.params.camera.auto_exposure { self.metered_ev(&raw) } else { self.params.io.as_shot_base_ev() };
         (raw, ev)
+    }
+
+    /// The meter's EV on a metering frame's film `raw`; Qlick Lab's `scene`
+    /// meter moves the frame only part of the way from its exposure as shot
+    /// ([`stages::filming::scene_exposure_ev`]).
+    fn metered_ev(&self, raw: &ImageBuf) -> f64 {
+        let method = &self.params.camera.auto_exposure_method;
+        let ev = stages::filming::measure_raw_autoexposure_ev(raw, method, 1.0);
+        if method == "scene" { stages::filming::scene_exposure_ev(ev, self.params.io.as_shot_ev) } else { ev }
     }
 
     /// The film's raw exposure of a metering frame after the whole exposure

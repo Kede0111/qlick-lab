@@ -66,6 +66,10 @@ keeps sync services quiet). At most 1 MiB; a larger file is not a Qlick Lab side
 parameters, nested as the engine names them), `crop`, `border`, and `brightnessMatch` (`ev`, `highlightLimited`,
 `solved: false` when the exposure was not solved for these edits).
 
+How the exposure is set: table 1 has the meter on (`camera.auto_exposure: true`) and no `io.as_shot_exposure`. A new
+edit develops as shot, so it stores `camera.auto_exposure: false` and `io.as_shot_exposure: true` (a key the table
+lacks is always stored). Edits without `io.as_shot_exposure` read it as false: the brightness they were made with.
+
 ## Rules that keep files safe
 
 - **Unknown keys are kept.** A key this version doesn't know, at any level, is written back as found, so an older
