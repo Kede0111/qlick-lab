@@ -95,6 +95,76 @@ import XCTest
         XCTAssertTrue(store.removed.isEmpty)
     }
 
+    /// Undo takes back one gesture, not the whole catalogue as it was before it: an import made since (a Folder added
+    /// to the Archive, photographs kept out by Leave in Place, filed in a Box, stacked) stays. ⌘Z in the Lab, once the
+    /// photograph's own steps were spent, used to make an imported Folder vanish from its Archive this way.
+    func testUndoingAGestureKeepsWhatAnImportBroughtSince() throws {
+        let a = try photos("A", ["A1.jpg", "A2.jpg"]), b = try photos("B", ["B1.jpg", "B2.jpg", "B3.jpg"])
+        let a1 = a.appendingPathComponent("A1.jpg"), a2 = a.appendingPathComponent("A2.jpg")
+        let b1 = b.appendingPathComponent("B1.jpg"), b2 = b.appendingPathComponent("B2.jpg"), b3 = b.appendingPathComponent("B3.jpg")
+        let store = ProjectStore(directory: catalogue)
+        let made = store.create(named: "Leica")
+        store.addRolls([a], to: made.id)
+        let box = try XCTUnwrap(store.createBox(named: "Rue", frames: [a1]))
+
+        // The gesture: the Archive renamed, a photograph removed, another put in the Box, two stacked.
+        let before = store.snapshot
+        store.rename(made.id, to: "M11")
+        store.removeFromLab([a2])
+        store.addFrames([b3], to: .box(box.id))
+        store.makeStack([b2, b3])
+        let after = store.snapshot
+
+        // Then an import: a Folder joins the Archive, a photograph left unchecked is kept out, one is filed in the
+        // Box, a Roll is made, a burst is stacked.
+        store.addRolls([b], to: made.id)
+        store.replaceRemoved(store.removed.union([b1.standardizedFileURL.path]))
+        store.addFrames([b1], to: .box(box.id))
+        let roll = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: [b1]))
+        store.makeStack([a1, b1])
+        let imported = store.snapshot
+
+        store.revert(from: after, to: before)
+        let archive = try XCTUnwrap(store.archive(made.id))
+        XCTAssertEqual(archive.name, "Leica", "the gesture is undone")
+        XCTAssertEqual(archive.rolls.map(\.folder), [a, b].map(\.standardizedFileURL.path), "the imported Folder stays")
+        XCTAssertEqual(store.removed, [b1.standardizedFileURL.path], "the photograph removed comes back, the one kept out stays out")
+        XCTAssertEqual(store.frames(of: .box(box.id)).filter { !$0.hasSuffix("B1.jpg") }, [a1.standardizedFileURL.path])
+        XCTAssertNotNil(store.boxRoll(roll.id, in: box.id), "the Roll made since stays")
+        XCTAssertEqual(store.stacks.map(\.frames.count), [2], "the gesture's stack goes, the burst stays")
+        XCTAssertNotNil(store.stack(holding: a1.standardizedFileURL.path))
+        // Kept in the catalogue as undone.
+        XCTAssertEqual(ProjectStore(directory: catalogue).archive(made.id)?.rolls.count, 2)
+
+        // Redo does the gesture again, the import still there.
+        store.revert(from: before, to: after)
+        XCTAssertEqual(store.archive(made.id)?.name, "M11")
+        XCTAssertEqual(store.archive(made.id)?.rolls.count, 2)
+        XCTAssertEqual(store.removed, Set([a2, b1].map(\.standardizedFileURL.path)))
+        XCTAssertEqual(store.stacks.count, 2)
+        XCTAssertEqual(store.snapshot, imported, "Redo gives back the catalogue as the import left it")
+    }
+
+    /// With nothing in between, Undo is what it always was: the catalogue as it was before the gesture.
+    func testUndoingTheLastChangeGivesTheCatalogueBefore() throws {
+        let a = try photos("A", ["A1.jpg", "A2.jpg"]), b = try photos("B", ["B1.jpg"])
+        let store = ProjectStore(directory: catalogue)
+        let made = store.create(named: "Leica"), other = store.create(named: "Spain")
+        store.addRolls([a, b], to: made.id)
+        let folder = try XCTUnwrap(store.archive(made.id)?.rolls.last)
+        let before = store.snapshot
+        store.moveRoll(folder.id, from: made.id, to: other.id)
+        store.reorderArchives([other.id, made.id])
+        let box = try XCTUnwrap(store.createBox(named: "Rue", frames: [a.appendingPathComponent("A1.jpg")]))
+        let after = store.snapshot
+        store.revert(from: after, to: before)
+        XCTAssertEqual(store.snapshot.projects.map(\.id), before.projects.map(\.id))
+        XCTAssertEqual(store.archive(made.id)?.rolls, before.projects.first { $0.id == made.id }?.rolls)
+        XCTAssertEqual(store.archive(other.id)?.rolls, [])
+        XCTAssertNil(store.box(box.id))
+        XCTAssertEqual(store.snapshot.boxes, before.boxes)
+    }
+
     func testANewerRemovedFileIsLeftAlone() throws {
         try FileManager.default.createDirectory(at: catalogue, withIntermediateDirectories: true)
         let newer = #"{"qlick": {"schema": 9, "photos": ["/x.jpg"]}}"#
