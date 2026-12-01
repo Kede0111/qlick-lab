@@ -133,8 +133,8 @@ extension EditorModel {
     /// Edits changes several: the open one in place, the others in their
     /// sidecars. Each keeps what a recipe never carries (the catalog's
     /// `preset_kept`: its white balance, crop, lens correction…).
-    /// With `adapting`, each photograph also gets its own Auto white balance (RAW files) and its exposure matched
-    /// to the camera's, Exposure at 0: the recipe's look on photographs taken in any light.
+    /// With `adapting`, each photograph also gets its own Auto white balance (RAW files) and Auto Exposure
+    /// (`LabExposure.auto`): the recipe's look on photographs taken in any light.
     func labApply(_ preset: PresetFile, to items: [URL], adapting: Bool = false) {
         guard canChangePresets, canChangeOthers, !items.isEmpty, let engine else { return }
         // A new recipe replaces the one still being applied: it stops after its batch, and this one starts.
@@ -152,6 +152,7 @@ extension EditorModel {
                     throw EngineError(message: "This version of Qlick Lab doesn’t have the recipe’s film or paper.")
                 }
                 guard !Task.isCancelled else { return }
+                // The catalog's `preset_kept` holds the photograph's exposure too: a recipe never turns the meter on.
                 let kept = self.catalog["preset_kept"].array.map(\.string), params = result["params"]
                 // Qlick Lab: its Develop part, with the box ticked; adapting's own balance and match still win.
                 let develop = self.recipeDevelop(text)
@@ -165,10 +166,7 @@ extension EditorModel {
                     next.film = film; next.paper = paper; next.params = params
                     for path in kept { next.params[path] = base.params[path] }
                     if let develop { next = develop.applied(to: next, photo: base) }
-                    if adapting {
-                        next.brightnessMatch = BrightnessMatch()
-                        next.params["prep.exposure_ev"] = .number(0)
-                    }
+                    if adapting { LabExposure.auto.apply(to: &next) }
                     return next
                 }
                 if !before.isEmpty { self.registerSidecarUndo(before, action: action) }
@@ -312,26 +310,24 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: Auto White Balance and Auto Exposure on the photographs given, as the contact sheet's, the grid's
-    /// and Develop's menus ask: each RAW's own Auto white balance, and each photograph's exposure matched to the
-    /// camera's (Match camera brightness, Exposure at 0), as "Apply Recipe with Auto WB & Exposure" does without the
-    /// recipe. Nothing else changes. The open photograph alone is an ordinary edit; several change as one undo step,
-    /// those on screen first, after whatever is being applied already.
-    func labAuto(whiteBalance: Bool, exposure: Bool, to items: [URL]) {
-        guard canChangeEdits, !items.isEmpty, whiteBalance || exposure else { return }
-        let action = whiteBalance && exposure ? "Auto White Balance & Exposure" : whiteBalance ? "Auto White Balance" : "Auto Exposure"
+    /// Qlick Lab: Auto White Balance, Apply Auto Exposure and Exposure as Shot on the photographs given, as the
+    /// contact sheet's, the grid's and Develop's menus ask: each RAW's own Auto white balance, and each photograph's
+    /// exposure (`LabExposure`), as "Apply Recipe with Auto WB & Exposure" does without the recipe. Nothing else
+    /// changes. The open photograph alone is an ordinary edit; several change as one undo step, those on screen
+    /// first, after whatever is being applied already.
+    func labAuto(whiteBalance: Bool, exposure: LabExposure?, to items: [URL]) {
+        guard canChangeEdits, !items.isEmpty, whiteBalance || exposure != nil else { return }
+        let action = whiteBalance && exposure == .auto ? "Auto White Balance & Exposure"
+            : whiteBalance ? "Auto White Balance" : exposure?.action ?? "Apply Auto Exposure"
         let raws = items.filter { Self.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
-        if !exposure, raws.isEmpty {
+        if exposure == nil, raws.isEmpty {
             libraryNote = LibraryNote(text: "Auto white balance is for RAW files", detail: "A JPEG or a TIFF keeps the white balance it was made with.",
                                       count: items.count, serial: (libraryNote?.serial ?? 0) + 1)
             return
         }
         func adjusted(_ base: EditState, balance: (temperature: Double, tint: Double)?) -> EditState {
             var next = base
-            if exposure {
-                next.brightnessMatch = BrightnessMatch()
-                next.params["prep.exposure_ev"] = .number(0)
-            }
+            exposure?.apply(to: &next)
             if let balance {
                 next.params["io.raw_white_balance.mode"] = .string("custom")
                 next.params["io.raw_white_balance.temperature"] = .number((balance.temperature / 10).rounded() * 10)
@@ -343,7 +339,9 @@ extension EditorModel {
         if let open = sourceItem, items == [open] {
             Task { [weak self] in
                 guard let self else { return }
-                let balance = whiteBalance && !raws.isEmpty ? await self.autoBalances([open])[open.photoFile] : nil
+                // Not `cond ? await … : nil`: that form frees the task's memory out of order (a crash in debug builds).
+                var balance: (temperature: Double, tint: Double)?
+                if whiteBalance, !raws.isEmpty { balance = await self.autoBalances([open])[open.photoFile] }
                 guard self.sourceItem == open else { return }
                 if whiteBalance, !raws.isEmpty, balance == nil { self.error = "Auto white balance found nothing to go by in this photograph." }
                 let next = adjusted(self.state, balance: balance)
@@ -364,8 +362,8 @@ extension EditorModel {
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
             var before: [URL: JSONValue?] = [:]
-            if exposure {
-                before = await self.changeEditsInBatches(ordered, title: "Matching exposure") { _, base in adjusted(base, balance: nil) }
+            if let exposure {
+                before = await self.changeEditsInBatches(ordered, title: exposure.batchTitle) { _, base in adjusted(base, balance: nil) }
             }
             // Then each RAW's own white balance, a few at a time; undo takes back both together.
             if whiteBalance {
@@ -579,6 +577,31 @@ extension EditorModel {
                 _ = try await presetLibrary.add(QRecipe.withoutID(data), name: PresetName.unique(preset.name, taken: taken))
                 await refreshPresets()
             } catch { report(error) }
+        }
+    }
+}
+
+/// Qlick Lab: what the exposure commands do to a photograph. Neither is ever done by itself: a new photograph
+/// develops as shot (`EditorModel.developAsShot`), and the meter is used only when asked for.
+enum LabExposure: Sendable, Equatable {
+    /// Apply Auto Exposure: the lab's scene meter (`scene`, in stops, without the sun and speculars), which
+    /// corrects the exposure as shot part of the way, Exposure at 0, without the match.
+    case auto
+    /// Exposure as Shot: the camera's own exposure, the meter and the match off, Exposure at 0.
+    case asShot
+
+    var action: String { self == .auto ? "Apply Auto Exposure" : "Exposure as Shot" }
+    var batchTitle: String { self == .auto ? "Applying auto exposure" : "Back to the exposure as shot" }
+    static let autoHelp = "Meters each photograph in stops, leaving out the sun and bright reflections, and corrects its exposure as shot part of the way. Exposure back to 0."
+    static let asShotHelp = "Each photograph back at its camera’s own exposure, as bright as the camera made it: no meter, no match, Exposure at 0."
+
+    func apply(to state: inout EditState) {
+        state.brightnessMatch = nil
+        state.params["prep.exposure_ev"] = .number(0)
+        EditorModel.developAsShot(&state)
+        if self == .auto {
+            state.params[EditorModel.autoExposurePath] = .bool(true)
+            state.params[EditorModel.meteringPath] = .string(EditorModel.autoMetering)
         }
     }
 }

@@ -21,6 +21,14 @@ extension EditorModel {
     }
 
     static let lensCorrectionPath = "io.lens_correction.enabled"
+    /// Qlick Lab: the meter (`camera.auto_exposure`), off for every new edit: a photograph develops as shot.
+    nonisolated static let autoExposurePath = "camera.auto_exposure"
+    nonisolated static let meteringPath = "camera.auto_exposure_method"
+    /// Qlick Lab: a RAW as bright as its camera made it (`io.as_shot_exposure`), on for every new edit; edits from
+    /// before it keep their brightness.
+    nonisolated static let asShotExposurePath = "io.as_shot_exposure"
+    /// Apply Auto Exposure's meter: in stops, from the exposure as shot (`scene`, the engine's).
+    nonisolated static let autoMetering = "scene"
     func dropStaleOriginal() {
         if originalLensCorrection != value(Self.lensCorrectionPath).bool { originalCache = nil; originalDetail = nil }
     }

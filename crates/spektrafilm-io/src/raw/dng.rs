@@ -36,6 +36,30 @@ pub fn is_dng(bytes: &[u8]) -> bool {
     identify(bytes).unwrap_or(false)
 }
 
+/// A DNG's BaselineExposure (50730), in stops: what its maker says the
+/// scene-linear data is brightened by to look right. None for another file or
+/// one without the tag. rawler's parsers may panic on a malformed file.
+pub(crate) fn baseline_exposure(src: &rawler::rawsource::RawSource) -> Option<f64> {
+    use rawler::{decoders::WellKnownIFD, formats::tiff::Value, tags::DngTag};
+    if !is_dng(src.buf()) {
+        return None;
+    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let decoder = rawler::get_decoder(src).ok()?;
+        let tags = decoder.ifd(WellKnownIFD::VirtualDngRootTags).ok()??;
+        let stops = match &tags.get_entry(DngTag::BaselineExposure)?.value {
+            Value::SRational(v) => v.first().filter(|r| r.d != 0).map(|r| r.n as f64 / r.d as f64),
+            Value::Rational(v) => v.first().filter(|r| r.d != 0).map(|r| r.n as f64 / r.d as f64),
+            Value::Float(v) => v.first().map(|&v| v as f64),
+            Value::Double(v) => v.first().copied(),
+            _ => None,
+        }?;
+        stops.is_finite().then_some(stops)
+    }))
+    .ok()
+    .flatten()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

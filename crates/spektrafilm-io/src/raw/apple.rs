@@ -27,6 +27,8 @@ struct NativeImage {
     declined: [c_char; 768],
     version: [c_char; 32],
     error: [c_char; 768],
+    baseline_exposure: f64,
+    make: [c_char; 64],
 }
 
 unsafe extern "C" {
@@ -143,6 +145,8 @@ fn decode_generation(major: i32, path: &Path, options: RawDecodeOptions, attempt
         declined: [0; 768],
         version: [0; 32],
         error: [0; 768],
+        baseline_exposure: 0.0,
+        make: [0; 64],
     };
     let status = unsafe {
         sf_apple_raw_decode(
@@ -199,6 +203,9 @@ fn decode_generation(major: i32, path: &Path, options: RawDecodeOptions, attempt
     let reduced_from = ((native.full_width, native.full_height) != (native.width, native.height)).then_some(full);
     let decoder_version = Some(unsafe { CStr::from_ptr(native.version.as_ptr()) }
         .to_string_lossy().into_owned());
+    let baseline_exposure_ev = if native.baseline_exposure.is_finite() { native.baseline_exposure } else { 0.0 };
+    let camera_make = Some(unsafe { CStr::from_ptr(native.make.as_ptr()) }.to_string_lossy().trim().to_owned())
+        .filter(|make| !make.is_empty());
     drop(native);
     // Unclamped: colours outside sRGB arrive as negative coordinates and
     // the spectral model takes them; only non-finite values are refused.
@@ -227,5 +234,7 @@ fn decode_generation(major: i32, path: &Path, options: RawDecodeOptions, attempt
         reduced_from,
         lens_correction_supported,
         decoder_version,
+        baseline_exposure_ev,
+        camera_make,
     })
 }

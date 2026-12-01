@@ -113,3 +113,69 @@ fn target_sets_the_metered_level() {
     assert!((filming::measure_raw_autoexposure_ev(&raw, "average", 1.0) + 1.0).abs() < 1e-12);
     assert!(filming::measure_raw_autoexposure_ev(&raw, "average", 2.0).abs() < 1e-12);
 }
+
+/// Qlick Lab: a harsh-light frame. A mid-grey subject (textured around 1)
+/// fills most of it; a sunlit area four stops brighter fills `bright` of it,
+/// at the top; `specular` of the frame, in the middle, is eight stops over.
+fn harsh_light(bright: f64, specular: f64) -> ImageBuf {
+    let (w, h) = (240u32, 160u32);
+    let mut data = Vec::with_capacity((w * h * 3) as usize);
+    let specular_rows = (specular * h as f64).round() as u32;
+    let first_specular = h / 2 - specular_rows / 2;
+    for y in 0..h {
+        for x in 0..w {
+            let texture = 2f64.powf(((x * 7 + y * 13) % 11) as f64 / 10.0 - 0.5);
+            let v = if (y as f64) < bright * h as f64 {
+                16.0 * texture
+            } else if (first_specular..first_specular + specular_rows).contains(&y) {
+                256.0
+            } else {
+                texture
+            };
+            data.extend([from_f64(v); 3]);
+        }
+    }
+    ImageBuf::from_data(w, h, data)
+}
+
+/// Qlick Lab: the `scene` meter averages in stops, so a sunlit area pulls it
+/// for what it is (a share of its four stops), where a linear average is
+/// dragged under the subject by more than two stops; specular highlights and
+/// clipped sun, a few percent of the frame, don't move it.
+#[test]
+fn scene_metering_holds_the_subject_in_harsh_light() {
+    let frame = harsh_light(0.3, 0.0);
+    let scene = filming::measure_raw_autoexposure_ev(&frame, "scene", 1.0);
+    let average = filming::measure_raw_autoexposure_ev(&frame, "average", 1.0);
+    let center = filming::measure_raw_autoexposure_ev(&frame, "center_weighted", 1.0);
+    assert!(scene > -1.4 && scene < 0.0, "scene {scene}");
+    assert!(average < -2.2, "average {average}");
+    assert!(center < -1.9, "center-weighted {center}");
+    // Auto from an exposure as shot at 0: half the way down.
+    let auto = filming::scene_exposure_ev(scene, 0.0);
+    assert!(auto > -0.7 && auto < 0.0, "auto {auto}");
+    // Sun and speculars over 2 % of the frame: nothing.
+    let sun = filming::measure_raw_autoexposure_ev(&harsh_light(0.3, 0.02), "scene", 1.0);
+    assert!((sun - scene).abs() < 0.12, "{sun} against {scene}");
+    let sun_linear = filming::measure_raw_autoexposure_ev(&harsh_light(0.3, 0.02), "average", 1.0);
+    assert!(sun_linear < average - 0.7, "the linear average falls by {}", average - sun_linear);
+}
+
+/// Qlick Lab: an evenly lit grey frame meters to its level, and a single
+/// value meters as itself, as the print's grey reference meters it.
+#[test]
+fn scene_metering_reads_a_grey_field_as_itself() {
+    let grey = ImageBuf::from_data(8, 6, vec![from_f64(0.5); 8 * 6 * 3]);
+    assert!((filming::measure_raw_autoexposure_ev(&grey, "scene", 1.0) - 1.0).abs() < 1e-9);
+    assert!((filming::measure_field_autoexposure_ev(&[2.0], 1, 1, "scene", 1.0) + 1.0).abs() < 1e-12);
+    assert!(filming::METERING_METHODS.contains(&"scene"));
+}
+
+/// Qlick Lab: Auto corrects the exposure as shot four fifths of the way up,
+/// half of the way down.
+#[test]
+fn scene_exposure_moves_part_of_the_way_from_as_shot() {
+    assert!((filming::scene_exposure_ev(2.0, 1.0) - 1.8).abs() < 1e-12);
+    assert!((filming::scene_exposure_ev(-1.0, 1.0) - 0.0).abs() < 1e-12);
+    assert!((filming::scene_exposure_ev(0.9, 0.9) - 0.9).abs() < 1e-12);
+}

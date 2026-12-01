@@ -19,8 +19,9 @@ use std::{
 };
 
 pub const PROXY_LONG: u32 = 2560;
-/// 2: the compact pixels. A file of another version is never found (its name differs) nor read.
-const PROXY_VERSION: u32 = 2;
+/// 2: the compact pixels. 3: the colour says the exposure as shot (`as_shot_ev`). A file of another version is
+/// never found (its name differs) nor read; the cache's limit clears it in time.
+const PROXY_VERSION: u32 = 3;
 pub const PROXY_EXTENSION: &str = "qnproxy2";
 
 /// The codes: 12 bits over the curve from `-NEGATIVE` (a colour outside the gamut reads a little under zero) to

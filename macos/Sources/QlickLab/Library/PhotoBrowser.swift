@@ -806,10 +806,12 @@ struct LibraryContextMenu: View {
         Button("Paste Edits" + several) { model.pasteEdits(onto: targets) }.disabled(!editing || model.copiedEdits == nil)
         Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
         // Qlick Lab: each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
-        Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: false, to: targets) }.disabled(!editing)
+        Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
             .help(RecipeParts.autoWhiteBalanceHelp)
-        Button("Auto Exposure" + several) { model.labAuto(whiteBalance: false, exposure: true, to: targets) }.disabled(!editing)
-            .help(RecipeParts.autoExposureHelp)
+        Button(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }.disabled(!editing)
+            .help(LabExposure.autoHelp)
+        Button(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }.disabled(!editing)
+            .help(LabExposure.asShotHelp)
         Menu("Apply Recipe" + several) {
             ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets) } }
             RecipePartsMenu(model: model)

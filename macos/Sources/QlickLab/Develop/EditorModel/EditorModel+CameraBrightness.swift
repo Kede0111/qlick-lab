@@ -61,10 +61,18 @@ extension EditorModel {
         if on {
             next.brightnessMatch = BrightnessMatch()
             next.params["prep.exposure_ev"] = .number(0)
+            // Qlick Lab: matched from the exposure as shot, never from the meter.
+            Self.developAsShot(&next)
         } else {
             next.brightnessMatch = nil
         }
         apply(next, action: on ? "Match Camera Brightness" : "Stop Matching Camera Brightness")
+    }
+
+    /// Qlick Lab: `state` exposed as shot: the meter off, the camera's own brightness.
+    nonisolated static func developAsShot(_ state: inout EditState) {
+        state.params[autoExposurePath] = .bool(false)
+        state.params[asShotExposurePath] = .bool(true)
     }
 
     /// The Exposure slider: the user's exposure above the match.

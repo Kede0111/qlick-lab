@@ -30,7 +30,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     var paths: [String] {
         switch self {
         case .whiteBalance: ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint"]
-        case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method"]
+        case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method", "io.as_shot_exposure"]
         case .tone: ["prep.highlights", "prep.shadows", "prep.contrast", "prep.lift", "prep.gain"]
         case .color: ["prep.color_boost", "prep.saturation"]
         case .detail: ["prep.midtone_detail"]

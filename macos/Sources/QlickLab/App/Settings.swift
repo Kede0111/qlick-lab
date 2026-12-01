@@ -190,7 +190,7 @@ struct SettingsView: View {
             HintText("For photographs you haven’t edited yet.")
             TickRow(title: "Match to camera brightness", isOn: Binding(
                 get: { model.autoPlaceNewImages }, set: { model.autoPlaceNewImages = $0 }))
-            HintText("Starts each photograph about as bright as the camera’s own preview.")
+            HintText("Off, each photograph develops as shot, as bright as its camera made it. On, it is matched to the camera’s own preview from there.")
         }
         InkSection(title: "Changing film") {
             TickRow(title: "Keep paper when changing film", isOn: Binding(

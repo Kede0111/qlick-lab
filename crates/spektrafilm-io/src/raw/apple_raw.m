@@ -24,6 +24,12 @@ typedef struct {
     char declined[768];
     char version[32];
     char error[768];
+    // The decoder's own baseline exposure for this file, in stops, before the
+    // scene-linear development sets it to 0: Apple's per-camera brightening (a
+    // DNG's BaselineExposure where it has one).
+    double baseline_exposure;
+    // The camera's maker (TIFF Make), empty when the file doesn't say.
+    char make[64];
 } SFAppleRaw;
 
 static int fail(SFAppleRaw *out, int code, NSString *message) {
@@ -85,6 +91,8 @@ static NSArray<CIRAWDecoderVersion> *decoder_versions(int major) {
 // never having touched it, so As Shot then opens the file anew. One decode at a time: the filter isn't shared.
 static CIRAWFilter *kept_filter;
 static NSString *kept_key;
+// The kept filter's own baseline exposure per decoder version, read before it was set to 0.
+static NSMutableDictionary<NSString *, NSNumber *> *kept_baselines;
 static BOOL kept_neutral_set;
 static CGImagePropertyOrientation kept_orientation;
 
@@ -102,9 +110,11 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
             NSString *key = [NSString stringWithFormat:@"%@|%@|%.6f", url.path, attributes[NSFileSize],
                              [attributes[NSFileModificationDate] timeIntervalSince1970]];
             CIRAWFilter *raw = nil;
+            BOOL reused = NO;
             if (kept_filter && [kept_key isEqualToString:key] && !(as_shot && kept_neutral_set)) {
                 raw = kept_filter;
                 raw.orientation = kept_orientation;
+                reused = YES;
             }
             // Kept again only once this decode has succeeded.
             kept_filter = nil;
@@ -114,6 +124,7 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
                 if (!raw) return fail(out, 1, @"Apple RAW does not support this file on this macOS version");
                 kept_neutral_set = NO;
                 kept_orientation = raw.orientation;
+                kept_baselines = [NSMutableDictionary dictionary];
             }
             // Query this file, not an extension/camera allowlist. DNG uses its
             // own version identifiers, selected from the filter's actual list.
@@ -144,6 +155,26 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
             raw.decoderVersion = selected;
             if (![raw.decoderVersion isEqualToString:selected])
                 return fail(out, 1, @"Apple RAW did not accept the requested decoder version");
+            // Qlick Lab: the decoder's own baseline exposure, read once per version while the filter still
+            // holds it; the development below sets it to 0. A kept filter that never decoded this version
+            // was already set to 0, so the file is opened anew for it.
+            NSNumber *baseline = kept_baselines[selected];
+            if (!baseline && reused) {
+                raw = [CIRAWFilter filterWithImageURL:url];
+                if (!raw) return fail(out, 1, @"Apple RAW does not support this file on this macOS version");
+                kept_neutral_set = NO;
+                kept_orientation = raw.orientation;
+                kept_baselines = [NSMutableDictionary dictionary];
+                raw.decoderVersion = selected;
+                if (![raw.decoderVersion isEqualToString:selected])
+                    return fail(out, 1, @"Apple RAW did not accept the requested decoder version");
+            }
+            if (!baseline) {
+                double native = raw.baselineExposure;
+                baseline = @(isfinite(native) ? native : 0);
+                kept_baselines[selected] = baseline;
+            }
+            out->baseline_exposure = baseline.doubleValue;
             raw.draftModeEnabled = NO;
             raw.scaleFactor = 1;
             out->orientation = (uint32_t)raw.orientation;
@@ -178,6 +209,9 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
                 [raw setValue:@YES forKey:@"highlightRecoveryEnabled"];
             NSDictionary *properties = raw.properties;
             NSDictionary *tiff = properties[(__bridge NSString *)kCGImagePropertyTIFFDictionary];
+            id make = tiff[(__bridge NSString *)kCGImagePropertyTIFFMake];
+            if ([make isKindOfClass:[NSString class]])
+                snprintf(out->make, sizeof(out->make), "%s", [make UTF8String] ?: "");
             // BlackIsZero marks a monochrome DNG. Olympus/OM ORFs tag their
             // colour CFA image the same way, so trust it only in a DNG.
             out->monochrome = [properties[(__bridge NSString *)kCGImagePropertyColorModel]

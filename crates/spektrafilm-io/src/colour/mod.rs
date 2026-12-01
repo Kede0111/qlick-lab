@@ -126,6 +126,12 @@ pub struct InputColour {
     /// False only for manual pass-through, where the pipeline's own input
     /// fields interpret them.
     pub linear_srgb: bool,
+    /// Qlick Lab: the stops from a RAW's scene-linear development to its
+    /// camera's own brightness ([`crate::raw::as_shot_ev`]); 0 for other
+    /// files, which carry their camera's brightness already. What a new
+    /// photograph opens with (`io.as_shot_exposure`).
+    #[serde(default)]
+    pub as_shot_ev: f64,
 }
 
 impl InputColour {
@@ -139,6 +145,7 @@ impl InputColour {
             warning: None,
             scene_referred: true,
             linear_srgb: true,
+            as_shot_ev: 0.0,
         }
     }
 }
@@ -429,6 +436,7 @@ pub fn convert(image: image::DynamicImage, info: &FileColour, interpretation: &I
         warning,
         scene_referred: false,
         linear_srgb,
+        as_shot_ev: 0.0,
     }))
 }
 

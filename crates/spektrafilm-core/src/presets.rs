@@ -81,8 +81,9 @@ const SKIPPED: [&str; 3] = ["grain.micro_sublayers", "camera.diffusion_filter", 
 /// crop and rotation, the speed and memory settings, CAT16 and the colour
 /// management settings (the lab's own switches), the Prep/Post tabs and the lab's lens effects (chromatic aberration).
 /// Every other params value comes from the preset or, where Python's GUI has no such setting, the lab's default.
-pub const KEPT: [&str; 26] = [
+pub const KEPT: [&str; 27] = [
     "prep",
+    "io.as_shot_exposure",
     "io.lens_correction",
     "io.input_interpretation",
     "io.input_color_space",
@@ -109,6 +110,13 @@ pub const KEPT: [&str; 26] = [
     "post",
     "effects",
 ];
+
+/// Qlick Lab: how the photograph's exposure is set (the meter, or the
+/// exposure as shot). A preset file names it, as spektrafilm's state holds
+/// every setting, but in the lab the exposure belongs to the photograph: a
+/// recipe never turns the meter on (or off); a recipe's Develop part carries
+/// it when its Brightness is chosen. Kept by [`apply`] as [`KEPT`] is.
+pub const EXPOSURE_KEPT: [&str; 2] = ["camera.auto_exposure", "camera.auto_exposure_method"];
 
 /// A preset as Negs settings: the stocks and the params, with Negs's
 /// defaults for [`KEPT`] (see [`apply`]).
@@ -147,7 +155,7 @@ fn listed_time(stock: &Profile, time: Option<f64>) -> Option<f64> {
 pub fn apply(preset: &RuntimeParams, current: &RuntimeParams) -> RuntimeParams {
     let mut params = serde_json::to_value(preset).expect("RuntimeParams serializes");
     let current = serde_json::to_value(current).expect("RuntimeParams serializes");
-    for path in KEPT {
+    for path in KEPT.iter().chain(&EXPOSURE_KEPT) {
         let value = get(&current, path).expect("kept paths exist").clone();
         set(&mut params, path, value).expect("kept paths exist");
     }
@@ -727,7 +735,13 @@ mod tests {
         current.post.contrast = 0.3;
         current.prep.highlights = -65.0;
         current.camera.exposure_compensation_ev = 2.0;
+        current.camera.auto_exposure = false;
+        current.io.as_shot_exposure = true;
         let applied = apply(&preset.params, &current);
+        // Qlick Lab: the photograph's own exposure, whatever the file says of the meter.
+        assert!(preset.params.camera.auto_exposure);
+        assert!(!applied.camera.auto_exposure);
+        assert!(applied.io.as_shot_exposure);
         assert_eq!(applied.io.photo_long_side_px, Some(3000));
         assert_eq!(applied.io.rotate_cw, 1);
         assert!(!applied.settings.use_cat16);

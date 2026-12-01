@@ -3,27 +3,29 @@ import AppKit
 import SwiftUI
 
 /// Qlick Lab: the parts of a development a recipe applies (its Develop groups, chosen one by one wherever a recipe is
-/// applied), the Auto White Balance and Auto Exposure of the menus, and Edit Recipe.
+/// applied), the Auto White Balance, Apply Auto Exposure and Exposure as Shot of the menus, and Edit Recipe.
 enum RecipeParts {
     static let autoWhiteBalanceHelp = "Each RAW photograph's own white balance, as the lab finds it. JPEG and TIFF files keep theirs."
-    static let autoExposureHelp = "Each photograph's exposure matched to the camera's own rendering (Match camera brightness, Exposure at 0)."
 
     /// Whether any of `targets` is a RAW file, the only ones Auto White Balance changes.
     static func hasRaw(_ targets: [URL]) -> Bool {
         targets.contains { EditorModel.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
     }
 
-    /// Auto White Balance and Auto Exposure, for the AppKit menus (the contact sheet's, Develop's).
+    /// Auto White Balance, Apply Auto Exposure and Exposure as Shot, for the AppKit menus (the contact sheet's,
+    /// Develop's).
     @MainActor static func autoItems(_ model: EditorModel, targets: [URL], several: String, enabled: Bool) -> [NSMenuItem] {
-        let balance = ClosureMenuItem("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: false, to: targets) }
+        let balance = ClosureMenuItem("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }
         balance.toolTip = autoWhiteBalanceHelp
-        let exposure = ClosureMenuItem("Auto Exposure" + several) { model.labAuto(whiteBalance: false, exposure: true, to: targets) }
-        exposure.toolTip = autoExposureHelp
-        for (entry, on) in [(balance, enabled && hasRaw(targets)), (exposure, enabled)] where !on {
+        let exposure = ClosureMenuItem(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }
+        exposure.toolTip = LabExposure.autoHelp
+        let asShot = ClosureMenuItem(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }
+        asShot.toolTip = LabExposure.asShotHelp
+        for (entry, on) in [(balance, enabled && hasRaw(targets)), (exposure, enabled), (asShot, enabled)] where !on {
             entry.action = nil
             entry.isEnabled = false
         }
-        return [balance, exposure]
+        return [balance, exposure, asShot]
     }
 
     /// The Develop groups a recipe applies, ticked, at the foot of an AppKit Apply Recipe menu.

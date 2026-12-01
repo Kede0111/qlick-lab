@@ -317,12 +317,117 @@ final class SidecarFormatTests: XCTestCase {
         if case .object(var object) = defaults { object["effects"] = nil; defaults = .object(object) }
         // Nor are colourless grain, no film and the halation's highlights: kept as stored values the same way, so
         // earlier versions still read the sidecars.
-        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only",
+        // Nor is the exposure as shot (`io.as_shot_exposure`): stored with every new edit, and false for those before.
+        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev"] {
             defaults = defaults.removing(path)
         }
         let table = try SidecarDefaults.load(version: SidecarDefaults.latest, data: data)
         XCTAssertEqual(defaults, table.params, "The engine's defaults changed. Write the next table with scripts/sidecar_defaults.py and raise SidecarDefaults.latest; old photographs keep theirs.")
+    }
+
+    /// A photograph without edits develops as shot: no meter, no match (with Match camera brightness never chosen),
+    /// nothing marked as changed. Edits saved before the exposure as shot keep the meter they had and the brightness
+    /// they were made with; a new edit saves both choices, which read back the same.
+    func testNewPhotographsDevelopAsShotAndOldEditsKeepTheirs() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        UserDefaults.standard.removeObject(forKey: "autoPlaceNewImages")
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fresh = try fixture(in: dir, "fresh.png"), old = try fixture(in: dir, "old.png")
+        // Saved by an earlier version against table 1: only its contrast, so the table's meter (on).
+        let saved = #"{"qsidecar": 1, "defaultsVersion": 1, "variants": [{"id": "a", "edits": {"film": "kodak_gold_200", "paper": "kodak_portra_endura", "params": {"prep": {"contrast": 20}}}}]}"#
+        try Data(saved.utf8).write(to: PhotoSidecar.url(for: old))
+        let store = SidecarStore()
+        let model = await model(store: store)
+        XCTAssertFalse(model.autoPlaceNewImages, "Match camera brightness is off until chosen")
+
+        model.open(fresh)
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(false))
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        XCTAssertFalse(model.matchesBrightness)
+        XCTAssertFalse(model.isModified(EditorModel.autoExposurePath))
+        XCTAssertFalse(model.isModified(EditorModel.asShotExposurePath))
+        XCTAssertEqual(InspectorEdits.brightnessCount(model), 0, "a new photograph shows no brightness edit")
+
+        model.open(old)
+        XCTAssertEqual(model.value("prep.contrast"), .number(20))
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(true), "the meter it was saved with")
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(false), "the brightness it was made with")
+        await model.flushSidecars()
+        XCTAssertEqual(try Data(contentsOf: PhotoSidecar.url(for: old)), Data(saved.utf8), "opening isn't editing")
+
+        // A new edit stores how the photograph is exposed, which table 1 doesn't say.
+        model.open(fresh)
+        model.set("prep.contrast", .number(10))
+        model.open(old)
+        await store.flush()
+        let edits = try XCTUnwrap(try store.read(photo: fresh)?.variants.first?.edits)
+        XCTAssertEqual(edits["params.camera.auto_exposure"], .bool(false))
+        XCTAssertEqual(edits["params.io.as_shot_exposure"], .bool(true))
+        model.open(fresh)
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(false))
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        XCTAssertNil(model.error)
+    }
+
+    /// Apply Auto Exposure on several photographs: the scene meter on each, from its exposure as shot, Exposure
+    /// at 0 and the match off, as one undo step; Exposure as Shot takes it back to the camera's own.
+    func testApplyAutoExposureOnSeveralIsOneUndoStep() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: true)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png"), first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+
+        undo.beginUndoGrouping()
+        model.labAuto(whiteBalance: false, exposure: .auto, to: [first, second])
+        try await waitUntil { model.libraryNote?.text == LabExposure.auto.action && model.backgroundWork == nil }
+        undo.endUndoGrouping()
+        await store.flush()
+        for photo in [first, second] {
+            let edits = try XCTUnwrap(try store.read(photo: photo)?.variants.first?.edits, photo.lastPathComponent)
+            let state = try PhotoSidecar.decodeEdits(edits, table: SidecarDefaults.load(version: 1, data: data)).state
+            XCTAssertEqual(state.params[EditorModel.autoExposurePath], .bool(true))
+            XCTAssertEqual(state.params[EditorModel.meteringPath], .string(EditorModel.autoMetering))
+            XCTAssertEqual(state.params[EditorModel.asShotExposurePath], .bool(true))
+            XCTAssertEqual(state.params["prep.exposure_ev"].double, 0)
+            XCTAssertNil(state.brightnessMatch, "the match is off")
+        }
+        XCTAssertEqual(undo.undoActionName, "Apply Auto Exposure")
+        undo.undo()
+        await store.flush()
+        XCTAssertNil(try store.read(photo: first)?.variants.first?.edits, "one step takes back every photograph")
+        XCTAssertNil(try store.read(photo: second)?.variants.first?.edits)
+        model.undoManager = nil
+    }
+
+    /// Apply Auto Exposure on the open photograph alone: an edit of its own; then Exposure as Shot takes it back.
+    func testApplyAutoExposureOnTheOpenPhotograph() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: true)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png")
+        let model = await model(store: SidecarStore())
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        XCTAssertTrue(model.matchesBrightness, "Match camera brightness chosen in Settings")
+        model.labAuto(whiteBalance: false, exposure: .auto, to: [open])
+        try await waitUntil { model.value(EditorModel.autoExposurePath) == .bool(true) }
+        XCTAssertEqual(model.value(EditorModel.meteringPath), .string(EditorModel.autoMetering))
+        XCTAssertFalse(model.matchesBrightness)
+        model.labAuto(whiteBalance: false, exposure: .asShot, to: [open])
+        try await waitUntil { model.value(EditorModel.autoExposurePath) == .bool(false) }
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 0)
     }
 
     func testEachPhotographKeepsItsOwnEdits() async throws {
