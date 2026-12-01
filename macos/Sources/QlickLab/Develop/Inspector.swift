@@ -938,6 +938,7 @@ struct AdjustmentInspector: View {
                 .environment(\.inkFoldPanel, "develop")
             }
             .scrollIndicators(.automatic)
+            ResetEditsBar(model: model)
         }
         .disabled(!model.hasCatalog)
     }

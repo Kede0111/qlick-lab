@@ -380,7 +380,11 @@ struct SidecarPatch: Equatable, Sendable {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             fields[key] = trimmed.isEmpty ? nil : .string(trimmed)
         }
-        if let recipe { fields["recipe"] = recipe.map { .string($0) } }
+        if let recipe {
+            fields["recipe"] = recipe.map { .string($0) }
+            // QLab's reference names the recipe applied before: it goes with the name it stood beside.
+            fields["recipeRef"] = nil
+        }
         variants[index!] = .object(fields)
         top["variants"] = .array(variants)
         let plain = variants.count == 1 && Set(fields.keys) == ["id"] && Set(top.keys).isSubset(of: PhotoSidecar.plainKeys)

@@ -473,17 +473,25 @@ struct RollLookMenu: View {
             guard case .roll(let id, let box) = holder else { return nil }
             return lab.projects.boxRoll(id, in: box)?.roll.look
         }()
+        // Qlick Lab: the one ticked unticks: the Roll keeps no look, and its photographs keep their development.
         Menu("Load a Film on the Roll") {
             ForEach(model.listedFilms) { stock in
-                Toggle(stock.name, isOn: Binding(get: { current == "film:\(stock.id)" }, set: { _ in lab.setRollLook("film:\(stock.id)", of: holder) }))
+                look(stock.name, "film:\(stock.id)", current: current)
             }
         }
         Menu("Develop the Roll with a Recipe") {
             ForEach(model.listedPresets, id: \.url) { preset in
-                Toggle(preset.name, isOn: Binding(get: { current == "recipe:\(preset.name)" }, set: { _ in lab.setRollLook("recipe:\(preset.name)", of: holder) }))
+                look(preset.name, "recipe:\(preset.name)", current: current)
             }
             if model.listedPresets.isEmpty { Text("No Recipes Yet") }
         }
+        if current != nil {
+            Button("No Film or Recipe on the Roll") { lab.setRollLook(nil, of: holder) }
+        }
+    }
+
+    private func look(_ title: String, _ value: String, current: String?) -> some View {
+        Toggle(title, isOn: Binding(get: { current == value }, set: { on in lab.setRollLook(on ? value : nil, of: holder) }))
     }
 }
 

@@ -478,6 +478,8 @@ extension EditorModel {
     func changeEdits(_ items: [URL], action: String, note: String, reset: Bool = false, fromUnedited: Set<EditGroup>? = nil,
                              each transformItem: (URL, EditState) -> EditState) {
         guard canChangeEdits, !items.isEmpty else { return }
+        // Qlick Lab: a photograph as if never edited names no recipe either (its sidecar drops it below).
+        if reset { for item in items { appliedPresets[item] = nil } }
         let open = sourceItem
         guard sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             // Nothing is saved per photograph: only the open one changes, as any edit would.
@@ -509,6 +511,7 @@ extension EditorModel {
                         // Unedited from here on: a later edit is measured from this.
                         sidecarWrite?.cancel(); sidecarWrite = nil
                         sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: .some(nil),
+                                                      recipe: reset ? .some(nil) : nil,
                                                       defaultsVersion: context.defaultsVersion, app: Self.appVersion), for: photo)
                         context.written = nil; context.editedAtOpen = false; context.opened = Self.userEdits(state)
                         photoSidecar = context
@@ -538,7 +541,8 @@ extension EditorModel {
                     }
                 }
                 sidecars.enqueue(SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
-                                              edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion), for: photo)
+                                              edits: .some(edits), recipe: reset ? .some(nil) : nil, known: known(table),
+                                              defaultsVersion: version, app: Self.appVersion), for: photo)
             } catch {
                 unsaved = unsaved ?? "Not saved: its .qlick file can’t be changed"
             }
