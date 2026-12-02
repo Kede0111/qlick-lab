@@ -176,9 +176,30 @@ enum ImportMode: String, Codable, CaseIterable, Sendable {
     var help: String {
         switch self {
         case .copy: "Copies the photographs and checks every copy. The source is left as it is."
-        case .move: "Copies and checks, then moves the source files to the Trash. Not for memory cards."
+        case .move: "Copies and checks, then sends the original files to the Trash. You’re asked first. Not for memory cards."
         case .add: "Copies nothing: the photographs checked join the Archive where they lie."
         }
+    }
+}
+
+extension ImportMode {
+    /// What the panel remembers for the next import: Move is never kept, so an import never sends the originals
+    /// to the Trash because of a choice made for an earlier one. Saved Settings keep it, and still ask.
+    static func remembered(_ options: ImportOptions) -> ImportOptions {
+        var options = options
+        if options.mode == .move { options.mode = .copy }
+        return options
+    }
+
+    /// The question before a Move import: the originals go to the Trash. Return is Cancel; Space never answers it.
+    static func moveConfirmation(files: Int, source: String) -> AppAlert {
+        let one = files == 1
+        return AppAlert(title: one ? "Move 1 photograph and send the original to the Trash?" : "Move \(files) photographs and send the originals to the Trash?",
+                        detail: "Each photograph is copied and checked first; then its original in “\(source)” goes to the Trash. "
+                            + "Copy leaves the originals where they are.",
+                        buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Import and Trash the Originals", role: .destructive)],
+                        defaultIndex: 0,
+                        warning: one ? "The original goes to the Trash." : "The originals go to the Trash.")
     }
 }
 
