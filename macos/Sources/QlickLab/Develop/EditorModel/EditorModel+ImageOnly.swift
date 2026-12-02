@@ -107,7 +107,7 @@ extension EditorModel {
         let snapshot = state, snapshotItem = sourceItem, exposureOffset = exposureOffset.wrappedValue
         let taken = Set(presets.map { PresetName.key($0.name) })
         let suggested = PresetName.unique(PresetName.from(fileName: filmName), taken: taken)
-        // Qlick Lab: the Develop groups to save with it, chosen beside the name (remembered).
+        // The Develop groups to save with it, chosen beside the name (remembered).
         let asking: (@escaping (String?, Set<DevelopGroup>) -> Void) -> Void = { [weak self] done in
             if let name { done(name, DevelopGroup.saved) } else { self?.askPresetName(suggested, groups: DevelopGroup.saved, done) }
         }
@@ -143,7 +143,7 @@ extension EditorModel {
         field.placeholderString = "Recipe name"
         field.setAccessibilityLabel("Recipe name")
         field.widthAnchor.constraint(equalToConstant: 300).isActive = true
-        // Qlick Lab: the Develop tab's settings it also keeps, none ticked to keep none.
+        // The Develop tab's settings it also keeps, none ticked to keep none.
         let heading = NSTextField(labelWithString: "Also save from Develop:")
         heading.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         heading.textColor = .secondaryLabelColor
@@ -208,7 +208,7 @@ extension EditorModel {
             // Identifiers already on the shelf: a bundle brought in twice gives its copies new ones.
             var ids = Set(presets.map(\.shelfID))
             for url in urls {
-                // Qlick Lab: a bundle of recipes (`RecipeBundle`) brings each, with its identifier and its star.
+                // A bundle of recipes (`RecipeBundle`) brings each, with its identifier and its star.
                 if url.pathExtension.lowercased() == RecipeBundle.fileExtension {
                     do {
                         let recipes = try await Task.detached(priority: .userInitiated) { try RecipeBundle.read(url) }.value
@@ -307,7 +307,7 @@ extension EditorModel {
     func notePresetApplied(_ preset: URL, to item: URL? = nil) {
         guard let item = item ?? sourceItem else { return }
         appliedPresets[item] = preset
-        // Qlick Lab: its name goes in the sidecar too, so Smart Rolls and the search find the photographs a recipe was
+        // Its name goes in the sidecar too, so Smart Rolls and the search find the photographs a recipe was
         // applied to, later and in other folders.
         guard sidecarsEnabled, let sidecars, sidecars.writes, PhotoLibrary.canWrite(beside: item.photoFile) else { return }
         sidecars.enqueue(SidecarPatch(variant: item.variantID ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
@@ -319,7 +319,7 @@ extension EditorModel {
         appliedPresets = appliedPresets.filter { $0.value != preset }
     }
 
-    /// Qlick Lab: the photographs no longer name a recipe: the film card says None, and their sidecars drop it, so
+    /// The photographs no longer name a recipe: the film card says None, and their sidecars drop it, so
     /// Smart Rolls and the search stop finding them under it. Their settings are left as they are.
     func forgetRecipe(of items: [URL]) {
         for item in items { appliedPresets[item] = nil }
@@ -331,7 +331,7 @@ extension EditorModel {
         writeSidecars()
     }
 
-    /// Qlick Lab: undo gives the film card back the recipe it named before `item`'s change (and redo the one after),
+    /// Undo gives the film card back the recipe it named before `item`'s change (and redo the one after),
     /// in the same step as the change itself.
     func registerRecipeUndo(_ item: URL, previous: URL?) {
         undoManager?.registerUndo(withTarget: self) { model in
@@ -347,7 +347,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: Recipe › None. The photograph is developed as a new one would be (the lab's film and paper, every
+    /// Recipe › None. The photograph is developed as a new one would be (the lab's film and paper, every
     /// setting at its default), keeping its own framing: rotation, crop, border, Image Size. The film card then names
     /// no recipe. One undo step brings back the recipe and its look.
     func removeRecipe() {
@@ -378,7 +378,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: several recipes as one bundle (`RecipeBundle`), with their identifiers and stars, wherever the
+    /// Several recipes as one bundle (`RecipeBundle`), with their identifiers and stars, wherever the
     /// user picks. One recipe alone is exported in its own format (`exportPresetPanel`).
     func exportRecipesPanel(_ recipes: [PresetFile]) {
         guard !recipes.isEmpty else { return }

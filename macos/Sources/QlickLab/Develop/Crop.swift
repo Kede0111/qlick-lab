@@ -163,7 +163,7 @@ enum CropGeometry {
         resize(rect, handle: handle, to: point, ratio: ratio, in: CGRect(origin: .zero, size: bounds), minimum: minimum)
     }
 
-    /// Qlick Lab: outside the crop and its handles, a drag turns the photograph about the crop's middle.
+    /// Outside the crop and its handles, a drag turns the photograph about the crop's middle.
     static let turn = Handle(x: 2, y: 2)
 
     /// What a press at `point` does, for a crop drawn at `frame`: a handle, the move inside, or the turn outside.
@@ -456,7 +456,7 @@ struct CropEditor: View {
     let image: AnyObject
 
     @State private var drag: (handle: CropGeometry.Handle, start: CGRect)?
-    /// Qlick Lab: the angle when a turn by the pointer began.
+    /// The angle when a turn by the pointer began.
     @State private var turnStart: Double = 0
 
     /// The photograph's place: fitted between the caption's and the label's
@@ -504,7 +504,7 @@ struct CropEditor: View {
                 StraightenDial(angle: session.angle, began: session.beginStraightening, changed: session.straighten,
                                ended: session.endStraightening, turn: model.turn(clockwise:))
                     .offset(x: (frame.midX - StraightenDial.width / 2).rounded(), y: frame.maxY + 10)
-                // Qlick Lab: Auto, beside the dial it turns.
+                // Auto, beside the dial it turns.
                 Button { session.autoStraighten(model.image, engine: model.engine) } label: {
                     HStack(spacing: 5) {
                         if session.levelling { ProgressView().controlSize(.mini) } else { Image(systemName: "level").font(.system(size: 11, weight: .medium)) }
@@ -517,7 +517,7 @@ struct CropEditor: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(session.levelling)
-                .help("Levels the photograph by its horizon or its straight lines (A)")
+                .help("Straighten automatically (A)")
                 .offset(x: (frame.midX - StraightenDial.width / 2 - 124).rounded(), y: frame.maxY + 22)
             } }
         }
@@ -804,7 +804,7 @@ struct CropInspector: View {
                 Text("Crop").font(Theme.ui(12, weight: .medium)).foregroundStyle(Theme.paper)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                WordButton(title: "Reset Crop", help: "Show the whole, unturned photograph again.", action: session.reset)
+                WordButton(title: "Reset Crop", help: "Show the whole photograph again.", action: session.reset)
                     .disabled(!session.modified)
             }
             .padding(.horizontal, Theme.Size.gutter)
@@ -827,7 +827,7 @@ struct CropInspector: View {
                                       modified: session.angle != 0,
                                       reset: { session.beginStraightening(); session.straighten(to: 0); session.endStraightening() },
                                       editing: { $0 ? session.beginStraightening() : session.endStraightening() },
-                                      help: "Turns the photograph to level a crooked horizon. The crop shrinks to stay on the photograph.")
+                                      help: "Levels a crooked horizon.")
                         ButtonRow {
                             if session.levelling { ProgressView().controlSize(.small) }
                             else if let note = session.levelNote { Text(note).font(Theme.ui(11.5)).foregroundStyle(Theme.dim).lineLimit(2) }
@@ -835,7 +835,7 @@ struct CropInspector: View {
                             Button("Auto") { session.autoStraighten(model.image, engine: model.engine) }
                                 .buttonStyle(OutlinedButtonStyle())
                                 .inkDisabled(session.levelling || model.image == nil)
-                                .help("Levels the photograph by its horizon or its straight lines (A)")
+                                .help("Straighten automatically (A)")
                         }
                     }
                     InkSection(title: nil) {
@@ -846,7 +846,7 @@ struct CropInspector: View {
                             HintText(scale >= 1 ? "Image Size develops the whole frame \(scale.formatted(FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))))× the source." : "Image Size develops the whole frame at \(EditorModel.percent(scale)) of the source.")
                         }
                         if let error = session.sizeError { HintText(error, warning: true) }
-                        HintText("Drag outside the crop or the dial to straighten, ⇧ for whole degrees. A levels it automatically.")
+                        HintText("Drag outside the crop to straighten. A straightens automatically.")
                     }
                 }
             }
@@ -1019,7 +1019,7 @@ struct SquareOutlinedButtonStyle: ButtonStyle {
     }
 }
 
-/// Qlick Lab: the pointer outside the crop, where a drag turns the photograph: a curved arrow with a head at each
+/// The pointer outside the crop, where a drag turns the photograph: a curved arrow with a head at each
 /// end, round the nearest corner, white edged in black so it shows on any photograph.
 @MainActor enum RotateCursor {
     private static var made: [Int: NSCursor] = [:]

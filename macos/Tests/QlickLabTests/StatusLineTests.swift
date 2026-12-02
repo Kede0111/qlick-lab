@@ -31,7 +31,7 @@ import XCTest
         XCTAssertEqual(StatusText.detail(Note(text: "Picked", detail: "Not saved", count: 3, serial: 1)), "3 photographs · Not saved")
     }
 
-    /// Qlick Lab: in the Lab, a photograph that a rating or flag takes out of the filter is said to be hidden by it,
+    /// In the Lab, a photograph that a rating or flag takes out of the filter is said to be hidden by it,
     /// and the filter the strip follows stays in sight.
     func testAPhotographTheFilterHidesIsSaidToBe() {
         XCTAssertNil(EditorModel.hiddenByFilter(0, of: 1))

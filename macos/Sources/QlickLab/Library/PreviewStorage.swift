@@ -175,7 +175,7 @@ extension EditorModel {
         renderArchive = PreviewStorage.store()
         let archive = renderArchive
         Task.detached(priority: .utility) { archive.prune(); PreviewStorage.pruneProxies() }
-        // Qlick Lab: the proxies' room changed: those left out for want of it may fit now.
+        // The proxies' room changed: those left out for want of it may fit now.
         lab.proxyMaker.roomChanged()
     }
 }
@@ -212,7 +212,7 @@ struct PreviewStorageSection: View {
                 guard let mode = PreviewStorage.ProxyMode(rawValue: tag) else { return }
                 proxies = mode
                 UserDefaults.standard.set(tag, forKey: PreviewStorage.proxiesKey)
-                // Qlick Lab: the helpers read it when they start: those running start again with it.
+                // The helpers read it when they start: those running start again with it.
                 EngineClient.settingsChanged()
                 switch mode {
                 case .all: model.lab.previewBuilder.folderChanged()

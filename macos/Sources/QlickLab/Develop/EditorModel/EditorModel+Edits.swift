@@ -91,7 +91,7 @@ extension EditorModel {
         let lensCorrection = restored.params[Self.lensCorrectionPath]
         let asShot = restored.params[Self.asShotExposurePath]
         restored.params = defaults.restoring(restored.params, nullable: Set(catalog["nullable_paths"].array.map(\.string)))
-        // Qlick Lab: edits from before the exposure as shot keep the brightness they were made with.
+        // Edits from before the exposure as shot keep the brightness they were made with.
         if asShot == .null { restored.params[Self.asShotExposurePath] = .bool(false) }
         // A session from before lens correction was developed without it.
         if legacy, lensCorrection == .null { restored.params[Self.lensCorrectionPath] = .bool(false) }
@@ -204,7 +204,7 @@ extension EditorModel {
         return context
     }
 
-    /// Qlick Lab: the film card shows the recipe the sidecar names (by its identifier first, the same recipe in QLab
+    /// The film card shows the recipe the sidecar names (by its identifier first, the same recipe in QLab
     /// and here, then by name), when nothing was applied to the photograph in this session.
     func rememberRecipe(of restore: SidecarRestore) {
         guard let item = sourceItem, appliedPresets[item] == nil else { return }
@@ -358,7 +358,7 @@ extension EditorModel {
     /// Edits can be copied, pasted and reset: the catalog has arrived and no
     /// crop is being drawn.
     var canChangeEdits: Bool { source != nil && hasCatalog && !cropping && !closing }
-    /// Qlick Lab: other photographs' sidecars can change without one being open (a Roll's look from the Library).
+    /// Other photographs' sidecars can change without one being open (a Roll's look from the Library).
     var canChangeOthers: Bool { hasCatalog && !cropping && !closing }
 
     /// What Copy Edits copies: the grid's current photograph, or the open one.
@@ -477,11 +477,11 @@ extension EditorModel {
         changeEdits(items, action: action, note: note, reset: reset, fromUnedited: fromUnedited, each: { _, state in transform(state) })
     }
 
-    /// Qlick Lab: as above, the change made photograph by photograph (a preset with each one's own balance).
+    /// As above, the change made photograph by photograph (a preset with each one's own balance).
     func changeEdits(_ items: [URL], action: String, note: String, reset: Bool = false, fromUnedited: Set<EditGroup>? = nil,
                              each transformItem: (URL, EditState) -> EditState) {
         guard canChangeEdits, !items.isEmpty else { return }
-        // Qlick Lab: a photograph as if never edited names no recipe either (its sidecar drops it below).
+        // A photograph as if never edited names no recipe either (its sidecar drops it below).
         if reset { for item in items { appliedPresets[item] = nil } }
         let open = sourceItem
         guard sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {

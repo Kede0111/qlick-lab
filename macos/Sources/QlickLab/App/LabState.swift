@@ -111,7 +111,7 @@ enum LabPart: String, CaseIterable, Identifiable, Sendable {
     var help: String {
         switch self {
         case .library: "Library: import, the contact sheet, Archives and Boxes (⌘1)"
-        case .lab: "Lab: develop, recipes and stocks (⌘2). G, or a click here, switches between Develop and the contact sheet"
+        case .lab: "Lab: develop, recipes and stocks (⌘2). G switches to the contact sheet"
         case .print: "Print: export the photographs (⌘3)"
         }
     }
@@ -139,7 +139,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// before it read as they were (on the edge).
     var namesUnder: Bool? = nil
     var showInfo = false
-    /// Qlick Lab: the red pencil's rings and crosses hidden from view (View › Pencil Marks); the marks stay on the
+    /// The red pencil's rings and crosses hidden from view (View › Pencil Marks); the marks stay on the
     /// photographs, and the Picks and Rejects filters keep finding them. Optional so options saved before read as shown.
     var hideMarks: Bool? = nil
     var showMarks: Bool {
@@ -188,9 +188,9 @@ struct SheetOptions: Codable, Equatable, Sendable {
     let catalogs = CatalogList()
     /// Builds the photographs' previews ahead, in the background.
     @ObservationIgnored private(set) lazy var previewBuilder = PreviewBuilder(model: model)
-    /// Qlick Lab: moves to open the background work's panel (automation, the menu).
+    /// Moves to open the background work's panel (automation, the menu).
     var workPanelAsked = 0
-    /// Qlick Lab: the RAW photographs' proxies, made ahead.
+    /// The RAW photographs' proxies, made ahead.
     @ObservationIgnored private(set) lazy var proxyMaker = ProxyMaker(model: model)
     /// The import room: its source, what's chosen of it, and the import running.
     let importer: ImportSession
@@ -204,7 +204,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     var copiedPhotos: [URL] = []
     /// The undo target of the Boxes' and Archives' changes (`undoable`).
     @ObservationIgnored let libraryEdits = LibraryEditsUndoTarget()
-    /// Qlick Lab: every photograph of the catalogue, indexed: All Photographs, Picks, By Date, Smart Rolls, the search.
+    /// Every photograph of the catalogue, indexed: All Photographs, Picks, By Date, Smart Rolls, the search.
     let catalog = CatalogIndex()
     /// What's worked out from the index until it changes (`FindingCache`).
     @ObservationIgnored var finding = FindingCache()
@@ -265,9 +265,9 @@ struct SheetOptions: Codable, Equatable, Sendable {
     }
     /// The frame shown large over the sheet (Space).
     var loupe: URL?
-    /// Qlick Lab: the Keywords panel over the contact sheet (label, title, caption, keywords); in Develop it's part of
+    /// The Keywords panel over the contact sheet (label, title, caption, keywords); in Develop it's part of
     /// the photograph's information (⌘I).
-    /// Qlick Lab: one card of information on the sheet (`KeywordsPanel`: label, title, caption, keywords, the frame's
+    /// One card of information on the sheet (`KeywordsPanel`: label, title, caption, keywords, the frame's
     /// facts), as Develop's (⌘I): the words are kept with the facts, not in a panel of their own.
     var wordsVisible: Bool {
         get { sheet.showInfo }
@@ -280,7 +280,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     var compare = CompareSetup()
     /// The print dialog of the contact sheet.
     var printing = false
-    /// Qlick Lab: what the Library's overview (`LibraryHome`) shows first: the Archives, or the Boxes.
+    /// What the Library's overview (`LibraryHome`) shows first: the Archives, or the Boxes.
     enum Overview: Sendable { case archives, boxes }
     var overview: Overview?
     /// Moves each time the overview is asked for, so it scrolls even to the part it shows already.
@@ -351,7 +351,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
 
     // MARK: Disks that don't answer
 
-    /// Qlick Lab: a disk that stops answering (a NAS gone away) is said once, and the lab carries on without it;
+    /// A disk that stops answering (a NAS gone away) is said once, and the lab carries on without it;
     /// when it answers again its Folders are counted again. A catalogue that couldn't open at launch is said too.
     private func followReach() {
         VolumeReach.stoppedAnswering = { [weak self] volume in
@@ -404,7 +404,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             if model.source != nil, model.mode != .grid { model.showGrid() }
         case .develop, .print:
             if model.mode == .grid { model.editCurrent() }
-            // Qlick Lab: Print with nothing open opens the frame in hand on the contact sheet (or the first), so it
+            // Print with nothing open opens the frame in hand on the contact sheet (or the first), so it
             // always shows a photograph to print.
             else if next == .print, model.source == nil, let frame = model.selection.current ?? model.shownPhotos.first?.url { model.open(frame) }
         default: break
@@ -412,7 +412,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         seenMode = model.mode
         if next == .library { projects.sidecars = model.sidecarLookup?.store; projects.countAll() }
         if next == .importer { importer.refreshVolumes() }
-        // Qlick Lab: Compare opened from anywhere (its sidebar row, the menu, a key) takes the photographs selected,
+        // Compare opened from anywhere (its sidebar row, the menu, a key) takes the photographs selected,
         // as the sheet's Compare does; with one or none selected, what it compared before stays.
         if next == .compare, workspace != .compare, compare.kind == .photographs {
             let selected = comparedSelection()
@@ -439,7 +439,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             lastRoom[.library] = .contactSheet
             return
         }
-        // Qlick Lab: from the Lab or Print, the Library opens on the photograph in hand: the contact sheet of the
+        // From the Lab or Print, the Library opens on the photograph in hand: the contact sheet of the
         // Folder, Box or Archive it was opened from, the photograph lit and scrolled into view (the sheet reveals
         // the current frame), wherever the Library was left (its overview, Import).
         if next == .library, model.source != nil, !model.sourceDeleted, workspace == .develop || workspace == .print {
@@ -473,7 +473,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
 
     /// The list open on the sheet, if one is: a whole Archive, a Folder with those under it, a Box, a Roll.
     var openView: LabView? { projects.view(of: model.library.directory) }
-    /// Qlick Lab: the place the sidebar lights: the one open, unless the Library's overview of the Archives or the
+    /// The place the sidebar lights: the one open, unless the Library's overview of the Archives or the
     /// Boxes is in front (then its entry is the one lit). One entry lit at a time.
     var litView: LabView? { workspace == .library ? nil : openView }
 
@@ -733,7 +733,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Opens a Folder on its contact sheet.
     func open(_ roll: LabRoll, in project: LabProject) {
         guard let folder = projects.resolve(roll, in: project.id) else {
-            // Qlick Lab: offered at once, where it can be put right: Locate Folder.
+            // Offered at once, where it can be put right: Locate Folder.
             let offline = VolumeReach.offline(roll.folder)
             let why = offline ? "Its disk, “\(VolumeReach.volumeName(of: roll.folder))”, \(VolumeReach.isSilent(roll.folder) ? "isn’t answering" : "isn’t connected")."
                 : "It may have been moved or renamed."

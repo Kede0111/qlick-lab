@@ -12,7 +12,7 @@ struct BoxInk: View {
     let picked: Bool
     /// Selected or current, in the grid: the selection's box, over the pick's.
     var selected = false
-    /// Qlick Lab: the frame the keys act on: its selection box is the heavier one; the rest of the selection wears a
+    /// The frame the keys act on: its selection box is the heavier one; the rest of the selection wears a
     /// finer line of the same red pencil, as on the contact sheet.
     var current = true
     /// The strip's box: a little closer to the picture, with shorter overshoots.
@@ -25,7 +25,7 @@ struct BoxInk: View {
             context.translateBy(x: reach, y: reach)
             if picked {
                 let box = inStrip ? PickBox.strip(in: picture, name: name) : PickBox.grid(in: picture, name: name)
-                // Qlick Lab: a pick's box is red, the pencil's colour; where you are is white.
+                // A pick's box is red, the pencil's colour; where you are is white.
                 context.fill(box.path(in: picture), with: .color(Theme.accent))
             }
             if selected {

@@ -65,7 +65,7 @@ extension EditorModel {
         open(url, restoring: nil)
     }
 
-    /// Qlick Lab: a list of photographs from several folders (a whole project, a selection: `PhotoFolder.register`),
+    /// A list of photographs from several folders (a whole project, a selection: `PhotoFolder.register`),
     /// opened in the grid on its first photograph, the library listing the list. `allowEmpty`: a list with nothing in it
     /// opens too, no photograph open (a Box holding only Boxes and Rolls, shown on its shelf).
     func openList(_ list: URL, allowEmpty: Bool = false) {
@@ -93,7 +93,7 @@ extension EditorModel {
         let url = item.photoFile
         guard !closing, url.isFileURL else { return }
         guard VolumeReach.readable(url.path) else {
-            // Qlick Lab: a photograph on a disk that doesn't answer is away, not gone: it stays in Open Recent.
+            // A photograph on a disk that doesn't answer is away, not gone: it stays in Open Recent.
             if VolumeReach.isSilent(url.path) {
                 error = "“\(url.lastPathComponent)” can’t be opened now: its disk, “\(VolumeReach.volumeName(of: url.path))”, isn’t answering."
                 return
@@ -102,7 +102,7 @@ extension EditorModel {
             error = "“\(url.lastPathComponent)” can’t be opened. It may have been moved or deleted."
             return
         }
-        // Qlick Lab: forward or back through the photographs shown: what's read ahead follows.
+        // Forward or back through the photographs shown: what's read ahead follows.
         noteWalk(to: item)
         // A stock being tried is kept, as by a click outside the tray.
         endTray(keep: true)
@@ -170,7 +170,7 @@ extension EditorModel {
         // SwiftUI has updated it for this photograph (~180 ms on an M1 Pro):
         // that frame shows it rather than an empty canvas. A restored
         // session tries its saved frame first, off the main actor.
-        // Qlick Lab: read into memory ahead (`RenderAhead`): its kept develop shows in this very frame.
+        // Read into memory ahead (`RenderAhead`): its kept develop shows in this very frame.
         let shownAhead = session == nil && renderKey(of: item).flatMap { renderAhead.take($0) }
             .map { showKept($0.image, size: $0.photoSize, generation: generation) } == true
         let standIn = shownAhead ? nil : developedThumbnail(of: item), kept = shownAhead ? nil : keptRender(of: item)
@@ -246,7 +246,7 @@ extension EditorModel {
         return { (archive.render(key) ?? archive.previousKey(for: file, look: look).flatMap { archive.render($0) }).map { ($0.image, $0.photoSize) } }
     }
 
-    /// Qlick Lab: the canvas shows the photograph's kept develop while its develop runs.
+    /// The canvas shows the photograph's kept develop while its develop runs.
     var showsKeptRender: Bool { image == nil && placeholder != nil && placeholderFor.map { $0.generation == sourceGeneration && $0.kept } == true }
 
     /// True if it's shown, or no longer needed.

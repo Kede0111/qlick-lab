@@ -64,7 +64,7 @@ private struct ImportSources: View {
                         HStack(spacing: 6) {
                             Button("Resume") { session.resume() }.buttonStyle(QPrimaryButtonStyle())
                             Button("Forget") { session.discardUnfinished() }.buttonStyle(QPillButtonStyle())
-                                .help("Forgets what was left to copy. What was already copied stays where it is.")
+                                .help("Forgets what was left to copy.")
                         }
                     }
                     .padding(10)
@@ -78,14 +78,14 @@ private struct ImportSources: View {
                         .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 10).padding(.bottom, 6)
                 }
                 ForEach(cards) { card in row(card) { session.open(card) } }
-                // Qlick Lab: QLab's folder on an iPhone plugged in.
+                // QLab's folder on an iPhone plugged in.
                 let phones = session.phones
                 if !phones.devices.isEmpty {
                     heading("iPhone")
                     ForEach(phones.devices) { phone in
                         RoomButton(symbol: "iphone", title: phone.title, on: session.source?.uuid == phone.udid && session.source?.kind == .phone,
                                    trailing: phone.state == .ready ? nil : "…") { phones.open(phone, in: session) }
-                            .help(phone.advice ?? "Copies QLab’s photographs, each with its development, and its recipes, then shows them.")
+                            .help(phone.advice ?? "Imports QLab’s photographs with their development and recipes.")
                     }
                     if let activity = phones.activity {
                         VStack(alignment: .leading, spacing: 4) {
@@ -201,7 +201,7 @@ private struct ImportToolbar: View {
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Which frames are shown")
-            // Qlick Lab: the kinds of file, when the source holds more than one: show one kind, or import it alone.
+            // The kinds of file, when the source holds more than one: show one kind, or import it alone.
             if session.fileTypes.count > 1 {
                 Menu {
                     Section("Show") {
@@ -213,16 +213,16 @@ private struct ImportToolbar: View {
                     Section("Import") {
                         ForEach(session.fileTypes, id: \.type) { entry in
                             Button("\(entry.type.title) Only") { session.importOnly(entry.type) }
-                                .help("Checks every \(entry.type.title) of the source and unchecks the rest")
+                                .help("Check only the \(entry.type.title) files")
                         }
                         Button("Every Type") { session.importOnly(nil) }
-                            .help("Checks every frame of the source again, whatever its kind")
+                            .help("Check every frame again")
                     }
                 } label: {
                     Label("Type: \(session.fileType?.title ?? "All")", systemImage: "doc.on.doc").font(Theme.caps(12))
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("The kinds of file in the source: show one, or import one alone")
+                .help("The kinds of file in the source")
             }
             Text(counts(session)).font(Theme.value(11.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
             if !session.datesReady, !session.scanning {
@@ -240,7 +240,7 @@ private struct ImportToolbar: View {
                 session.setIncluded(false, session.checkAllTargets)
             }
             if !session.bursts.isEmpty {
-                QIconButton(symbol: "square.stack.3d.down.right", help: "Firsts of bursts: keeps the first frame of every burst checked and unchecks the others") { session.keepFirstOfBursts() }
+                QIconButton(symbol: "square.stack.3d.down.right", help: "Keep only the first frame of each burst") { session.keepFirstOfBursts() }
             }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             HStack(spacing: 6) {
@@ -508,8 +508,8 @@ struct ImportCell: View {
                 HStack(spacing: 4) {
                     if frame.companion != nil { badge("R+J", help: "A RAW with its JPEG: one photograph") }
                     if session.bursts[id] != nil { badge("BURST", help: "Taken within two seconds of another") }
-                    if let first = session.twins[id] { badge("TWICE", help: "The same photograph as \(first.lastPathComponent) in \(first.deletingLastPathComponent().lastPathComponent): same name, size and capture time") }
-                    if session.unreadable.contains(id) { badge("UNREADABLE", help: "This file can’t be read as a photograph: it may be cut short or damaged", warn: true) }
+                    if let first = session.twins[id] { badge("TWICE", help: "The same photograph as \(first.lastPathComponent) in \(first.deletingLastPathComponent().lastPathComponent)") }
+                    if session.unreadable.contains(id) { badge("UNREADABLE", help: "Can’t be read: the file may be damaged", warn: true) }
                     if known { badge("IMPORTED", help: "This catalog imported it before") }
                 }
                 .padding(6)
@@ -537,7 +537,7 @@ struct ImportCell: View {
                         .foregroundStyle(Theme.paper).padding(.horizontal, 6).frame(height: 17)
                         .background(Capsule().fill(Color.black.opacity(0.62))).padding(5)
                         .frame(maxWidth: side * 0.7, alignment: .trailing)
-                        .help(development.recipe.map { "Developed in QLab with the recipe “\($0)”: it’s imported with this development" }
+                        .help(development.recipe.map { "Developed in QLab with “\($0)”" }
                               ?? "Developed in QLab: it’s imported with this development")
                 }
             }

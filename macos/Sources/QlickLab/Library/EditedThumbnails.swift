@@ -97,14 +97,14 @@ final class EditedThumbnailStore: @unchecked Sendable {
         return contains(key) ? key : nil
     }
 
-    /// Qlick Lab: the name of `file`'s one kept preview, whatever its edits: a new one replaces the one before,
+    /// The name of `file`'s one kept preview, whatever its edits: a new one replaces the one before,
     /// so changed edits (a preset on many photographs) don't leave their old previews filling the disk.
     func photoKey(for file: PhotoFile) -> String {
         let photo = file.url.photoFile.labStandardized.path
         return Self.digest(Data("photo|1|\(photo)|\(file.url.variantID ?? "")".utf8))
     }
 
-    /// Qlick Lab: removes `file`'s kept preview and its link.
+    /// Removes `file`'s kept preview and its link.
     func removePreview(of file: PhotoFile) {
         let current = currentLink(photoKey(for: file))
         lock.withLock {

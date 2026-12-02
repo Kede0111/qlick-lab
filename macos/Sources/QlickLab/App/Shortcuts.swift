@@ -8,7 +8,7 @@ enum SheetAction: String, CaseIterable, Codable, Identifiable, Sendable {
     /// The actions the lab offers: the colour labels' only while they're in the interface (`ColorLabel.inInterface`).
     static var shown: [SheetAction] { allCases.filter { ColorLabel.inInterface || $0.label == nil } }
     case pick, reject, unmark, loupe, develop, compare, pencil, nextUnmarked, loupeTool
-    /// Qlick Lab: the colour labels with a key (purple is in the menus only).
+    /// The colour labels with a key (purple is in the menus only).
     case labelRed, labelYellow, labelGreen, labelBlue
     var id: String { rawValue }
 

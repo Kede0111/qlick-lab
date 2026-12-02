@@ -21,7 +21,7 @@ final class InkSliderView: NSView, InkFocusTarget {
     /// The row is pointed at: the knob turns `paper` and grows.
     var rowHovered = false { didSet { if rowHovered != oldValue { restyle() } } }
     var title = "" { didSet { setAccessibilityLabel(title) } }
-    /// Qlick Lab: the track shows what the slider does (cool to warm, green to magenta) instead of the rule.
+    /// The track shows what the slider does (cool to warm, green to magenta) instead of the rule.
     var gradient: [NSColor]? { didSet { regrade() } }
     private let shade = CAGradientLayer()
     private func regrade() {
@@ -53,7 +53,7 @@ final class InkSliderView: NSView, InkFocusTarget {
 
     private let track = CALayer(), tick = CALayer(), fill = CALayer(), knob = CAShapeLayer(), focus = CAShapeLayer()
     private var dragging = false { didSet { restyle() } }
-    // Qlick Lab: QLab's slider, a rounded track filled in red up to a white knob.
+    // QLab's slider, a rounded track filled in red up to a white knob.
     private static let knobSize: CGFloat = 13
     private static let inset: CGFloat = 5
 
@@ -266,7 +266,7 @@ struct LabeledSlider: View {
     var help: String? = nil
     /// A double-click on the track's reset, when it differs from `reset`.
     var resetAfterClick: (() -> Void)? = nil
-    /// Qlick Lab: colours along the track.
+    /// Colours along the track.
     var gradient: [NSColor]? = nil
 
     @State private var typing = false

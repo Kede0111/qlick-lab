@@ -159,7 +159,7 @@ final class TitleBand: NSView {
         var left = Self.fullScreenInset, middle = bounds.midY
         if let window, !window.styleMask.contains(.fullScreen), let zoom = window.standardWindowButton(.zoomButton),
            let close = window.standardWindowButton(.closeButton), zoom.superview != nil {
-            // Qlick Lab: with the sidebar shown the lights are in it, left of the band.
+            // With the sidebar shown the lights are in it, left of the band.
             left = max(convert(zoom.bounds, from: zoom).maxX + Self.gap, Self.fullScreenInset)
             middle = convert(close.bounds, from: close).midY
         }

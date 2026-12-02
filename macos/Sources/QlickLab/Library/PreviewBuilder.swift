@@ -37,7 +37,7 @@ import Observation
         didSet { UserDefaults.standard.set(automatic, forKey: "qlick.autoPreviews"); if automatic { folderChanged() } }
     }
 
-    /// Qlick Lab: the proxies come first (`ProxyMaker`): the previews are developed from them.
+    /// The proxies come first (`ProxyMaker`): the previews are developed from them.
     private var proxies: ProxyMaker { model.lab.proxyMaker }
 
     init(model: EditorModel) {
@@ -105,7 +105,7 @@ import Observation
         }
     }
 
-    /// Qlick Lab: stopped by hand: the open folder's previews aren't built by themselves again until they're asked
+    /// Stopped by hand: the open folder's previews aren't built by themselves again until they're asked
     /// for, or another folder opens.
     @ObservationIgnored private var heldIn: URL?
     private var held: Bool { heldIn != nil && heldIn == model.library.directory }
@@ -139,7 +139,7 @@ import Observation
     func needs(_ item: URL) -> Bool { needs(item, files: nil) }
 
     private func needs(_ item: URL, files: [URL: PhotoFile]?) -> Bool {
-        // Qlick Lab: a preview that's there isn't built again for its proxy: the proxies are `ProxyMaker`'s, and
+        // A preview that's there isn't built again for its proxy: the proxies are `ProxyMaker`'s, and
         // counted there, once.
         guard let key = key(item, files: files) else { return false }
         return !failed.contains(key) && !model.renderArchive.contains(key)
@@ -158,7 +158,7 @@ import Observation
         return queue.remove(at: ranked.first ?? 0)
     }
 
-    /// Qlick Lab: the Mac saves energy or runs hot (`MachineState`): only the photographs the next steps open are
+    /// The Mac saves energy or runs hot (`MachineState`): only the photographs the next steps open are
     /// built ahead; the rest waits.
     private func soon() -> Set<URL> {
         guard let open = model.sourceItem else { return [] }
@@ -192,7 +192,7 @@ import Observation
             guard let item = next() else { break }
             // The editor goes first, unless the preview is wanted now; one wanted now goes before this one.
             var deferred = false
-            // Qlick Lab: the contact sheet's thumbnails go first, as they show the change, and the proxies before
+            // The contact sheet's thumbnails go first, as they show the change, and the proxies before
             // them: the previews are developed from those.
             func held() -> Bool {
                 guard MachineState.shared.saving else { return false }
@@ -222,7 +222,7 @@ import Observation
             if let image {
                 let archive = model.renderArchive, loose = archive.looseKey(for: file, look: look), photo = archive.photoKey(for: file)
                 await Task.detached(priority: .utility) { try? archive.save(image, as: key, loose: loose, photo: photo, photoSize: size) }.value
-                // Qlick Lab: one the next steps open is read into memory now.
+                // One the next steps open is read into memory now.
                 model.prepareAhead()
             } else {
                 failed.insert(key)

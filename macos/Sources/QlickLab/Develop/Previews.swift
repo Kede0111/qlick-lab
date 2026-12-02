@@ -25,7 +25,7 @@ enum PreviewRules {
             return next
         }
         next.film = id
-        // Qlick Lab: a film chosen is a film used.
+        // A film chosen is a film used.
         next.params["io.no_film"] = .bool(false)
         next.params["film_render.development_time"] = .null
         // A new film brings its own grain, DIR and halation presets, as upstream applies them.
@@ -177,7 +177,7 @@ struct StockEntry {
     var keepPaper: Bool { didSet { defaults.set(keepPaper, forKey: Self.keepPaperKey) } }
     /// Starred for new users; once they change the list, theirs is kept, even when empty.
     static let defaultFavoriteFilms = LabShelf.firstFavouriteFilms
-    /// Qlick Lab: the favourites are the Lab's shelf's (`LabShelf`), one system for every view.
+    /// The favourites are the Lab's shelf's (`LabShelf`), one system for every view.
     @ObservationIgnored let shelf: LabShelf
     /// Starred stock ids, in the order starred. Ids the catalog no longer
     /// has are kept, in case it brings them back.

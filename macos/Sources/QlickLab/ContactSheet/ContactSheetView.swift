@@ -19,7 +19,7 @@ import SwiftUI
     private(set) var layout = ContactSheetLayout(style: .classic, count: 0, width: 1, frameWidth: 168)
     private var heading = SheetHeading()
     private var options = SheetOptions()
-    /// Qlick Lab: an open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
+    /// An open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
     /// under the heading; it scrolls with the sheet.
     private var shelf: BoxShelfContent?
     private(set) var shelfLayout: BoxShelfLayout?
@@ -839,7 +839,7 @@ extension ContactSheetView: NSDraggingSource {
         add("Copy Edits", #selector(copyEdits), enabled: model.canCopyEdits)
         add("Paste Edits" + several, #selector(pasteEdits), enabled: model.canPasteEdits)
         add("Paste from Previous" + several, #selector(pasteFromPrevious), enabled: model.canChangeEdits && model.previousEdits != nil)
-        // Qlick Lab: each photograph's own white balance or exposure, the selection at once.
+        // Each photograph's own white balance or exposure, the selection at once.
         for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { menu.addItem(entry) }
         shownPresets = model.listedPresets
         for (title, action) in [("Apply Recipe", #selector(applyPreset(_:))), ("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)))] {
@@ -852,7 +852,7 @@ extension ContactSheetView: NSDraggingSource {
             let applying = menu.addItem(withTitle: title + several, action: nil, keyEquivalent: "")
             if model.canChangeEdits, model.canChangePresets, !shownPresets.isEmpty { applying.submenu = presets } else { applying.isEnabled = false }
         }
-        // Qlick Lab: the user's own Grain and Halation presets, that section alone.
+        // The user's own Grain and Halation presets, that section alone.
         for section in PresetSection.allCases {
             let presets = NSMenu()
             for preset in SectionPresets.shared.list(section) {

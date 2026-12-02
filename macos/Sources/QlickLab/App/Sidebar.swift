@@ -29,19 +29,19 @@ struct LabSidebar: View {
 
             // One drop target for the whole list (`SidebarDropDelegate`): photographs on a Box or a Roll, rows among
             // rows, a folder on a Box, folders from the Finder; the label over the list says what a drop does.
-            // Qlick Lab: the part's own section first (its heading, then its entries), then the places: in the
+            // The part's own section first (its heading, then its entries), then the places: in the
             // Library its Archives and Boxes; in the Lab and in Print the Boxes alone, the film strip being enough
             // there and sorting the Library's.
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 1) {
-                    // Qlick Lab: the active part only (the selector is the main way round), under its small heading;
+                    // The active part only (the selector is the main way round), under its small heading;
                     // one set of measures for every part (`SidebarMetrics`). The Library lists Import, the Contact
                     // Sheet with its list, then the Archives and the Boxes with theirs; the Lab and Print their rooms.
                     SidebarSectionHeading(lab.part.title, first: true)
                     ForEach(lab.part.rooms) { room in
                         SidebarEntry(symbol: room.symbol, title: room == .print ? "Export" : room.title, on: lab.workspace.listed(as: room) && !(lab.part == .library && room == .contactSheet && lab.litView != nil),
                                      trailing: room == .importer ? lab.importer.cards.first?.name : nil) { lab.show(room) }
-                            .help(room == .print ? "Print: the photograph as printed, and its export" : "\(room.title) (⌥⌘\(room.key))")
+                            .help(room == .print ? "Print and export" : "\(room.title) (⌥⌘\(room.key))")
                     }
                     // Archives, Boxes and Rolls are chosen in the Library only: the Lab and
                     // Print work on what's chosen there, the film strip being the one thing the parts share.
@@ -52,7 +52,7 @@ struct LabSidebar: View {
                         let inCatalog: Bool = switch lab.litView { case .all, .lastImport, .picks, .day: true; default: false }
                         SidebarEntry(symbol: LabGlyph.prints.symbol, title: "Catalog", on: inCatalog && !libraryOpen, unfolded: $libraryOpen,
                                      action: { withAnimation(Theme.quick) { libraryOpen.toggle() } })
-                            .help(libraryOpen ? "Fold the lists of every photograph" : "Every photograph of the catalog: All Photographs, Last Import, Picks, By Date")
+                            .help(libraryOpen ? "Fold" : "All Photographs, Last Import, Picks, By Date")
                         if libraryOpen { FindingSection(model: model) }
                         SidebarHairline()
                         ArchivesSection(model: model)
@@ -120,7 +120,7 @@ struct RoomButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 9) {
-                // Qlick Lab: as the places' rows (`SidebarRow`), one size for the whole sidebar.
+                // As the places' rows (`SidebarRow`), one size for the whole sidebar.
                 LabSymbol(symbol: symbol, points: 11, color: on ? Theme.accent : Theme.dim).frame(width: 16)
                 Text(title).font(.system(size: 12.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? Theme.paper : Color(white: 0.82)).lineLimit(1)
                 Spacer(minLength: 4)
@@ -258,11 +258,11 @@ private struct CatalogMenu: View {
             Text(lab.catalogName + "  ⌄").font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("The open catalog: a set of Archives and Boxes of its own, kept in a file you can copy, move or keep apart")
+        .help("The open catalog")
     }
 }
 
-/// Qlick Lab: what the lab does in the background, each with its progress and its Stop (`BackgroundWork`); the
+/// What the lab does in the background, each with its progress and its Stop (`BackgroundWork`); the
 /// import has its own, larger, above.
 private struct SidebarWork: View {
     let model: EditorModel

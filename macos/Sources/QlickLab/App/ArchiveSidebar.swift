@@ -15,7 +15,7 @@ struct ArchivesSection: View {
     @AppStorage("qlick.sidebar.archivesOpen") private var listOpen = true
 
     var body: some View {
-        // Qlick Lab: an entry over the list; a click folds or unfolds it, + makes a new Archive.
+        // An entry over the list; a click folds or unfolds it, + makes a new Archive.
         // The word opens the overview of everything the Archives hold; the chevron folds the list.
         SidebarEntry(symbol: LabGlyph.archive.symbol, title: "Archives", on: lab.workspace == .library && lab.overview == .archives,
                      unfolded: $listOpen, action: { lab.showOverview(.archives) }) {
@@ -23,7 +23,7 @@ struct ArchivesSection: View {
         }
         // A folder dropped here (from an Archive or the Finder) becomes an Archive of its own.
         .sidebarDrop(lab, .archives, depth: 0)
-        .help("Every Archive, its folders and their photographs")
+        .help("Every Archive")
         if listOpen { list }
     }
 
@@ -103,7 +103,7 @@ struct ArchivesSection: View {
         let leads = current.map { $0.hasPrefix(node.id + "/") } ?? false
         let unfolded = lab.sidebarFold.isOpen(row, leadsToOpen: leads)
         let entry = lab.projects.folder(node.id, in: archive)
-        // Qlick Lab: a Folder on top whose disk went away keeps its tree, marked Offline.
+        // A Folder on top whose disk went away keeps its tree, marked Offline.
         let offline = depth == 1 && VolumeReach.offline(node.id)
         return AnyView(Group {
             SidebarRow(symbol: "folder", name: entry.name, depth: depth, count: node.total > 0 ? node.total : nil, on: node.id == current,
@@ -134,7 +134,7 @@ struct ArchivesSection: View {
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         Button("New Rolls by Day") { lab.newRollsByDay(for: .folder(path, archive: archive.id)) }
         if let entry, lab.projects.roots(of: archive).contains(url) {
-            // Qlick Lab: where the Folder is now (another disk holding the copy, the disk under another name).
+            // Where the Folder is now (another disk holding the copy, the disk under another name).
             Button("Locate Folder…") { lab.locateFolderPanel(entry.folder, archive: archive.id) }
             RollMoveMenu(lab: lab, project: archive, roll: entry)
             Divider()
@@ -155,7 +155,7 @@ struct BoxesSection: View {
             SidebarEntry(symbol: LabGlyph.box.symbol, title: "Boxes", on: lab.workspace == .library && lab.overview == .boxes,
                          unfolded: $listOpen, action: { lab.showOverview(.boxes) }) { addMenu }
                 .sidebarDrop(lab, .boxes, depth: 0)
-                .help("Every Box, with its Boxes and Rolls")
+                .help("Every Box")
             if listOpen { list }
         } else {
             // Right under the hairline: no heading space on top of the hairline's own.
@@ -186,12 +186,12 @@ struct BoxesSection: View {
             SidebarHint("Gather photographs from any Archive: make a Box with +, then drag photographs onto it.")
         }
         ForEach(lab.projects.listedBoxes) { box in rows(box, depth: 0, open: lab.litView) }
-        // Qlick Lab: the Rolls at the top, in no Box.
+        // The Rolls at the top, in no Box.
         ForEach(lab.projects.looseRolls) { roll in rollRow(roll, in: ProjectStore.looseID, depth: 0, open: lab.litView) }
-        // Qlick Lab: the place under the Boxes: photographs, a folder or a Roll dropped there make a new Box.
+        // The place under the Boxes: photographs, a folder or a Roll dropped there make a new Box.
         Color.clear.frame(height: 64).contentShape(Rectangle())
             .sidebarDrop(lab, .boxes, depth: 0)
-            .help("Drop photographs, a folder or a Roll here to make a new Box")
+            .help("Drop photographs, a folder or a Roll to make a new Box")
     }
 
     private func rows(_ box: LabBox, depth: Int, open view: LabView?) -> AnyView {
@@ -242,7 +242,7 @@ struct BoxesSection: View {
         return SidebarRow(symbol: symbol, name: roll.name, depth: depth, count: lab.projects.frames(of: .roll(roll.id, box: boxID)).count,
                           on: view == .roll(roll.id, box: boxID),
                           action: { lab.open(.roll(roll.id, box: boxID)) })
-            .help(roll.isSmart ? "Smart Roll: the photographs that meet its rules, found again as they change" : "")
+            .help(roll.isSmart ? "Smart Roll: the photographs that meet its rules" : "")
             .sidebarDrop(lab, .roll(roll.id, box: boxID), depth: depth, drags: .roll(roll.id, box: boxID), symbol: symbol, name: roll.name)
             .contextMenu {
                 Button("Open on the Contact Sheet") { lab.open(.roll(roll.id, box: boxID)) }
@@ -339,7 +339,7 @@ struct FindingSection: View {
             SidebarRow(symbol: LabGlyph.calendar.symbol, name: "By Date", depth: 0, on: false, unfoldable: !tree.years.isEmpty, unfolded: open,
                        toggle: { lab.sidebarFold.toggle(.date(""), leadsToOpen: leads) },
                        action: { lab.sidebarFold.toggle(.date(""), leadsToOpen: leads) })
-                .help(tree.years.isEmpty ? "The days the photographs were taken, once they're read" : "The days the photographs were taken")
+                .help(tree.years.isEmpty ? "By date taken, once read" : "By date taken")
             if open {
                 ForEach(tree.years) { year in dateRows(year, depth: 1, open: view) }
             }
@@ -384,7 +384,7 @@ struct SidebarRow<Adding: View>: View {
     var strong = false
     /// No photographs in it: shown, but quieter.
     var dim = false
-    /// Qlick Lab: its disk isn't connected or doesn't answer: "Offline" in place of its count.
+    /// Its disk isn't connected or doesn't answer: "Offline" in place of its count.
     var offline = false
     var unfoldable = false
     var unfolded = false
@@ -407,10 +407,10 @@ struct SidebarRow<Adding: View>: View {
             }
             .buttonStyle(.plain)
             .disabled(!unfoldable)
-            // Qlick Lab: a click by a tap, not a Button, so the row is also a real drag source (`sidebarDrop(drags:)`):
+            // A click by a tap, not a Button, so the row is also a real drag source (`sidebarDrop(drags:)`):
             // a Button keeps the mouse to itself and no drag ever starts.
             Group {
-                // Qlick Lab: a list row of the sidebar (`SidebarMetrics`): 13 pt, a smaller icon, indented by the icon column.
+                // A list row of the sidebar (`SidebarMetrics`): 13 pt, a smaller icon, indented by the icon column.
                 HStack(spacing: 6) {
                     LabSymbol(symbol: symbol, points: 9.5, color: SidebarMetrics.icon(selected: on, dim: dim)).frame(width: 14)
                     Text(name).font(SidebarMetrics.font(selected: on))
@@ -460,7 +460,7 @@ extension SidebarRow where Adding == EmptyView {
     }
 }
 
-/// Qlick Lab: a Roll's look, as a real roll has one film: a film stock or a recipe chosen here goes on every photograph
+/// A Roll's look, as a real roll has one film: a film stock or a recipe chosen here goes on every photograph
 /// in it, and is kept on the Roll (`BoxRoll.look`), ticked. With "One film stock per Roll" (Settings), photographs put
 /// in it later get it too.
 struct RollLookMenu: View {
@@ -473,7 +473,7 @@ struct RollLookMenu: View {
             guard case .roll(let id, let box) = holder else { return nil }
             return lab.projects.boxRoll(id, in: box)?.roll.look
         }()
-        // Qlick Lab: the one ticked unticks: the Roll keeps no look, and its photographs keep their development.
+        // The one ticked unticks: the Roll keeps no look, and its photographs keep their development.
         Menu("Load a Film on the Roll") {
             ForEach(model.listedFilms) { stock in
                 look(stock.name, "film:\(stock.id)", current: current)
@@ -495,7 +495,7 @@ struct RollLookMenu: View {
     }
 }
 
-/// Qlick Lab: a Folder whose disk isn't connected or doesn't answer, in place of its count.
+/// A Folder whose disk isn't connected or doesn't answer, in place of its count.
 struct OfflineTag: View {
     var body: some View {
         Text("OFFLINE").font(.system(size: 8.5, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.dim)

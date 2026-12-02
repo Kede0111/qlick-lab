@@ -76,7 +76,7 @@ extension EditorModel {
             default: "\(what) Reference is the most precise; about half a minute for each large photo.\(extras)"
             }
         }
-        // Qlick Lab: one photograph, the open one: the message ends with its file's estimated weight.
+        // One photograph, the open one: the message ends with its file's estimated weight.
         if single, targets[0] == sourceItem, photographSize != .zero { picker.photograph = photographSize; picker.refreshMessage() }
         rows?.changed = { [weak picker] in picker?.refreshMessage() }
         picker.formatChanged = { [weak picker, weak rows] in
@@ -199,7 +199,7 @@ extension EditorModel {
                 item.needsMatch = matchable(item.state)
             }
             item.fileName = options.fileName(name: Self.batchName(target, title: title), film: item.state.film)
-            // Qlick Lab: what its file will say of its development.
+            // What its file will say of its development.
             let recipe = target == open ? appliedPreset.flatMap { url in presets.first { $0.url == url }?.name } : restores[target]?.recipe
             item.xmp = labXMP(state: item.state, summary: library.summary(for: target), recipe: recipe, photo: photo, metadata: .all)
             return item

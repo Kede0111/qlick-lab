@@ -46,7 +46,7 @@ struct FolderNode: Identifiable, Equatable, Sendable {
     func start() {
         started = true
         for root in roots { watch(root) }
-        // Qlick Lab: a Folder whose disk didn't answer is read and followed once it does (`VolumeReach`).
+        // A Folder whose disk didn't answer is read and followed once it does (`VolumeReach`).
         reach = NotificationCenter.default.addObserver(forName: VolumeReach.changed, object: nil, queue: .main) { [weak self] note in
             guard let volume = note.userInfo?["volume"] as? String else { return }
             MainActor.assumeIsolated {
@@ -162,7 +162,7 @@ final class FolderWatcher: @unchecked Sendable {
         }, &context, [root.path] as CFArray, FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 1.0,
             FSEventStreamCreateFlags(kFSEventStreamCreateFlagWatchRoot))
         guard let stream else { return nil }
-        // Qlick Lab: on a queue of its own, never the main one: FSEvents looks at the folder's path when events come
+        // On a queue of its own, never the main one: FSEvents looks at the folder's path when events come
         // (`process_dir_events`), and on a NAS that answers slowly or not at all that froze the lab.
         FSEventStreamSetDispatchQueue(stream, Self.queue)
         guard FSEventStreamStart(stream) else { stop(); return nil }

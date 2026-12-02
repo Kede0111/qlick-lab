@@ -4,7 +4,7 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-/// Qlick Lab: the photographs' own small pictures, kept on this Mac: a RAW's embedded JPEG, or a JPEG, PNG or TIFF
+/// The photographs' own small pictures, kept on this Mac: a RAW's embedded JPEG, or a JPEG, PNG or TIFF
 /// reduced, at `side` pixels on the long side. A folder on another computer (a NAS) is otherwise read again over
 /// the network for every cell shown; once kept, a cell shows at once, and the file is read again only when it
 /// changes (its path, size and date name the copy).

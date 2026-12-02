@@ -17,7 +17,7 @@ import ImageIO
         /// The undeveloped photograph: the file as macOS reads it.
         var original = false
         var longSide: Int
-        /// Qlick Lab: another output colour space than the preview's (Print's gamut check).
+        /// Another output colour space than the preview's (Print's gamut check).
         var space: String? = nil
     }
 

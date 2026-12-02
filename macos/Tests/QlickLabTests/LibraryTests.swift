@@ -120,7 +120,7 @@ final class LibraryFormatTests: XCTestCase {
         }
         let listing = try PhotoFolder.listing(in: dir)
         XCTAssertEqual(listing.photos.map(\.name), ["a2.png", "a10.png", "b.jpg"])
-        // Qlick Lab: keyed by the photograph's path, so a project's folders listed together never mix theirs.
+        // Keyed by the photograph's path, so a project's folders listed together never mix theirs.
         XCTAssertEqual(Set(listing.sidecars.keys), Set(["a2.png", "B.JPG", "orphan.cr3"].map { PhotoFolder.sidecarKey(dir.appendingPathComponent($0)) }))
         XCTAssertEqual(try PhotoFolder.snapshot(in: dir).map(\.name), ["a2.png", "a10.png", "b.jpg"])
     }

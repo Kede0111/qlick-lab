@@ -62,13 +62,13 @@ struct LibraryHome: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                // Qlick Lab: the sidebar's Archives and Boxes open here, on their part (`LabState.showOverview`).
+                // The sidebar's Archives and Boxes open here, on their part (`LabState.showOverview`).
                 ScrollViewReader { scroller in
                     ScrollView(.vertical) {
                         LazyVStack(alignment: .leading, spacing: 34) {
                             Color.clear.frame(height: 0).id("archives")
                             if !found.isEmpty { FoundStrip(model: model, query: query, count: found.count, rules: parsed) }
-                            // Qlick Lab: the Boxes' entry shows the Boxes and their Rolls only, the Archives' the
+                            // The Boxes' entry shows the Boxes and their Rolls only, the Archives' the
                             // Archives only; the Library's page (no entry chosen) shows both.
                             if lab.overview != .boxes {
                                 ForEach(results) { result in
@@ -375,7 +375,7 @@ extension BoxesShelf {
     }
 }
 
-/// Qlick Lab: the place to drop Rolls, folders or photographs: an empty cartridge drawn in a hairline, waiting to be
+/// The place to drop Rolls, folders or photographs: an empty cartridge drawn in a hairline, waiting to be
 /// loaded. What's dropped makes a new Box, as on the Boxes' entry of the sidebar (`SidebarTarget.boxes`).
 private struct EmptyCanisterDrop: View {
     let lab: LabState
@@ -387,7 +387,7 @@ private struct EmptyCanisterDrop: View {
             LabGlyphView(glyph: .dropCanister, size: 120, color: lit ? Theme.accent : Color(white: 0.62))
             Text(plan.map { "\($0.verb) \($0.rest)" } ?? "Drop Rolls here")
                 .font(.system(size: 14, weight: .medium)).foregroundStyle(lit ? Theme.paper : Color(white: 0.72))
-            Text("A folder, a Roll or photographs dropped here make a new Box; with ⌥, a Roll in no Box. Nothing moves on the disk.")
+            Text("Drop a folder, a Roll or photographs to make a new Box. Nothing moves on the disk.")
                 .font(.system(size: 12)).foregroundStyle(Theme.dim)
         }
         .frame(maxWidth: .infinity, minHeight: 240)
@@ -461,10 +461,10 @@ private struct RollCard: View {
                         HStack(spacing: 8) {
                             Text(VolumeReach.offline(roll.folder) ? "Offline: “\(VolumeReach.volumeName(of: roll.folder))” \(VolumeReach.isSilent(roll.folder) ? "isn’t answering" : "isn’t connected")" : "Folder not found").font(.system(size: 11.5)).foregroundStyle(Theme.warn)
                                 .lineLimit(1)
-                            // Qlick Lab: where it is now (another disk holding the copy).
+                            // Where it is now (another disk holding the copy).
                             Button("Locate…") { lab.locateFolderPanel(roll.folder, archive: project.id) }
                                 .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.paper)
-                                .help("Point the Archive at where this folder is now; its Boxes and Rolls follow")
+                                .help("Point the Archive at this folder’s new place")
                         }
                     } else {
                         HStack(spacing: 9) {
@@ -481,7 +481,7 @@ private struct RollCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { lab.open(.folder(roll.folder, archive: project.id)) }
-        // Qlick Lab: a folder card drags as its sidebar row does: onto a Box it makes a Roll, onto an Archive it joins it.
+        // A folder card drags as its sidebar row does: onto a Box it makes a Roll, onto an Archive it joins it.
         .onDrag { lab.provider(dragging: .folder(roll.folder, archive: project.id)) } preview: {
             SidebarDragPreview(symbol: LabGlyph.archive.symbol, name: roll.name)
         }
@@ -542,7 +542,7 @@ private struct RollStrip: View {
                 }
                 .padding(.leading, gap).padding(.top, perforation)
             }
-            // Qlick Lab: held to the card's width, so a strip never runs into the next folder's.
+            // Held to the card's width, so a strip never runs into the next folder's.
             .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
             .clipped()
         }
@@ -574,7 +574,7 @@ struct RollEditor: View {
                 Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 TextField("Place, light, development…", text: $roll.notes, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
             }
-            Text("The film is printed along the edge of the contact sheet's strips.\nKept in a small card (Roll.qlickroll) in the folder, so it goes wherever the folder goes. The name is the lab's: the folder keeps its own on the disk, and the photographs aren't changed.")
+            Text("The film is printed along the edge of the contact sheet’s strips. The folder and its photographs aren’t changed.")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)

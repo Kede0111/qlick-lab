@@ -30,10 +30,10 @@ enum InspectorSection: String, CaseIterable {
 /// Prepare the photograph, develop the film, then finish the scan.
 enum InspectorTab: String, CaseIterable {
     case prep = "Prep", lab = "Lab", effects = "Effects", output = "Output"
-    /// Qlick Lab: the tabs Develop shows. Output's settings (size, border, the file) are Print's (`PrintPanel`).
+    /// The tabs Develop shows. Output's settings (size, border, the file) are Print's (`PrintPanel`).
     /// Effects (the chromatic aberration) is part of Emulsion, beside the camera's lens.
     static let inDevelop: [InspectorTab] = [.prep, .lab]
-    /// Qlick Lab: as the tabs read. Develop is the light and the colour before the film; Emulsion is the film,
+    /// As the tabs read. Develop is the light and the colour before the film; Emulsion is the film,
     /// its print and its scan; Effects what is added on top (as QLab's); Output is the file.
     var title: String {
         switch self { case .prep: "Develop"; case .lab: "Emulsion"; case .effects: "Effects"; case .output: "Output" }
@@ -134,8 +134,8 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Print exposure", "enlarger.print_exposure", 0.1...5, 0.01),
         .slider("Magenta shift", "enlarger.m_filter_shift", -50...50, 0.1),
         .slider("Yellow shift", "enlarger.y_filter_shift", -50...50, 0.1),
-        .filterLink("How the magenta and yellow shifts move. Together moves both the same way: more of both makes the print more cyan, less of both redder. Opposite ways moves one up as the other goes down. Linked, resetting either resets both. Each keeps its own value, so recipes are unchanged."),
-        .balancePrint("Balance Print", "Sets the magenta and yellow shifts so a mid-grey prints neutral with the current film, bases, paper and enlarger. Use it after changing the film base."),
+        .filterLink("How the magenta and yellow shifts move together."),
+        .balancePrint("Balance Print", "Sets the shifts so a mid-grey prints neutral."),
         .toggle("Exposure compensation", "enlarger.print_exposure_compensation"),
         .slider("Preflash exposure", "enlarger.preflash_exposure", 0...0.5, 0.01),
         .slider("Preflash magenta", "enlarger.preflash_m_filter_shift", -50...50, 0.1),
@@ -334,7 +334,7 @@ struct RunningLine: View {
     }
 }
 
-/// Qlick Lab: the print's one size, in Print. The file's size (full, or so many pixels on the long or the short edge,
+/// The print's one size, in Print. The file's size (full, or so many pixels on the long or the short edge,
 /// border included: `ExportSize`), and, on the long edge, whether the film develops at that size, so grain and
 /// halation are laid at the print's scale (the photograph's `photo_long_side_px`). Reads only its own parameters, the
 /// crop and the source's size, so other edits don't redraw it.
@@ -353,7 +353,7 @@ struct ImageSizeSection: View {
         InkSection(title: "Image Size", edited: model.isModified(ImageSize.targetPath) || size.edge != .full) {
             ChoiceRow(title: "Size", items: ExportSize.Edge.allCases.map { .option($0 == .full ? "Original" : $0.title, tag: $0.rawValue) },
                       selection: size.edge.rawValue, changed: size.edge != .full,
-                      help: "Original keeps the photograph’s own pixels. Long Edge and Short Edge fit the print to that many pixels, border included.") { tag in
+                      help: "Original keeps the photograph’s pixels; Long and Short Edge fit the print to a size.") { tag in
                 guard let edge = ExportSize.Edge(rawValue: tag) else { return }
                 fieldError = nil
                 size.edge = edge; ExportSize.last = size; revision += 1
@@ -380,19 +380,19 @@ struct ImageSizeSection: View {
                                     fieldError = on ? model.setLongestSide(size.pixels) : nil
                                     if !on { model.chooseImageSize(.original) }
                                 }), changed: mode == .longestSide,
-                                help: "The film develops the photograph at the print’s size, so its grain and halation are laid at the scale they’ll be seen.")
+                                help: "Grain and halation at the print’s size.")
                     }
                     if let fieldError { HintText(fieldError, warning: true) }
                 }
             }
             // Verbatim, so pixel counts read like the status bar's, without grouping.
             ReadoutRow(title: "Developed", value: photograph == .zero ? "—" : "\(Int(photograph.width)) × \(Int(photograph.height)) · \(ImageSize.megapixels(photograph)) MP",
-                       help: "The photograph as the film develops it, cropped, before rotation and the border.")
-            // Qlick Lab: the print's resolution, written in the file; it changes no pixel, only the size it prints at.
+                       help: "The developed photograph, before the border.")
+            // The print's resolution, written in the file; it changes no pixel, only the size it prints at.
             let ppi = SaveSettings.ppi
             ChoiceRow(title: "Resolution", items: SaveSettings.resolutions.map { .option("\($0) ppi", tag: "\($0)") }, selection: "\(ppi)",
                       changed: ppi != SaveSettings.defaultPPI,
-                      help: "Written in the file for a lab or a page layout: the size the print comes out at. Changes no pixel.") { tag in
+                      help: "Written in the file. Changes no pixel.") { tag in
                 SaveSettings.ppi = Int(tag) ?? SaveSettings.defaultPPI; revision += 1
             }
             let printed = size.fitted(photograph)
@@ -676,13 +676,13 @@ extension AdjustmentInspector {
         case .camera: count += ["camera.exposure_compensation_ev", FilmFormatPicker.path, "camera.lens_blur_um"].filter(model.isModified).count
         case .film: count += [filmDevelopmentPath, EditorModel.noFilmPath, GrainSimpleRows.monochrome].filter(model.isModified).count
         case .print: count += (scanFilmModified(model) ? 1 : 0) + (model.isModified(printDevelopmentPath) ? 1 : 0)
-        // Qlick Lab: the output colour space and its curve are Print's (`outputTabCount`).
+        // The output colour space and its curve are Print's (`outputTabCount`).
         case .scan: break
         }
         return count
     }
     static let filmDevelopmentPath = "film_render.development_time", printDevelopmentPath = "print_render.development_time"
-    /// Qlick Lab: the modules of a film's own process, hidden with no film.
+    /// The modules of a film's own process, hidden with no film.
     static let filmOnlyGroups: Set<String> = ["Film Curves", "DIR Couplers"]
     /// "Profile default", then each time the stock was measured at.
     static func developmentItems(_ stock: Stock) -> [ChoiceItem] {
@@ -753,7 +753,7 @@ struct PaneHeader: View {
                         .accessibilityLabel("\(edits) \(edits == 1 ? "edit" : "edits")")
                 }
                 WordButton(title: "Reset",
-                           help: "Restore defaults on all tabs while keeping the film, paper, rotation, crop, border, and Image Size. You can undo this.",
+                           help: "Every tab back to its defaults, keeping film, paper, crop and border. You can undo this.",
                            action: model.reset)
                     .disabled(!model.hasCatalog || model.cropping)
             }
@@ -782,7 +782,7 @@ struct InspectorTabs: View {
     @Binding var tab: InspectorTab
 
     var body: some View {
-        // Qlick Lab: the tabs as one pill, the chosen one lit, as in QLab.
+        // The tabs as one pill, the chosen one lit, as in QLab.
         TabPills(counts: Dictionary(uniqueKeysWithValues: InspectorTab.inDevelop.map { ($0, InspectorEdits.count($0, model)) }), tab: $tab)
     }
 }
@@ -913,7 +913,7 @@ struct AdjustmentInspector: View {
     var body: some View {
         // The histogram, film and paper, and the tabs stay put above the
         // tab's scrolling sections, so every tab opens with the stocks in view.
-        // Qlick Lab: the histogram and the tabs stay put; the film card, with the paper and the preset, scrolls
+        // The histogram and the tabs stay put; the film card, with the paper and the preset, scrolls
         // with the tab's settings, so a long tab has the whole column.
         VStack(spacing: 0) {
             ScopePanelView(histogram: model.histogram, waveform: model.waveform)
@@ -934,7 +934,7 @@ struct AdjustmentInspector: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Qlick Lab: Develop's sections fold and open by their heads.
+                // Develop's sections fold and open by their heads.
                 .environment(\.inkFoldPanel, "develop")
             }
             .scrollIndicators(.automatic)
@@ -954,20 +954,20 @@ struct AdjustmentInspector: View {
                     isOn: Binding(get: { model.matchesBrightness }, set: { model.setMatchesBrightness($0) }),
                     changed: model.matchesBrightness != model.autoPlaceNewImages,
                     help: model.isRaw
-                        ? "Develops the RAW about as bright as the camera’s own preview, and keeps it there when you change film, paper or a recipe. Exposure adds to it."
-                        : "Develops the photograph about as bright as the file itself, and keeps it there when you change film, paper or a recipe. Exposure adds to it.")
+                        ? "Develops the RAW about as bright as the camera’s preview."
+                        : "Develops the photograph about as bright as the file.")
             LabeledSlider(title: "Exposure (EV)", value: model.exposureOffset, range: model.exposureOffsetRange, step: 0.05,
                           defaultValue: 0, modified: model.exposureOffsetModified, reset: model.resetExposureOffset,
                           editing: { $0 ? model.beginInteraction() : model.endInteraction() },
                           help: model.matchesBrightness
-                              ? "Brighter or darker than the match, in stops. It stays when the match changes with the film, paper or a recipe."
-                              : "Brightens or darkens the scene before the film, in stops. Unlike Negative exposure, the print doesn’t make up for it.")
+                              ? "Brighter or darker than the match, in stops."
+                              : "Brightens or darkens the scene before the film, in stops.")
             if let note = model.brightnessMatchNote { HintText(note) }
             // While matched the meter only sets where the highlight limit
             // starts, so it shows when matching is off, or when changed.
             if !model.brightnessMatchActive || model.isModified("camera.auto_exposure") || model.isModified("camera.auto_exposure_method") {
                 TickRow(title: "Auto exposure", isOn: model.toggle("camera.auto_exposure"), changed: model.isModified("camera.auto_exposure"),
-                        help: "Meters the photograph and exposes the film so the metered area lands on mid-grey, as a camera's meter does. Off, the photograph develops as shot, as bright as its camera made it. Exposure adds to it.")
+                        help: "Automatic exposure.")
                 if model.value("camera.auto_exposure").bool {
                     RevealedRows {
                         control(.choice("Metering", "camera.auto_exposure_method", ["scene", "average", "median", "center_weighted", "partial", "matrix", "multi_zone", "highlight_weighted"]))
@@ -978,7 +978,7 @@ struct AdjustmentInspector: View {
         controlSection("Tone", prepToneControls)
         controlSection("Color", prepColorControls)
         controlSection("Detail", prepDetailControls)
-        // Qlick Lab: the curve, where it is looked for.
+        // The curve, where it is looked for.
         CurveSection(model: model)
         // How the file is read; set once per photograph.
         if model.isRaw {
@@ -986,7 +986,7 @@ struct AdjustmentInspector: View {
                 InkSection(title: "Lens", edited: model.isModified(EditorModel.lensCorrectionPath)) {
                     TickRow(title: "Lens corrections", isOn: model.toggle(EditorModel.lensCorrectionPath),
                             changed: model.isModified(EditorModel.lensCorrectionPath),
-                            help: "Corrects distortion and vignetting with the data the camera recorded for its lens.")
+                            help: "Corrects the lens’s distortion and vignetting.")
                 }
             }
         } else {
@@ -1021,7 +1021,7 @@ struct AdjustmentInspector: View {
         // with the way back.
         if allControls {
             MoreLine(text: "Showing all controls. Show fewer", ellipsis: false,
-                     help: "Turns off View › Show All Controls: each module shows the few controls most photographs need, and any that you or a recipe changed.") {
+                     help: "Shows only the main controls, and those changed.") {
                 allControls = false
             }
             .padding(.top, 10)
@@ -1034,12 +1034,12 @@ struct AdjustmentInspector: View {
             modules(.camera, ruledFirst: true)
             moreLine(.camera, loose: model.isModified("camera.lens_blur_um") ? [] : ["Lens blur"])
         }
-        // Qlick Lab: the lens's chromatic aberration, with the camera (it was the Effects tab).
+        // The lens's chromatic aberration, with the camera (it was the Effects tab).
         EffectsTab(model: model)
         let filmStock = model.films.first { $0.id == model.film }
         InkSection(title: "Film", edited: InspectorEdits.count(.film, model) > 0) {
             developmentTime(stock: filmStock, path: InspectorEdits.filmDevelopmentPath, label: "Development",
-                            help: "How long the film develops, from the times the stock was measured at. Longer gives more density and contrast.")
+                            help: "Film development time. Longer gives more density and contrast.")
             modules(.film, ruledFirst: (filmStock?.times.count ?? 0) > 1)
             moreLine(.film)
         }
@@ -1048,17 +1048,17 @@ struct AdjustmentInspector: View {
         let printTime = (paperStock?.times.count ?? 0) > 1
         InkSection(title: "Print", edited: InspectorEdits.count(.print, model) > 0, skipped: scanning ? "skipped" : nil) {
             developmentTime(stock: paperStock, path: InspectorEdits.printDevelopmentPath, label: "Print development",
-                            help: "How long the paper develops, from the times it was measured at. Longer gives deeper blacks and more contrast.")
+                            help: "Paper development time. Longer gives deeper blacks and more contrast.")
             // Here rather than beside the stocks: few photographs want it.
             if scanSwitch {
                 TickRow(title: "Scan film directly", isOn: model.toggle("io.scan_film"), changed: InspectorEdits.scanFilmModified(model),
-                        help: "Skip printing and scan the developed film, as for slides.")
+                        help: "Scan the film without printing it, as for slides.")
             }
             if scanning { HintText("Printing and the paper are skipped while scanning film directly.") }
             modules(.print, ruledFirst: scanSwitch || printTime, skipped: scanning)
             if !scanning { moreLine(.print, loose: ["Scan film directly"]) }
         }
-        // Qlick Lab: the output colour space and its curve are chosen in Print (`PrintColourSection`).
+        // The output colour space and its curve are chosen in Print (`PrintColourSection`).
         InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
             modules(.scan, ruledFirst: false)
             moreLine(.scan)
@@ -1075,7 +1075,7 @@ struct AdjustmentInspector: View {
     /// Whether a section's loose control shows: it's revealed, or changed.
     private func shows(_ path: String, section: InspectorSection) -> Bool { shows(section: section) || model.isModified(path) }
     private func shows(_ group: AdjustmentGroup) -> Bool {
-        // Qlick Lab: Grain always shows, with its two plain sliders before the emulsions' detail. With no film, the
+        // Grain always shows, with its two plain sliders before the emulsions' detail. With no film, the
         // film's own curves and couplers don't apply.
         if model.value(EditorModel.noFilmPath).bool, InspectorEdits.filmOnlyGroups.contains(group.title) { return false }
         return group.title == "Grain" || reveal.shows(group, edits: InspectorEdits.count(group, model))
@@ -1139,7 +1139,7 @@ struct AdjustmentInspector: View {
                 var titles = expanded.split(separator: ",").map(String.init).filter { $0 != title }
                 if open { titles.append(title) }
                 expanded = titles.joined(separator: ",")
-                // Qlick Lab: opened, a module shows all its controls; its "Hide" line folds it back to the basics.
+                // Opened, a module shows all its controls; its "Hide" line folds it back to the basics.
                 if open { revealMore(title) }
             })
         return InkModule(title: title, help: help, enabled: enabled, summary: summary, edited: edited, skipped: skipped, ruled: ruled,
@@ -1173,7 +1173,7 @@ struct AdjustmentInspector: View {
             let assumed = ["sRGB", "Display P3", "Adobe RGB (1998)", "ProPhoto RGB", "ITU-R BT.2020"]
             ChoiceRow(title: "Read as", items: [.option("Automatic", tag: "auto"), .header("Assume")] + assumed.map { .option($0, tag: "assume:" + $0) } + [.divider, .option("Manual", tag: "manual")],
                       selection: model.inputInterpretation.wrappedValue, changed: model.isModified("io.input_interpretation.mode"),
-                      help: "Automatic reads the embedded profile or tags; untagged files are read as sRGB. Assume overrides them. Manual uses the colour space and curve below.") {
+                      help: "How the file’s colours are read. Automatic uses its profile, or sRGB.") {
                 model.inputInterpretation.wrappedValue = $0
             }
             switch model.value("io.input_interpretation.mode").string {
@@ -1236,7 +1236,7 @@ struct ExportFoot: View {
         case .heif: "HEIF \(quality)"
         }
         let space = SaveSettings.colorSpaces[SaveSettings.effectiveSpace(chosenSpace, bitDepth: format == .jpeg ? 8 : depth)]
-        // Qlick Lab: the size the export fits it to (Print's File › Size), never enlarged.
+        // The size the export fits it to (Print's File › Size), never enlarged.
         let fitted = fit.fitted(photo)
         let size = photo == .zero ? nil : "\(Int(fitted.width)) × \(Int(fitted.height))"
         var save = SaveSettings.remembered

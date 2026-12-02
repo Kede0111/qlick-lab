@@ -6,7 +6,7 @@ import Vision
 
 /// Finds how far a photograph leans, to level it at a click in the crop tool.
 ///
-/// Qlick Lab: the engine levels it first (`spektrafilm_io::straighten`, after Lightcraft): plumb lines by their
+/// The engine levels it first (`spektrafilm_io::straighten`, after Lightcraft): plumb lines by their
 /// vanishing point, a horizon across the whole width, then the long lines' consensus, never past 5°. What follows
 /// here is the lab's own look, kept for when the engine can't be asked.
 ///
