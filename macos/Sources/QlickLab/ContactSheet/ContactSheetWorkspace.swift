@@ -96,7 +96,6 @@ struct SheetToolbar: View {
             QIconButton(symbol: "info.circle", help: "Information: colour label, title, caption, keywords and the frame's facts (⌘K)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
             QIconButton(symbol: "line.3.horizontal.decrease.circle", help: "Filters and sorting (\\)", active: lab.filterBarVisible) { lab.filterBarVisible.toggle() }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
-            QIconButton(symbol: "rectangle.split.2x1", help: "Compare the selection (\(ShortcutStore.display(lab.keys.key(.compare))))") { lab.compareSelection() }
             Button { lab.printing = true } label: {
                 Label("Print…", systemImage: "printer").labelStyle(.titleAndIcon)
             }

@@ -46,10 +46,13 @@ struct LabSidebar: View {
                     // Archives, Boxes and Rolls are chosen in the Library only: the Lab and
                     // Print work on what's chosen there, the film strip being the one thing the parts share.
                     if lab.part == .library {
-                        // The Library: every photograph, and the lists that sort them (Last Import, Picks, By Date).
-                        SidebarEntry(symbol: LabGlyph.prints.symbol, title: "Library", on: lab.litView == .all && !libraryOpen,
-                                     unfolded: $libraryOpen, action: { lab.open(.all) })
-                            .help("All the photographs of the catalogue, on the contact sheet")
+                        // The Catalog: a fold, nothing more. A click shows or hides the lists that sort every
+                        // photograph (All Photographs, Last Import, Picks, By Date); it opens nothing on its own.
+                        // Folded over the list in view, it's the Catalog that's lit, so the sheet always has its place.
+                        let inCatalog: Bool = switch lab.litView { case .all, .lastImport, .picks, .day: true; default: false }
+                        SidebarEntry(symbol: LabGlyph.prints.symbol, title: "Catalog", on: inCatalog && !libraryOpen, unfolded: $libraryOpen,
+                                     action: { withAnimation(Theme.quick) { libraryOpen.toggle() } })
+                            .help(libraryOpen ? "Fold the lists of every photograph" : "Every photograph of the catalog: All Photographs, Last Import, Picks, By Date")
                         if libraryOpen { FindingSection(model: model) }
                         SidebarHairline()
                         ArchivesSection(model: model)
