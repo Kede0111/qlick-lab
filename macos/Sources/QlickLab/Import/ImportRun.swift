@@ -231,8 +231,14 @@ extension ImportSession {
             // Never nothing at all: what stands in the way is said.
             if let problem = plan.problems.first { self.model.error = problem; self.replan(); return }
             if plan.toCopy.isEmpty { self.model.error = "Nothing is left to import: everything checked is already there."; self.replan(); return }
+            // Move sends the originals to the Trash: asked every time, Cancel by default, and the switch goes back to Copy.
+            if options.mode == .move {
+                guard await self.model.ask(ImportMode.moveConfirmation(files: plan.toCopy.count, source: source.name)).button == 1,
+                      self.run == nil else { return }
+            }
             let journal = ImportJournal(plan: plan, options: options, marks: marks, times: times, volume: source.uuid, sourceName: source.name, sourceRoot: source.root)
             self.begin(journal)
+            if options.mode == .move { self.options.mode = .copy }
         }
     }
 

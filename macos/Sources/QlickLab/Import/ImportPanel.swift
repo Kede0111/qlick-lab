@@ -614,7 +614,7 @@ struct ImportModeChoice: View {
                        selection: $session.options.mode)
             Text(session.source?.kind == .phone ? "An iPhone’s photographs are copied, and checked." :
                  card ? "A card's photographs are copied. Format the card in the camera afterwards." : mode.help)
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(mode == .move && !card ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
             if session.source?.kind == .phone {
                 // Qlick Lab: QLab deletes them itself, once the Mac's copies are checked (docs/q-formats.md).
                 Toggle("Delete from the iPhone after import", isOn: Binding(get: { session.phones.deleteAfterImport },

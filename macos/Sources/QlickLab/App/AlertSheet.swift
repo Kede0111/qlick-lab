@@ -35,6 +35,10 @@ struct AppAlert: Equatable {
     /// Words that must not be missed, in the lab's red under the heading: what a delete from the disk does.
     var warning: String? = nil
 
+    /// Whether Space may press a button: never in a question that can delete, where only a click, or Return
+    /// (its safe default), answers.
+    var spaceAnswers: Bool { !buttons.contains { $0.role == .destructive } }
+
     /// The buttons are choices with their words, in a column.
     var choosing: Bool { buttons.contains { $0.detail != nil } }
     /// Esc's button: the Cancel one, or the only one there is. A question

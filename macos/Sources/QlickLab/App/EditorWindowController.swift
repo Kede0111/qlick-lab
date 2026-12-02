@@ -237,13 +237,15 @@ final class EdgeSplitView: NSSplitView {
     /// button and Esc with its Cancel one, before anything else takes them
     /// (§5.2). Tab and Space move and press within it; the window's other
     /// keys wait, and its menus are off (`MainMenu.validateMenuItem`).
+    /// Space never presses a button of a question that can delete (`AppAlert.spaceAnswers`).
     private func alertKeys(_ event: NSEvent) -> Bool {
         guard event.window === window, model.alert != nil, alertPresenter?.onWindow == true else { return false }
         guard event.type == .keyDown, !event.modifierFlags.contains(.command) else { return false }
         switch event.keyCode {
         case 36, 76: model.confirmAlert(); return true
         case 53: model.dismissAlert(); return true
-        case 48, 49: return false
+        case 48: return false
+        case 49: return !(model.alert?.alert.spaceAnswers ?? true)
         default: return true
         }
     }

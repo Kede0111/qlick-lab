@@ -719,7 +719,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         return options
     }
     private static func saveOptions(_ options: ImportOptions) {
-        if let data = try? JSONEncoder().encode(options) { UserDefaults.standard.set(data, forKey: optionsKey) }
+        if let data = try? JSONEncoder().encode(ImportMode.remembered(options)) { UserDefaults.standard.set(data, forKey: optionsKey) }
     }
     /// Reads the open catalogue's Saved Settings: at launch, and when another catalogue opens.
     func loadProfiles(inCatalog directory: URL) {
