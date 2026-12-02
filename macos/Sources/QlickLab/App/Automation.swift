@@ -82,7 +82,7 @@ import AppKit
     }
 
     private func sidebarTarget(_ text: String) -> SidebarTarget? {
-        // Qlick Lab: the Archives' and the Boxes' headings, as drop targets.
+        // The Archives' and the Boxes' headings, as drop targets.
         if text == "archives" { return .archives }
         if text == "boxes" { return .boxes }
         let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
@@ -397,6 +397,10 @@ import AppKit
             case "phone": if let phone = session.phones.devices.first(where: { argument.isEmpty || $0.udid == argument }) { session.phones.open(phone, in: session) }
             case "skipdup": session.options.skipDuplicates = argument != "0"
             case "balance": session.options.balanceEach = argument != "0"
+            // import autoexposure 1|0, import stock <film id> (empty: the default film): Import › Recipe's choices.
+            case "autoexposure": session.options.autoExposure = argument != "0" ? true : nil
+            case "stock": session.options.developFilm = argument.isEmpty ? nil : argument
+            case "panel": session.panelSection = argument
             case "verify": session.options.verify = argument != "0"
             case "eject": session.options.ejectAfter = argument != "0"
             case "view": if let view = ImportView(rawValue: argument) { session.view = view }
@@ -563,7 +567,7 @@ import AppKit
             sheet.hover(at: CGPoint(x: centre.x + (u - 0.5) * frame.width * 0.9, y: centre.y + (v - 0.5) * frame.height * 0.9))
         case "default": if words.count >= 2 { UserDefaults.standard.set(words.dropFirst().joined(separator: " "), forKey: words[0]) }
         case "action": if let action = SheetAction(rawValue: rest) { sheet?.perform(action) }
-        // Qlick Lab: the background work: stop it all or one piece, build thumbnails for the selection or all.
+        // The background work: stop it all or one piece, build thumbnails for the selection or all.
         case "stopall": BackgroundWork.stopAll(model)
         case "workpanel": lab.workPanelAsked += 1
         case "stopwork": BackgroundWork.tasks(model).first { $0.kind.rawValue == rest }?.stop?()

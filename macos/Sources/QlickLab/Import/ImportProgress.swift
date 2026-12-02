@@ -41,8 +41,8 @@ struct ImportProgressView: View {
                             .help("Waits after the file being copied")
                     }
                     Button("Stop") { session.stop() }.buttonStyle(QPillButtonStyle())
-                        .help(run.adding ? "Stops after the photographs being added. Those added stay in the Archive."
-                                         : "Stops after the file being copied. What’s copied stays, and the rest can be taken up later.")
+                        .help(run.adding ? "Stops after the current photograph. Those added stay."
+                                         : "Stops after the current file. What’s copied stays.")
                 }
             }
             .padding(.horizontal, 18).frame(height: 54)
@@ -90,7 +90,7 @@ struct ImportProgressView: View {
 /// copy has been read back and matches. The negative is only how the camera's preview is shown, never a rendering.
 private struct FilmLabView: View {
     let run: ImportRun
-    /// Qlick Lab: frames from QLab, as QLab developed them (`ImportSession.developed`).
+    /// Frames from QLab, as QLab developed them (`ImportSession.developed`).
     var developed: [URL: CGImage] = [:]
 
     /// The frame at the gate: the one being copied, or the first that waits.
@@ -172,7 +172,7 @@ private struct FilmFrame: View {
     let written: URL?
     let state: ImportFrameState
     let number: Int
-    /// Qlick Lab: QLab's development of it, shown instead of the camera's preview.
+    /// QLab's development of it, shown instead of the camera's preview.
     var developed: CGImage?
     @State private var preview: CGImage?
     private var image: CGImage? { developed ?? preview }
@@ -369,7 +369,7 @@ private struct ImportAccount: View {
                 HStack(spacing: 8) {
                     if !run.folders.isEmpty {
                         Button { session.openImported() } label: { Label("Open the Contact Sheet", systemImage: "film") }.buttonStyle(QPrimaryButtonStyle())
-                            .help("The photographs just imported, on their contact sheet. Their previews are developed in the background.")
+                            .help("The photographs just imported")
                         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(run.folders) }.buttonStyle(QPillButtonStyle())
                     }
                     if session.unfinished != nil { Button("Resume") { session.run = nil; session.resume() }.buttonStyle(QPillButtonStyle()) }

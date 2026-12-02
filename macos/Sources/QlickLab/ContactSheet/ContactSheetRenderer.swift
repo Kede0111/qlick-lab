@@ -14,9 +14,9 @@ struct SheetFrameContent {
     var flag: PhotoSidecar.Flag?
     var rating = 0
     var edited = false
-    /// Qlick Lab: the colour label, a round sticker on the frame's top left corner.
+    /// The colour label, a round sticker on the frame's top left corner.
     var label: ColorLabel?
-    /// Qlick Lab: the stack it stands for or tops: how many, and whether it's open.
+    /// The stack it stands for or tops: how many, and whether it's open.
     var stack: (count: Int, open: Bool)?
     var selected = false
     var current = false
@@ -192,7 +192,7 @@ struct ContactSheetRenderer {
         drawStack(context, content, picture: content.image == nil ? window : pictureRect(index, content))
     }
 
-    /// Qlick Lab: an edited photograph's red dot at the picture's top right, as in the grid and the strip
+    /// An edited photograph's red dot at the picture's top right, as in the grid and the strip
     /// (`PhotoMarks`), with a dark rim so it reads on a bright sky.
     func drawEdited(_ context: CGContext, _ content: SheetFrameContent, picture: CGRect) {
         guard content.edited else { return }

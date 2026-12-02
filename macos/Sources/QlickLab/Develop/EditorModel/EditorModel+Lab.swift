@@ -39,7 +39,7 @@ extension EditorModel {
     /// or with `film` chosen as a click on it would, or under `preset` (a
     /// recipe's text). Cropped, turned and straightened as its thumbnail is;
     /// without its border, which Comparaison doesn't judge. Nil if it fails.
-    /// Qlick Lab: `space`, the output colour space, the preview's unless given (Print's gamut check asks ProPhoto RGB).
+    /// `space`, the output colour space, the preview's unless given (Print's gamut check asks ProPhoto RGB).
     func labDevelop(_ item: URL, film: String? = nil, paper: String? = nil, preset: String? = nil, longSide: Int, engine: EngineClient,
                     whole: Bool = false, space chosenSpace: String? = nil, sized: ((CGSize) -> Void)? = nil) async -> CGImage? {
         guard !closing, hasCatalog else { return nil }
@@ -48,7 +48,7 @@ extension EditorModel {
         if let film { state = PreviewRules.choosing(film, paper: false, keepPaper: previews.keepPaper, in: state, stocks: stocks) }
         if let paper { state = PreviewRules.choosing(paper, paper: true, keepPaper: true, in: state, stocks: stocks) }
         let raw = Self.rawExtensions.contains(photo.pathExtension.lowercased())
-        // Qlick Lab: a recipe on a photograph whose exposure is still to be matched to the camera's is made its
+        // A recipe on a photograph whose exposure is still to be matched to the camera's is made its
         // edits first, as applying it does, so the match is solved for the recipe: what is seen here (the import's
         // loupe) is what the photograph develops to once the recipe is written into its edits. The engine can't
         // decode alone under a preset.
@@ -81,7 +81,7 @@ extension EditorModel {
                 "film": .string(state.film), "paper": .string(state.paper), "params": params,
                 "long_side": .number(Double(min(max(longSide, 16), 4096))), "preview_path": .string(buffer.path),
                 // A small picture reads only as much of a RAW as it needs; one to judge at 100 % reads it whole.
-                // Qlick Lab: up to a proxy's size, the proxy or a reduced read; larger reads the RAW whole.
+                // Up to a proxy's size, the proxy or a reduced read; larger reads the RAW whole.
                 "reduced_decode": .bool(longSide <= 2560),
             ]
             if !whole, let crop = Self.cropJSON(state.crop) { command["crop"] = crop }
@@ -115,7 +115,7 @@ extension EditorModel {
             }.value
             guard !closing else { return nil }
             sized?(size)
-            // Qlick Lab: the whole frame, uncropped and unturned, as the open photograph's develop is kept.
+            // The whole frame, uncropped and unturned, as the open photograph's develop is kept.
             if whole { return developed }
             return ThumbnailComposer.compose(developed, size: size, crop: state.crop, cut: true, rotation: Int(state.params["io.rotate_cw"].double),
                                              border: nil, texture: nil, strip: nil, longSide: CGFloat(max(width, height)),
@@ -154,7 +154,7 @@ extension EditorModel {
                 guard !Task.isCancelled else { return }
                 // The catalog's `preset_kept` holds the photograph's exposure too: a recipe never turns the meter on.
                 let kept = self.catalog["preset_kept"].array.map(\.string), params = result["params"]
-                // Qlick Lab: its Develop part, with the box ticked; adapting's own balance and match still win.
+                // Its Develop part, with the box ticked; adapting's own balance and match still win.
                 let develop = self.recipeDevelop(text)
                 // Those on screen first: the change shows where you look.
                 let onScreen = self.thumbnailsOnScreen
@@ -179,7 +179,7 @@ extension EditorModel {
                 // Their large previews after, each replacing the one before.
                 guard !Task.isCancelled else { return }
                 self.backgroundWork = nil
-                // Qlick Lab: only while previews are built ahead (Settings › Upkeep).
+                // Only while previews are built ahead (Settings › Upkeep).
                 let stale = self.lab.previewBuilder.automatic ? items.filter(self.lab.previewBuilder.needs) : []
                 if !stale.isEmpty { self.lab.previewBuilder.build(stale) }
             } catch {
@@ -188,7 +188,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: a film stock on several photographs (a Roll's look), as one undo step, those on screen first. Each
+    /// A film stock on several photographs (a Roll's look), as one undo step, those on screen first. Each
     /// keeps its paper and every other setting; only the film changes.
     func labApplyFilm(_ film: String, to items: [URL]) {
         guard canChangeOthers, !items.isEmpty, films.contains(where: { $0.id == film }) else { return }
@@ -203,13 +203,13 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: a Roll's look (`BoxRoll.look`) on photographs: its film, or its recipe.
+    /// A Roll's look (`BoxRoll.look`) on photographs: its film, or its recipe.
     func labApplyLook(_ look: String, to items: [URL]) {
         if look.hasPrefix("film:") { labApplyFilm(String(look.dropFirst(5)), to: items) }
         else if look.hasPrefix("recipe:"), let preset = presets.first(where: { $0.name == String(look.dropFirst(7)) }) { labApply(preset, to: items) }
     }
 
-    /// Qlick Lab: a Grain or Halation preset (`SectionPreset`) on the photographs given: only that section's settings
+    /// A Grain or Halation preset (`SectionPreset`) on the photographs given: only that section's settings
     /// change. The open photograph alone is an ordinary edit; several change together, as a recipe does, in one undo
     /// step, those on screen first.
     func labApplySection(_ preset: SectionPreset, _ section: PresetSection, to items: [URL]) {
@@ -245,7 +245,7 @@ extension EditorModel {
     /// Stops the recipe being applied (and its balancing): what's done stays, and can be undone.
     func stopApplying() { applyTask?.cancel(); lab.proxyMaker.stopBalancing() }
 
-    /// Qlick Lab: each RAW's own Auto white balance, a few at a time, written as it's found. Stops between batches.
+    /// Each RAW's own Auto white balance, a few at a time, written as it's found. Stops between batches.
     /// Returns the sidecars as they were before, for an undo of its own.
     /// With `onlyPending` (Auto White Balance), only the photographs still waiting for theirs (`autoBalancePending`):
     /// one opened meanwhile has had its own, once.
@@ -285,7 +285,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: the open photograph, still waiting for its Auto White Balance in a batch, gets its own as soon as
+    /// The open photograph, still waiting for its Auto White Balance in a batch, gets its own as soon as
     /// it's developed, as an edit of its own; the batch then leaves it.
     func applyPendingAutoBalance() {
         guard let open = sourceItem, isRaw else { return }
@@ -310,7 +310,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: Auto White Balance, Apply Auto Exposure and Exposure as Shot on the photographs given, as the
+    /// Auto White Balance, Apply Auto Exposure and Exposure as Shot on the photographs given, as the
     /// contact sheet's, the grid's and Develop's menus ask: each RAW's own Auto white balance, and each photograph's
     /// exposure (`LabExposure`), as "Apply Recipe with Auto WB & Exposure" does without the recipe. Nothing else
     /// changes. The open photograph alone is an ordinary edit; several change as one undo step, those on screen
@@ -382,7 +382,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: an import's photographs, given their recipe at once, get their own Auto white balance afterwards,
+    /// An import's photographs, given their recipe at once, get their own Auto white balance afterwards,
     /// in the background: from each one's proxy as soon as it's made (no RAW read again), or, without proxies made
     /// ahead, a few at a time. A recipe applied meanwhile, or Stop, ends it.
     func labBalanceImported(_ photos: [URL]) {
@@ -403,7 +403,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: one photograph's Auto white balance, through a helper already running (its proxy answers at once),
+    /// One photograph's Auto white balance, through a helper already running (its proxy answers at once),
     /// written to its edits.
     func labBalance(_ photo: URL, with helper: EngineClient) async {
         let balances = await autoBalances([photo], helper: helper)
@@ -419,7 +419,7 @@ extension EditorModel {
         await writeBalances(balances, to: [photo])
     }
 
-    /// Qlick Lab: `changeEdits` for many photographs without holding up the lab. Their sidecars are read off the
+    /// `changeEdits` for many photographs without holding up the lab. Their sidecars are read off the
     /// main thread a batch at a time, changed here, queued and written, and the contact sheet learns each batch's
     /// looks at once. Returns the sidecars as they were, for one undo; registers none itself. Stops between batches
     /// when cancelled. The open photograph changes as `changeEdits` changes it.
@@ -490,7 +490,7 @@ extension EditorModel {
         return before
     }
 
-    /// Qlick Lab: each RAW photograph's Auto white balance, as the engine finds it (its preview's proxy answers at
+    /// Each RAW photograph's Auto white balance, as the engine finds it (its preview's proxy answers at
     /// once; otherwise it reads the photograph), in a helper of its own. Photographs it can't balance are left out.
     func autoBalances(_ items: [URL], helper given: EngineClient? = nil, progress: ((Int) -> Void)? = nil) async -> [URL: (temperature: Double, tint: Double)] {
         let photos = Array(Set(items.map(\.photoFile))).filter { Self.rawExtensions.contains($0.pathExtension.lowercased()) }
@@ -503,7 +503,7 @@ extension EditorModel {
         let generationBase = given == nil ? 0 : Double(UInt32.random(in: 1_000_000...UInt32.max))
         var found: [URL: (temperature: Double, tint: Double)] = [:]
         for (index, photo) in photos.enumerated() {
-            // Qlick Lab: stopped, or replaced by another recipe.
+            // Stopped, or replaced by another recipe.
             if Task.isCancelled { break }
             progress?(index)
             if let known = lab.asShot.autos[photo] { found[photo] = known; continue }
@@ -546,7 +546,7 @@ extension EditorModel {
         return found
     }
 
-    /// Qlick Lab: `photo` read As Shot in `helper`, small, as the source `prepare_balance` meters against. False if
+    /// `photo` read As Shot in `helper`, small, as the source `prepare_balance` meters against. False if
     /// it couldn't be read.
     private func decodeAsShot(_ photo: URL, state: EditState, generation: Double, helper: EngineClient) async -> Bool {
         var params = state.params
@@ -581,19 +581,18 @@ extension EditorModel {
     }
 }
 
-/// Qlick Lab: what the exposure commands do to a photograph. Neither is ever done by itself: a new photograph
-/// develops as shot (`EditorModel.developAsShot`), and the meter is used only when asked for.
+/// What the exposure commands do to a photograph. A new photograph develops as shot
+/// (`EditorModel.developAsShot`); the meter runs only from these commands.
 enum LabExposure: Sendable, Equatable {
-    /// Apply Auto Exposure: the lab's scene meter (`scene`, in stops, without the sun and speculars), which
-    /// corrects the exposure as shot part of the way, Exposure at 0, without the match.
+    /// Apply Auto Exposure: the `scene` meter, Exposure at 0, without the match.
     case auto
     /// Exposure as Shot: the camera's own exposure, the meter and the match off, Exposure at 0.
     case asShot
 
     var action: String { self == .auto ? "Apply Auto Exposure" : "Exposure as Shot" }
     var batchTitle: String { self == .auto ? "Applying auto exposure" : "Back to the exposure as shot" }
-    static let autoHelp = "Meters each photograph in stops, leaving out the sun and bright reflections, and corrects its exposure as shot part of the way. Exposure back to 0."
-    static let asShotHelp = "Each photograph back at its camera’s own exposure, as bright as the camera made it: no meter, no match, Exposure at 0."
+    static let autoHelp = "Automatic exposure."
+    static let asShotHelp = "Back to the camera’s exposure."
 
     func apply(to state: inout EditState) {
         state.brightnessMatch = nil

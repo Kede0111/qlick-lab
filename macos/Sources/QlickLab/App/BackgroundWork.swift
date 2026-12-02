@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import SwiftUI
 
-/// Qlick Lab: one piece of work the lab does in the background, as the activity pill, its panel and the sidebar
+/// One piece of work the lab does in the background, as the activity pill, its panel and the sidebar
 /// show it: what it is, how far it got, and how to stop it. Stopping stops the work itself (its helpers are quit),
 /// not only its progress.
 struct BackgroundTask: Identifiable {
@@ -43,14 +43,14 @@ struct BackgroundTask: Identifiable {
     var fraction: Double? { total.map { $0 > 0 ? Double(done) / Double($0) : 0 } }
 }
 
-/// Qlick Lab: every queue of background work, in one list, and Stop All.
+/// Every queue of background work, in one list, and Stop All.
 @MainActor enum BackgroundWork {
     static func tasks(_ model: EditorModel) -> [BackgroundTask] {
         let lab = model.lab
         var tasks: [BackgroundTask] = []
         if let run = model.batch, run.running {
             tasks.append(BackgroundTask(kind: .export, title: "Exporting", detail: nil, done: run.finished, total: run.total,
-                                        stop: { run.cancel() }, stopHelp: "Stop exporting: what's exported stays"))
+                                        stop: { run.cancel() }, stopHelp: "Stop exporting"))
         } else if model.exporting {
             tasks.append(BackgroundTask(kind: .export, title: "Exporting", detail: model.sourceItem.map { model.library.name(of: $0) },
                                         done: 0, total: 1, stop: { model.cancelExport() }, stopHelp: "Stop exporting"))
@@ -58,17 +58,17 @@ struct BackgroundTask: Identifiable {
         if let run = lab.importer.run, !run.finished {
             tasks.append(BackgroundTask(kind: .importing, title: run.adding ? "Adding photographs" : "Importing", detail: run.currentName,
                                         done: run.done, total: run.total, stop: { lab.importer.stop() },
-                                        stopHelp: "Stop after the photograph under way: what's done stays, and the rest can be taken up later"))
+                                        stopHelp: "Stop after the current photograph"))
         }
         if let work = model.backgroundWork, work.total > 0 {
             tasks.append(BackgroundTask(kind: .recipe, title: work.title, detail: nil, done: work.done, total: work.total,
-                                        stop: { model.stopApplying() }, stopHelp: "Stop: what's done stays, and can be undone"))
+                                        stop: { model.stopApplying() }, stopHelp: "Stop"))
         }
         if model.embeddedRead.total > 0 {
             tasks.append(BackgroundTask(kind: .reading, title: "Reading thumbnails", detail: "From the files, kept on this Mac",
                                         done: model.embeddedRead.done, total: model.embeddedRead.total,
                                         stop: { model.stopReadingThumbnails() },
-                                        stopHelp: "Stop reading: those read stay, the rest are read as they're shown"))
+                                        stopHelp: "Stop reading"))
         }
         let proxies = lab.proxyMaker
         if proxies.total > 0, proxies.busy {
@@ -79,22 +79,22 @@ struct BackgroundTask: Identifiable {
             }
             tasks.append(BackgroundTask(kind: .proxies, title: "Making proxies", detail: detail, done: proxies.done, total: proxies.total,
                                         stop: { proxies.stop() },
-                                        stopHelp: "Stop making this folder's proxies: those without one open from their RAW, and get theirs then"))
+                                        stopHelp: "Stop making proxies"))
         }
         if model.thumbnailsAsked.total > 0 {
             tasks.append(BackgroundTask(kind: .thumbnails, title: "Building thumbnails", detail: nil, done: model.thumbnailsAsked.done,
                                         total: model.thumbnailsAsked.total, stop: { model.stopThumbnails() },
-                                        stopHelp: "Stop building thumbnails: those on screen are still developed"))
+                                        stopHelp: "Stop building thumbnails"))
         } else if model.thumbnailsLeft > 0 {
             tasks.append(BackgroundTask(kind: .thumbnails, title: "Developing thumbnails", detail: nil, done: 0, total: nil,
                                         left: model.thumbnailsLeft, stop: model.thumbnailsHeld ? nil : { model.stopThumbnails() },
-                                        stopHelp: "Stop developing the folder's thumbnails: those on screen are still developed"))
+                                        stopHelp: "Stop developing thumbnails"))
         }
         let previews = lab.previewBuilder
         if previews.running, previews.total > 0 {
             tasks.append(BackgroundTask(kind: .previews, title: "Building previews", detail: previews.current?.lastPathComponent,
                                         done: previews.done, total: previews.total, stop: { previews.stop() },
-                                        stopHelp: "Stop building this folder's previews: they start again when another folder opens"))
+                                        stopHelp: "Stop building previews"))
         }
         if model.savingLeft > 1 {
             tasks.append(BackgroundTask(kind: .saving, title: "Saving edits", detail: nil, done: 0, total: nil, left: model.savingLeft,
@@ -117,7 +117,7 @@ struct BackgroundTask: Identifiable {
     nonisolated static func number(_ value: Int) -> String { value.formatted(.number.grouping(.automatic)) }
 }
 
-/// Qlick Lab: the lab at work in the background, where you are (grid, contact sheet, Develop): a turning mark,
+/// The lab at work in the background, where you are (grid, contact sheet, Develop): a turning mark,
 /// what it does first and how far it got. A click opens the list of all it does, each with its own Stop.
 struct BackgroundActivity: View {
     let model: EditorModel
@@ -144,7 +144,7 @@ struct BackgroundActivity: View {
                 .fixedSize()
             }
             .buttonStyle(.plain)
-            .help("Background work: click to see it all, and stop any of it")
+            .help("Background work")
             .accessibilityLabel("Background work: \(first.title), \(first.figure)")
             .popover(isPresented: $open, arrowEdge: .bottom) { BackgroundWorkPanel(model: model) }
             .onChange(of: model.lab.workPanelAsked) { open = true }
@@ -159,7 +159,7 @@ struct BackgroundActivity: View {
     }
 }
 
-/// Qlick Lab: everything the lab does in the background, each with its progress and its Stop, and Stop All.
+/// Everything the lab does in the background, each with its progress and its Stop, and Stop All.
 struct BackgroundWorkPanel: View {
     let model: EditorModel
 
@@ -172,7 +172,7 @@ struct BackgroundWorkPanel: View {
                 if tasks.contains(where: { $0.stop != nil }) {
                     Button("Stop All") { BackgroundWork.stopAll(model) }
                         .buttonStyle(QPrimaryButtonStyle())
-                        .help("Stop every piece of background work. Edits being written are always finished.")
+                        .help("Stop all background work")
                 }
             }
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 10)

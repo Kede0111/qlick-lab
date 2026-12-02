@@ -13,7 +13,7 @@ struct PhotoMarks: View {
     /// The file's name: it seeds the reject's cross and the stars, so
     /// each is drawn a little differently, and the same way every time.
     let name: String
-    /// Qlick Lab: the stack it stands for or tops (`ProjectStore.stackBadge`): how many, and whether it's open.
+    /// The stack it stands for or tops (`ProjectStore.stackBadge`): how many, and whether it's open.
     var stack: (count: Int, open: Bool)? = nil
 
     var body: some View {
@@ -38,7 +38,7 @@ struct PhotoMarks: View {
         .shadow(color: .black.opacity(0.95), radius: 0.75)
         .shadow(color: .black.opacity(0.45), radius: 2)
         .overlay(alignment: .topLeading) {
-            // Qlick Lab: the colour label, a round sticker at the top left.
+            // The colour label, a round sticker at the top left.
             if ColorLabel.inInterface, let label = summary.label { LabelDot(label: label, size: 10).padding([.top, .leading], 9) }
         }
         .overlay(alignment: .topTrailing) {

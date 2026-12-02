@@ -87,7 +87,7 @@ struct TabEdit: Identifiable, Equatable {
             }
             path("Print development", printDevelopmentPath, unit: " min")
         case .scan:
-            // Qlick Lab: the output colour space and its curve are Print's (`outputEdits`).
+            // The output colour space and its curve are Print's (`outputEdits`).
             break
         }
         for group in adjustmentGroups where group.section == section {
@@ -209,7 +209,7 @@ struct TabEditsList: View {
 
 // MARK: Reset Edits
 
-/// Qlick Lab: the foot of the Lab panel: how many edits the photograph holds, and Reset Edits (⇧⌘R), always in view
+/// The foot of the Lab panel: how many edits the photograph holds, and Reset Edits (⇧⌘R), always in view
 /// under the tab's settings. It develops the photograph again as a new one: no recipe, no crop, no rotation.
 struct ResetEditsBar: View {
     let model: EditorModel
@@ -237,7 +237,7 @@ struct ResetEditsBar: View {
             }
             .buttonStyle(InkPressStyle())
             .disabled(!edited || !model.canChangeEdits)
-            .help("Develops this photograph again as a new one: no recipe, every setting at its default, no crop or rotation (⇧⌘R). You can undo this.")
+            .help("Develops this photograph again from scratch (⇧⌘R). You can undo this.")
             .accessibilityLabel("Reset Edits")
         }
         .padding(.horizontal, Theme.Size.gutter)

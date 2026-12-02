@@ -19,7 +19,7 @@ import SwiftUI
     private(set) var layout = ContactSheetLayout(style: .classic, count: 0, width: 1, frameWidth: 168)
     private var heading = SheetHeading()
     private var options = SheetOptions()
-    /// Qlick Lab: an open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
+    /// An open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
     /// under the heading; it scrolls with the sheet.
     private var shelf: BoxShelfContent?
     private(set) var shelfLayout: BoxShelfLayout?
@@ -841,10 +841,10 @@ extension ContactSheetView: NSDraggingSource {
         let more = submenu("More Edits")
         add("Paste from Previous" + several, #selector(pasteFromPrevious), enabled: model.canChangeEdits && model.previousEdits != nil, in: more)
         more.addItem(.separator())
-        // Qlick Lab: each photograph's own white balance or exposure, the selection at once.
+        // Each photograph's own white balance or exposure, the selection at once.
         for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { more.addItem(entry) }
         recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
-        // Qlick Lab: the user's own Grain and Halation presets, that section alone.
+        // The user's own Grain and Halation presets, that section alone.
         for section in PresetSection.allCases {
             let presets = NSMenu()
             for preset in SectionPresets.shared.list(section) {

@@ -30,10 +30,10 @@ struct BoxRoll: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var frames: [String] = []
     var createdAt = Date()
-    /// Qlick Lab: a Smart Roll's rules. Its photographs are those of the catalogue that meet them, found when it's
+    /// A Smart Roll's rules. Its photographs are those of the catalogue that meet them, found when it's
     /// shown (`ProjectStore.smartFrames`); none are kept in `frames`.
     var rules: RuleGroup? = nil
-    /// Qlick Lab: the Roll's look, as a real roll has one film: a film stock's id (`film:<id>`) or a recipe's name
+    /// The Roll's look, as a real roll has one film: a film stock's id (`film:<id>`) or a recipe's name
     /// (`recipe:<name>`) chosen from its menu. With Settings' "One film stock per Roll", photographs put in it later get
     /// it too. Nil: each photograph keeps its own.
     var look: String? = nil
@@ -64,7 +64,7 @@ struct LabBox: Codable, Identifiable, Hashable, Sendable {
     var boxes: [LabBox] = []
     var rolls: [BoxRoll] = []
     var createdAt = Date()
-    /// Qlick Lab: the order its photographs were put in by hand (Custom Order), everything it shows included; nil until
+    /// The order its photographs were put in by hand (Custom Order), everything it shows included; nil until
     /// they are. Those not in it follow, as they come.
     var order: [String]? = nil
 
@@ -187,7 +187,7 @@ enum LabView: Hashable, Sendable {
     case folder(String, archive: UUID)
     case box(UUID)
     case roll(UUID, box: UUID)
-    /// Qlick Lab: the sidebar's fixed entries: every photograph of every Archive, the last import's, the picks, and
+    /// The sidebar's fixed entries: every photograph of every Archive, the last import's, the picks, and
     /// those of a year, month or day (`2026`, `2026-09`, `2026-09-19`).
     case all
     case lastImport
@@ -215,7 +215,7 @@ struct RollStats: Equatable, Sendable {
     /// The films its developments are on, by stock id, with how many frames each: what the library's search finds
     /// a years-old development by.
     var films: [String: Int] = [:]
-    /// Qlick Lab: the keywords its photographs carry, with how many each (`ProjectStore.keywordCounts`).
+    /// The keywords its photographs carry, with how many each (`ProjectStore.keywordCounts`).
     var keywords: [String: Int] = [:]
     /// File names, in order, relative to the folder (`2026-09-19/L1004394.DNG` below it), for the search and for its
     /// first frames.
@@ -431,7 +431,7 @@ struct RollStats: Equatable, Sendable {
             removedChanged?(removed.symmetricDifference(oldValue))
         }
     }
-    /// Qlick Lab: the catalogue's stacks (`PhotoStack`, `stacks.json`), and where each photograph is in them.
+    /// The catalogue's stacks (`PhotoStack`, `stacks.json`), and where each photograph is in them.
     private(set) var stacks: [PhotoStack] = [] {
         didSet {
             var index: [String: Int] = [:]
@@ -501,9 +501,9 @@ struct RollStats: Equatable, Sendable {
         }
     }
 
-    /// Qlick Lab: the photographs of the catalogue that meet a Smart Roll's rules, by path (`LabState`, from the index).
+    /// The photographs of the catalogue that meet a Smart Roll's rules, by path (`LabState`, from the index).
     @ObservationIgnored var smartFrames: ((RuleGroup) -> [String])?
-    /// Qlick Lab: the photographs of Last Import, Picks and a day, by path (`LabState`, from the index).
+    /// The photographs of Last Import, Picks and a day, by path (`LabState`, from the index).
     @ObservationIgnored var listedFrames: ((LabView) -> [String])?
 
     /// Whether the holder is a Smart Roll: filled by its rules, never by hand.
@@ -537,7 +537,7 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// A new Box, on top or inside `parent`, holding `frames`.
-    /// Qlick Lab: the Rolls at the top of the Boxes, in no Box, are kept in a Box of their own that is never shown as one.
+    /// The Rolls at the top of the Boxes, in no Box, are kept in a Box of their own that is never shown as one.
     static let looseID = UUID(uuidString: "0000B0C5-0000-4000-8000-000000000001")!
     /// The Boxes shown as Boxes: every one on top but the loose Rolls' own.
     var listedBoxes: [LabBox] { boxes.filter { $0.id != Self.looseID } }
@@ -688,7 +688,7 @@ struct RollStats: Equatable, Sendable {
         return new + path.dropFirst(old.count)
     }
 
-    /// Qlick Lab: Locate Folder. Every path the catalogue keeps under `old` (the Archives' Folders, the Boxes' and
+    /// Locate Folder. Every path the catalogue keeps under `old` (the Archives' Folders, the Boxes' and
     /// Rolls' photographs, their orders, the stacks, the photographs removed from the lab) now reads under `new`.
     /// Nothing on disk moves; the photographs' sidecars, beside them, come along with them.
     func relocate(from old: String, to new: String) {
@@ -1073,7 +1073,7 @@ struct RollStats: Equatable, Sendable {
 
     /// A folder's photographs and those of every folder under it.
     nonisolated static func stats(of folder: URL, store: SidecarStore?) -> RollStats {
-        // Qlick Lab: a disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
+        // A disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
         guard VolumeReach.answers(folder.path) else { return RollStats(missing: true) }
         guard let listing = try? PhotoFolder.listing(in: folder) else { return RollStats(missing: true) }
         var stats = RollStats()
@@ -1103,7 +1103,7 @@ struct RollStats: Equatable, Sendable {
 
 // MARK: Undoing one gesture
 
-/// Qlick Lab: what Undo puts back. A gesture is undone as a change, not as a whole catalogue: each part it touched
+/// What Undo puts back. A gesture is undone as a change, not as a whole catalogue: each part it touched
 /// (the removed photographs, the stacks, the Archives, the Boxes) goes back as it was before it, and what the catalogue
 /// gained since by other means (an import adds Folders, keeps photographs out, files them in a Box, stacks bursts) stays.
 extension ProjectStore.Snapshot {

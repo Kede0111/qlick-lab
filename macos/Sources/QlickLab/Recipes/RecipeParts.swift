@@ -2,10 +2,10 @@
 import AppKit
 import SwiftUI
 
-/// Qlick Lab: the parts of a development a recipe applies (its Develop groups, chosen one by one wherever a recipe is
+/// The parts of a development a recipe applies (its Develop groups, chosen one by one wherever a recipe is
 /// applied), the Auto White Balance, Apply Auto Exposure and Exposure as Shot of the menus, and Edit Recipe.
 enum RecipeParts {
-    static let autoWhiteBalanceHelp = "Each RAW photograph's own white balance, as the lab finds it. JPEG and TIFF files keep theirs."
+    static let autoWhiteBalanceHelp = "Auto white balance for each RAW."
 
     /// Whether any of `targets` is a RAW file, the only ones Auto White Balance changes.
     static func hasRaw(_ targets: [URL]) -> Bool {
@@ -76,7 +76,7 @@ struct RecipePartChips: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .help(has ? RecipeDevelop.applyHelp : "This recipe wasn't saved with its \(group.word): the photograph keeps its own")
+                .help(has ? RecipeDevelop.applyHelp : "Not in this recipe: the photograph keeps its own")
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -142,7 +142,7 @@ struct RecipeEditor: View {
                         .font(.system(size: 12)).foregroundStyle(Color(white: 0.86)).fixedSize(horizontal: false, vertical: true)
                 }
                 .toggleStyle(.checkbox).tint(Theme.accent).disabled(photoState == nil)
-                .help("The film, the paper and all their settings (grain, halation, couplers, print, scan) as the open photograph is developed")
+                .help("The film, the paper and all their settings")
             }
 
             Divider().overlay(Theme.line)
@@ -150,7 +150,7 @@ struct RecipeEditor: View {
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(DevelopGroup.allCases, id: \.self) { group in row(group) }
             }
-            Text("A group it carries is applied with it when ticked under “Also apply from Develop”. A group it doesn't carry stays each photograph's own.")
+            Text("Ticked groups are applied with the recipe; the others stay each photograph’s own.")
                 .font(.system(size: 10.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
 
             Divider().overlay(Theme.line)
@@ -219,7 +219,7 @@ struct RecipeEditor: View {
 }
 
 extension EditorModel {
-    /// Qlick Lab: Edit Recipe. Writes `preset` again in place with `develop` as its Develop part and, given `look`
+    /// Edit Recipe. Writes `preset` again in place with `develop` as its Develop part and, given `look`
     /// (a development), that development's film, paper and settings; then renames it to `name`. Every other key of the
     /// file is kept. The engine reads it back before it's written: a recipe it can't read is never saved.
     func editRecipe(_ preset: PresetFile, name: String, develop: RecipeDevelop?, look: EditState?) {

@@ -60,12 +60,12 @@ struct SheetToolbar: View {
     var body: some View {
         @Bindable var lab = model.lab
         HStack(spacing: 10) {
-            // Qlick Lab: in the Lab, back to Develop in one click (or G).
+            // In the Lab, back to Develop in one click (or G).
             if lab.part == .lab { LabSheetToggle(lab: lab) }
             // The pointer selects, the pencil marks at a click, the loupe looks closer.
-            QSegmented(options: [(SheetOptions.Tool.pointer, "Pointer", "Click selects; the keys mark (\(ShortcutStore.display(lab.keys.key(.pencil))) switches to the pencil)"),
-                                 (SheetOptions.Tool.pencil, "Pencil", "Click draws the mark chosen beside it, ⌥-click the other one; drag across frames to mark a run"),
-                                 (SheetOptions.Tool.loupe, "Loupe", "A glass over the frame under the pointer, three times as large (\(ShortcutStore.display(lab.keys.key(.loupeTool))))")],
+            QSegmented(options: [(SheetOptions.Tool.pointer, "Pointer", "Select (\(ShortcutStore.display(lab.keys.key(.pencil))) for the pencil)"),
+                                 (SheetOptions.Tool.pencil, "Pencil", "Click marks, ⌥-click the other mark, drag to mark a run"),
+                                 (SheetOptions.Tool.loupe, "Loupe", "Magnifier (\(ShortcutStore.display(lab.keys.key(.loupeTool))))")],
                        selection: $lab.sheet.tool)
             if lab.sheet.tool == .pencil {
                 HStack(spacing: 2) {
@@ -91,18 +91,17 @@ struct SheetToolbar: View {
             }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             QIconButton(symbol: lab.sheet.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: lab.sheet.lightTable) { lab.sheet.lightTable.toggle() }
-            QIconButton(symbol: "rectangle.portrait.rotate", help: "Upright frames on their side, as on the film", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
+            QIconButton(symbol: "rectangle.portrait.rotate", help: "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
             FileNamesMenu(lab: lab)
-            QIconButton(symbol: "info.circle", help: "Information: colour label, title, caption, keywords and the frame's facts (⌘K)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
+            QIconButton(symbol: "info.circle", help: "Information (⌘K)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
             QIconButton(symbol: "line.3.horizontal.decrease.circle", help: "Filters and sorting (\\)", active: lab.filterBarVisible) { lab.filterBarVisible.toggle() }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
-            QIconButton(symbol: "rectangle.split.2x1", help: "Compare the selection (\(ShortcutStore.display(lab.keys.key(.compare))))") { lab.compareSelection() }
             Button { lab.printing = true } label: {
                 Label("Print…", systemImage: "printer").labelStyle(.titleAndIcon)
             }
             .buttonStyle(QPillButtonStyle())
             .disabled(model.library.files.isEmpty)
-            .help("A printable contact sheet: PDF or printer (⌘P)")
+            .help("Print the contact sheet (⌘P)")
         }
         .padding(.horizontal, 16)
         .frame(height: 44)

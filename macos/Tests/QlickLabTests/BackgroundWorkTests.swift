@@ -1,7 +1,7 @@
 import XCTest
 @testable import QlickLab
 
-/// Qlick Lab: the proxies' queue counts photographs, each once, makes no more than the cache keeps, and says how
+/// The proxies' queue counts photographs, each once, makes no more than the cache keeps, and says how
 /// far it got as the pill and the panel show it.
 final class BackgroundWorkTests: XCTestCase {
     private func url(_ path: String) -> URL { URL(fileURLWithPath: path) }

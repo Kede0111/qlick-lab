@@ -455,7 +455,7 @@ struct PhotoInfoPanel: View {
     }
 
     @ViewBuilder private var rows: some View {
-        // Qlick Lab: what the photograph says in words, editable: label, title, caption, keywords.
+        // What the photograph says in words, editable: label, title, caption, keywords.
         PhotoWordsEditor(model: model)
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
             .frame(maxWidth: .infinity, alignment: .leading)

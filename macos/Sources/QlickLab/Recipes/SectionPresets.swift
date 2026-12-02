@@ -185,7 +185,7 @@ struct SectionPresetRow: View {
         // No preset in use: the row says what the settings are instead (ChoiceRow shows the selection itself).
         let selection = current.map { "p:" + $0.name } ?? (edited ? "Custom" : "As the film")
         return ChoiceRow(title: "Preset", items: items, selection: selection, changed: current != nil,
-                         help: "Your own \(section.title.lowercased()) settings, saved by name. Picking one changes only the \(section.title.lowercased()), on every photograph selected.") { tag in
+                         help: "Your saved \(section.title.lowercased()) settings.") { tag in
             switch tag {
             case "save": model.saveSectionPreset(section)
             case "rename": if let current { model.renameSectionPreset(current.name, section) }

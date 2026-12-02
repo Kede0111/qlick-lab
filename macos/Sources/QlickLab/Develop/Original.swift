@@ -21,7 +21,7 @@ enum OriginalImage {
         autoreleasepool { render(url, raw: raw, lensCorrection: lensCorrection, maxPixels: maxPixels) }
     }
 
-    /// Qlick Lab: the part of the original at `region` (fractions of the photograph, from the top left), at the
+    /// The part of the original at `region` (fractions of the photograph, from the top left), at the
     /// photograph's own pixels: what's on screen zoomed in, as sharp as the developed detail beside it.
     nonisolated static func load(_ url: URL, raw: Bool, lensCorrection: Bool, region: CGRect) -> IOSurface? {
         autoreleasepool {

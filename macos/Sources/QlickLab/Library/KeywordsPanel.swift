@@ -141,7 +141,7 @@ struct PhotoWordsEditor: View {
             }
             .padding(.horizontal, 9).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.07)))
-            .help("Several at once, separated by commas. Return adds them to the photographs selected.")
+            .help("Separate with commas. Return adds them.")
         }
     }
 

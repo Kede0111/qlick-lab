@@ -32,7 +32,7 @@ struct EditorSession: Codable, Equatable, Sendable {
     var match: SessionMatch?
     /// Not saved: the photograph's sidecar, read with the session at launch.
     var sidecar: SidecarRestore?
-    /// Qlick Lab: the catalogue open when it was saved (its folder's path). The photograph is reopened only in that
+    /// The catalogue open when it was saved (its folder's path). The photograph is reopened only in that
     /// catalogue: one catalogue at a time, nothing of another shows (`EditorModel.restores`).
     var catalog: String?
 
@@ -121,7 +121,7 @@ struct SidecarRestore: Equatable, Sendable {
     var edits: SavedEdits?
     /// Why the sidecar isn't used; it is then never written over.
     var problem: String?
-    /// Qlick Lab: the recipe applied last, as the sidecar names it (`recipe`) and, from QLab, by identifier
+    /// The recipe applied last, as the sidecar names it (`recipe`) and, from QLab, by identifier
     /// (`recipeRef.id`): the film card shows it.
     var recipe: String?
     var recipeID: String?

@@ -147,7 +147,7 @@ struct ShelfObject: View {
         }
         .onDrop(of: [LabDragItem.type], delegate: ShelfDrop(lab: lab, target: item.target, plan: $plan))
         .contextMenu { menu }
-        .help(item.kind == .box ? "Open the Box “\(item.name)”" : item.kind == .smartRoll ? "Open the Smart Roll “\(item.name)”: the photographs that meet its rules"
+        .help(item.kind == .box ? "Open the Box “\(item.name)”" : item.kind == .smartRoll ? "Open the Smart Roll “\(item.name)”"
               : "Open the Roll “\(item.name)” on the contact sheet")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.kind == .box ? "Box" : item.kind == .smartRoll ? "Smart Roll" : "Roll") \(item.name), \(item.detail)")
@@ -384,7 +384,7 @@ struct CanisterGeometry {
         stub = CGRect(x: x + w * 0.38, y: y + h * 0.93, width: w * 0.24, height: h * 0.065)
         lip = CGRect(x: body.maxX - w * 0.03, y: body.minY, width: w * 0.13, height: body.height)
         line = max(1, size.height / 100)
-        // Qlick Lab: the film as wide as the cartridge's body, as a real 35 mm film is; when the
+        // The film as wide as the cartridge's body, as a real 35 mm film is; when the
         // leader wouldn't fit, fewer frames on it rather than a narrower film.
         let start = lip.maxX - 1
         func length(_ film: CGFloat, _ frames: Int) -> CGFloat {
@@ -410,7 +410,7 @@ struct CanisterGeometry {
         let hole = CGSize(width: max(step * 0.52, 1.5), height: max(band * 0.5, 1.5))
         var hx = start + step * 0.6
         while hx + hole.width < strip.maxX + tongue - film * 0.3 {
-            // Qlick Lab: the leader's lower half is cut away (as on a real roll): the bottom row stops.
+            // The leader's lower half is cut away (as on a real roll): the bottom row stops.
             holes.append(CGRect(x: hx, y: top + (band - hole.height) / 2, width: hole.width, height: hole.height))
             if hx + hole.width < strip.maxX - 1 { holes.append(CGRect(x: hx, y: top + film - band + (band - hole.height) / 2, width: hole.width, height: hole.height)) }
             hx += step

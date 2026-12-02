@@ -21,10 +21,10 @@ extension EditorModel {
     }
 
     static let lensCorrectionPath = "io.lens_correction.enabled"
-    /// Qlick Lab: the meter (`camera.auto_exposure`), off for every new edit: a photograph develops as shot.
+    /// The meter (`camera.auto_exposure`), off for every new edit: a photograph develops as shot.
     nonisolated static let autoExposurePath = "camera.auto_exposure"
     nonisolated static let meteringPath = "camera.auto_exposure_method"
-    /// Qlick Lab: a RAW as bright as its camera made it (`io.as_shot_exposure`), on for every new edit; edits from
+    /// A RAW as bright as its camera made it (`io.as_shot_exposure`), on for every new edit; edits from
     /// before it keep their brightness.
     nonisolated static let asShotExposurePath = "io.as_shot_exposure"
     /// Apply Auto Exposure's meter: in stops, from the exposure as shot (`scene`, the engine's).
@@ -59,7 +59,7 @@ extension EditorModel {
         loadOriginal()
     }
 
-    /// Qlick Lab: zoomed in past the original's own pixels, decodes the part on screen at the photograph's, once
+    /// Zoomed in past the original's own pixels, decodes the part on screen at the photograph's, once
     /// the zoom or the scroll has stopped, unless the part already decoded has it all.
     func loadOriginalDetail(after delay: Duration = .zero) {
         guard holdingOriginal, let original, let source, imageSize.width > 0,

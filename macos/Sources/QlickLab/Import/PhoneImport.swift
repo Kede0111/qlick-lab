@@ -4,7 +4,7 @@ import Observation
 import AppKit
 import SwiftUI
 
-/// Qlick Lab: the iPhones the import room offers as a source, "iPhone · QLab": QLab's shared folder (its Documents)
+/// The iPhones the import room offers as a source, "iPhone · QLab": QLab's shared folder (its Documents)
 /// read over the cable. Opening one copies its photographs, each with its `.qsidecar` (or its former `.qlab.json`),
 /// into a transit folder and opens that as the source: the import that follows is the room's own (checked copy,
 /// ledger, Archive, a Folder per day as QLab files them). Recipes don't come with them (each sidecar holds its

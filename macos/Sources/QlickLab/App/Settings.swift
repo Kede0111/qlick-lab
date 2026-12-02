@@ -190,7 +190,7 @@ struct SettingsView: View {
             HintText("For photographs you haven’t edited yet.")
             TickRow(title: "Match to camera brightness", isOn: Binding(
                 get: { model.autoPlaceNewImages }, set: { model.autoPlaceNewImages = $0 }))
-            HintText("Off, each photograph develops as shot, as bright as its camera made it. On, it is matched to the camera’s own preview from there.")
+            HintText("Off, each photograph develops as shot.")
         }
         InkSection(title: "Changing film") {
             TickRow(title: "Keep paper when changing film", isOn: Binding(
@@ -206,13 +206,13 @@ struct SettingsView: View {
                 ChoiceRow(title: "DNG photos", items: SidecarStorage.allCases.map { .option($0.title, tag: $0.rawValue) },
                           selection: dngStorage) { dngStorage = $0 }
                 HintText(dngStorage == SidecarStorage.insideDNG.rawValue
-                         ? "In the DNG’s own metadata, where other apps read the stars and marks. The image itself is never changed."
+                         ? "In the DNG’s metadata. The image itself is never changed."
                          : "In a .qlick file beside the DNG, like every other photograph.")
             }
         }
         if ColorLabel.inInterface { InkSection(title: "Colour labels") {
             ForEach(ColorLabel.allCases) { label in LabelNameRow(label: label) }
-            HintText("Your own name for each colour (“To print”, “For the client”). Empty, the colour’s name. Photographs keep the colour, not the name.")
+            HintText("Your own name for each colour.")
         } }
     }
 
@@ -221,19 +221,23 @@ struct SettingsView: View {
     @ViewBuilder private var labPage: some View {
         InkSection(title: "Rolls") {
             TickRow(title: "One film stock per Roll", isOn: $oneStock,
-                    help: "A Roll keeps the film or recipe loaded from its menu, and every photograph put in it later takes it, as on a real roll.")
-            HintText("Right-click a Roll to load a film or a recipe on it. For a second look, put the photographs in another Roll.")
+                    help: "Photographs put in a Roll take the film or recipe loaded on it.")
+            HintText("Right-click a Roll to load a film or a recipe.")
+        }
+        InkSection(title: "Import") {
+            ChoiceRow(title: "While importing", items: ImportProgressStyle.allCases.map { .option($0.title, tag: $0.rawValue) },
+                      selection: model.lab.importer.progressStyle.rawValue) { model.lab.importer.progressStyle = ImportProgressStyle(rawValue: $0) ?? .automatic }
+            HintText("Automatic uses Compact above \(ImportProgressStyle.compactAbove) photographs.")
         }
         InkSection(title: "Interface") {
             TickRow(title: "Solid surfaces", isOn: $solid,
-                    help: "The panels, the selector and the sidebar on black, without transparency.")
-            HintText("Nothing shows through the panels, the selector or the sidebar: they sit on the lab’s black.")
+                    help: "Panels and sidebar on black, without transparency.")
         }
         InkSection(title: "Viewer") {
             ChoiceRow(title: "Sheet", items: ViewerSheet.allCases.map { .option($0.title, tag: $0.rawValue) },
                       selection: sheet.rawValue) { sheet = ViewerSheet(rawValue: $0) ?? .darkroom }
             HintText("The colour behind the photograph.")
-            // Qlick Lab: what scrolling over the photograph does.
+            // What scrolling over the photograph does.
             ChoiceRow(title: "Scrolling", items: [.option("Zooms", tag: CanvasScale.ScrollZoom.always.rawValue),
                                                   .option("Zooms with a mouse wheel", tag: CanvasScale.ScrollZoom.wheel.rawValue),
                                                   .option("Moves the photograph", tag: CanvasScale.ScrollZoom.option.rawValue)],
@@ -264,7 +268,7 @@ struct SettingsView: View {
         InkSection(title: "Thumbnails") {
             TickRow(title: "Develop thumbnails ahead", isOn: Binding(
                 get: { model.thumbnailsAhead }, set: { model.thumbnailsAhead = $0 }))
-            HintText("Off, only the frames on screen are developed; the others show the camera's picture until they're shown.")
+            HintText("Off, only the frames on screen are developed.")
             ButtonRow {
                 FigureText(figure: thumbnailBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "…", trail: "of 1 GB")
             } button: {
@@ -292,9 +296,9 @@ struct SettingsView: View {
             }
         }
         .task { thumbnailBytes = await model.thumbnailCacheSize() }
-        // Qlick Lab: the previews built ahead: where, how much room, emptied.
+        // The previews built ahead: where, how much room, emptied.
         PreviewStorageSection(model: model)
-        // Qlick Lab: where an iPhone's photographs wait before they're imported.
+        // Where an iPhone's photographs wait before they're imported.
         PhoneTransitSection()
     }
 

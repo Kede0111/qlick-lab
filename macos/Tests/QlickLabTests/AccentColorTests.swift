@@ -8,7 +8,7 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
 /// instead of the system blue. `scripts/build_app.sh` compiles it into
 /// Assets.car and Info.plist names it.
 final class AccentColorTests: XCTestCase {
-    /// Qlick Lab: the system accent is QLab's red (Display P3 0.89, 0.11, 0.14), the pencil's, not Negs's outline grey.
+    /// The system accent is QLab's red (Display P3 0.89, 0.11, 0.14), the pencil's, not Negs's outline grey.
     func testTheAccentIsTheOutlinesGrey() throws {
         let url = root.appendingPathComponent("macos/Assets.xcassets/AccentColor.colorset/Contents.json")
         let json = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
