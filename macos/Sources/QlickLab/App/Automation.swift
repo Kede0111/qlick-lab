@@ -330,15 +330,31 @@ import AppKit
         // sheetmenu <file>: the contact sheet's right-click menu on the current frame, written out.
         case "sheetmenu":
             guard let sheet, let current = model.selection.current else { break }
-            func lines(_ menu: NSMenu, _ indent: String) -> [String] {
-                menu.update()
-                return menu.items.flatMap { item -> [String] in
-                    if item.isSeparatorItem { return [indent + "—"] }
-                    let line = indent + String(repeating: "  ", count: item.indentationLevel) + item.title + (item.isEnabled ? "" : "  (off)")
-                    return [line] + (item.submenu.map { lines($0, indent + "    ") } ?? [])
-                }
+            try? Self.menuLines(SheetMenu(sheet: sheet, item: current).menu).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+        // developmenu <file>: Develop's right-click menu on the photograph, written out.
+        case "developmenu":
+            guard let menu = lab.developCommands.menu(at: nil) else { break }
+            try? Self.menuLines(menu).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+        // showmenu develop|sheet [<drawer>] <file>: pops that right-click menu (or one of its drawers) on screen for a few
+        // seconds and writes its window's number to <file>, for `screencapture -l`.
+        case "showmenu":
+            guard words.count >= 2, let file = words.last else { break }
+            var menu: NSMenu?
+            if words[0] == "develop" { menu = lab.developCommands.menu(at: nil) }
+            else if let sheet, let current = model.selection.current { menu = SheetMenu(sheet: sheet, item: current).menu }
+            let drawer = words.dropFirst().dropLast().joined(separator: " ")
+            if !drawer.isEmpty { menu = menu?.items.first { $0.title == drawer }?.submenu }
+            guard let menu, let screen = NSScreen.main else { break }
+            // Timers in the common modes: they fire while the menu tracks the pointer.
+            let note = Timer(timeInterval: 1, repeats: false) { _ in
+                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
+                let ids = windows.filter { ($0[kCGWindowOwnerPID] as? Int32) == getpid() && ($0[kCGWindowLayer] as? Int ?? 0) >= Int(CGWindowLevelForKey(.popUpMenuWindow)) }
+                    .compactMap { $0[kCGWindowNumber] as? Int }
+                try? ids.map(String.init).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
             }
-            try? lines(SheetMenu(sheet: sheet, item: current).menu, "").joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+            let close = Timer(timeInterval: 4, repeats: false) { _ in menu.cancelTracking() }
+            for timer in [note, close] { RunLoop.main.add(timer, forMode: .common) }
+            menu.popUp(positioning: nil, at: NSPoint(x: screen.visibleFrame.minX + 80, y: screen.visibleFrame.maxY - 40), in: nil)
         case "back": lab.goBack()
         case "forward": lab.goForward()
         // import <what> …: the import room without the mouse.
@@ -825,6 +841,17 @@ import AppKit
                     NSApp.postEvent(event, atStart: false)
                 }
             }
+        }
+    }
+
+    /// A menu as indented lines: a dash for a separator, "(off)" for what can't be chosen, "✓" for what's ticked.
+    private static func menuLines(_ menu: NSMenu, _ indent: String = "") -> [String] {
+        menu.update()
+        return menu.items.flatMap { item -> [String] in
+            if item.isSeparatorItem { return [indent + "—"] }
+            let tick = item.state == .on ? "✓ " : ""
+            let line = indent + String(repeating: "  ", count: item.indentationLevel) + tick + item.title + (item.isEnabled ? "" : "  (off)")
+            return [line] + (item.submenu.map { menuLines($0, indent + "    ") } ?? [])
         }
     }
 

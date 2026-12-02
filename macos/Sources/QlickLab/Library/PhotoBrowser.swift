@@ -782,53 +782,63 @@ struct LibraryContextMenu: View {
         let lab = model.lab, keys = lab.keys
         let several = targets.count > 1 ? " (\(targets.count) frames)" : ""
         let editing = model.canChangeEdits
-        Button("Pick" + several) { model.setFlag(Self.allFlagged(targets, .pick, model) ? nil : .pick, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.pick)), modifiers: [])
-        Button("Reject" + several) { model.setFlag(Self.allFlagged(targets, .reject, model) ? nil : .reject, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.reject)), modifiers: [])
-        Button("Clear the Mark") { model.setFlag(nil, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.unmark)), modifiers: [])
-        Divider()
-        Menu("Rating") {
-            ForEach(0...5, id: \.self) { stars in
-                Button(stars == 0 ? "None" : String(repeating: "★", count: stars)) { model.setRating(stars, targets: targets) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(stars)")), modifiers: [])
-            }
-        }
-        if ColorLabel.inInterface { LabelMenuItems(model: model, targets: targets) }
-        Divider()
+        // Kept short, as Develop's: what's reached for at the root, the rest in drawers one step in.
         Button("Open in Develop") { model.click(item); lab.show(.develop); if model.mode == .grid { model.editCurrent() } }
         Button("See Larger") { model.click(item); lab.loupe = item }
         Button(targets.count > 1 ? "Compare the \(targets.count) Frames" : "Compare with the Next") { lab.compareSelection() }
-        BoxMenuItems(lab: lab, frames: targets.map(\.photoFile))
         Divider()
         Button("Copy Edits") { model.copyEdits(from: item) }.disabled(!editing)
         Button("Paste Edits" + several) { model.pasteEdits(onto: targets) }.disabled(!editing || model.copiedEdits == nil)
-        Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
-        // Qlick Lab: each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
-        Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
-            .help(RecipeParts.autoWhiteBalanceHelp)
-        Button(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }.disabled(!editing)
-            .help(LabExposure.autoHelp)
-        Button(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }.disabled(!editing)
-            .help(LabExposure.asShotHelp)
         Menu("Apply Recipe" + several) {
             ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets) } }
             RecipePartsMenu(model: model)
         }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-        Menu("Apply Recipe with Auto WB & Exposure" + several) {
-            ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets, adapting: true) } }
-            RecipePartsMenu(model: model)
-        }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-        .help("The recipe's look, with each photograph's own white balance and exposure, for photographs taken in different light")
-        ForEach(PresetSection.allCases, id: \.self) { section in
-            let presets = SectionPresets.shared.list(section)
-            Menu("Apply \(section.title)" + several) {
-                ForEach(presets, id: \.name) { preset in Button(preset.name) { model.labApplySection(preset, section, to: targets) } }
-            }.disabled(!editing || presets.isEmpty)
+        Menu("More Edits") {
+            Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
+            Divider()
+            // Qlick Lab: each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
+            Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
+                .help(RecipeParts.autoWhiteBalanceHelp)
+            Button(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }.disabled(!editing)
+                .help(LabExposure.autoHelp)
+            Button(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }.disabled(!editing)
+                .help(LabExposure.asShotHelp)
+            Menu("Apply Recipe with Auto WB & Exposure" + several) {
+                ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets, adapting: true) } }
+                RecipePartsMenu(model: model)
+            }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
+            .help("The recipe's look, with each photograph's own white balance and exposure, for photographs taken in different light")
+            ForEach(PresetSection.allCases, id: \.self) { section in
+                let presets = SectionPresets.shared.list(section)
+                Menu("Apply \(section.title)" + several) {
+                    ForEach(presets, id: \.name) { preset in Button(preset.name) { model.labApplySection(preset, section, to: targets) } }
+                }.disabled(!editing || presets.isEmpty)
+            }
+            Divider()
+            Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
         }
-        Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
         Button("Reset Edits" + several) { model.resetEdits(of: targets) }.disabled(!editing)
+        Divider()
+        Menu("Marks") {
+            Button("Pick" + several) { model.setFlag(Self.allFlagged(targets, .pick, model) ? nil : .pick, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.pick)), modifiers: [])
+            Button("Reject" + several) { model.setFlag(Self.allFlagged(targets, .reject, model) ? nil : .reject, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.reject)), modifiers: [])
+            Button("Clear the Mark") { model.setFlag(nil, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.unmark)), modifiers: [])
+            Divider()
+            Section("Rating") {
+                ForEach(0...5, id: \.self) { stars in
+                    Button(stars == 0 ? "None" : String(repeating: "★", count: stars)) { model.setRating(stars, targets: targets) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(stars)")), modifiers: [])
+                }
+            }
+            if ColorLabel.inInterface {
+                Divider()
+                LabelMenuItems(model: model, targets: targets)
+            }
+        }
+        Menu("Boxes & Rolls") { BoxMenuItems(lab: lab, frames: targets.map(\.photoFile)) }
         Divider()
         Button("Export" + several + "…") { model.exportPanel() }.disabled(!model.canExport)
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(Set(targets.map(\.photoFile)))) }
