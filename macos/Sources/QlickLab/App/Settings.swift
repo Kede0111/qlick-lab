@@ -224,6 +224,12 @@ struct SettingsView: View {
                     help: "A Roll keeps the film or recipe loaded from its menu, and every photograph put in it later takes it, as on a real roll.")
             HintText("Right-click a Roll to load a film or a recipe on it. For a second look, put the photographs in another Roll.")
         }
+        InkSection(title: "Import") {
+            // Qlick Lab: how an import is watched, out of the import's own panel (kept by `ImportSession`).
+            ChoiceRow(title: "While importing", items: ImportProgressStyle.allCases.map { .option($0.title, tag: $0.rawValue) },
+                      selection: model.lab.importer.progressStyle.rawValue) { model.lab.importer.progressStyle = ImportProgressStyle(rawValue: $0) ?? .automatic }
+            HintText("Film Lab shows the roll developing; Compact is a plain list. Automatic chooses Compact above \(ImportProgressStyle.compactAbove) photographs.")
+        }
         InkSection(title: "Interface") {
             TickRow(title: "Solid surfaces", isOn: $solid,
                     help: "The panels, the selector and the sidebar on black, without transparency.")
