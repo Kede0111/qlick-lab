@@ -381,6 +381,10 @@ import AppKit
             case "phone": if let phone = session.phones.devices.first(where: { argument.isEmpty || $0.udid == argument }) { session.phones.open(phone, in: session) }
             case "skipdup": session.options.skipDuplicates = argument != "0"
             case "balance": session.options.balanceEach = argument != "0"
+            // import autoexposure 1|0, import stock <film id> (empty: the default film): Import › Recipe's choices.
+            case "autoexposure": session.options.autoExposure = argument != "0" ? true : nil
+            case "stock": session.options.developFilm = argument.isEmpty ? nil : argument
+            case "panel": session.panelSection = argument
             case "verify": session.options.verify = argument != "0"
             case "eject": session.options.ejectAfter = argument != "0"
             case "view": if let view = ImportView(rawValue: argument) { session.view = view }

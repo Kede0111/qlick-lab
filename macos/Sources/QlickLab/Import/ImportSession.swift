@@ -243,6 +243,8 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     /// Qlick Lab: the kinds of file in the source, with how many frames hold each (`ImportFileType.counts`).
     private(set) var fileTypes: [(type: ImportFileType, count: Int)] = []
     var view = ImportView.grid
+    /// A section of the panel to bring into view (`import panel <section>`, automation): "recipe".
+    var panelSection: String?
     var cellSize: Double = UserDefaults.standard.object(forKey: "qlick.importCell") as? Double ?? 190 {
         didSet { UserDefaults.standard.set(cellSize, forKey: "qlick.importCell") }
     }
