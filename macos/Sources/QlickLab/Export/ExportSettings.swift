@@ -61,7 +61,7 @@ struct SaveSettings: Equatable, Codable, Sendable {
     /// ProPhoto RGB bands at 8 bits, so it needs 16; Adobe RGB stands in.
     static let prophoto = 3, prophotoFallback = 2
     static let qualityRange = 1...100
-    /// Qlick Lab: HEIF stops at 95. Above it Apple's encoder turns nearly lossless and the file doubles (140 MB for a
+    /// HEIF stops at 95. Above it Apple's encoder turns nearly lossless and the file doubles (140 MB for a
     /// 60-megapixel photograph with its grain, twice its RAW) for nothing the eye sees.
     static let heifQualityRange = 1...95
     /// The qualities Print offers. HEIF's encoder works in steps (80 and 85 make the same file), so it offers only
@@ -78,10 +78,10 @@ struct SaveSettings: Equatable, Codable, Sendable {
     var bitDepth: Int? = nil
     var colorSpace = 0
     var jpegQuality = SaveSettings.defaultJPEGQuality
-    /// Qlick Lab: HEIF's own quality, never the JPEG's.
+    /// HEIF's own quality, never the JPEG's.
     var heifQuality = SaveSettings.defaultHEIFQuality
     var ppi = SaveSettings.defaultPPI
-    /// Qlick Lab: the finishing step's choices (`ExportFinisher`).
+    /// The finishing step's choices (`ExportFinisher`).
     var sharpening = OutputSharpening.none
     var sharpeningAmount = SharpeningAmount.standard
     var metadata = ExportMetadata.all
@@ -264,12 +264,12 @@ struct ExportSize: Equatable {
     let stack = NSStackView()
     let edgePopup = NSPopUpButton()
     let pixelsField = NSTextField()
-    /// Qlick Lab: output sharpening, its strength, and the metadata kept.
+    /// Output sharpening, its strength, and the metadata kept.
     let sharpenPopup = NSPopUpButton()
     let amountPopup = NSPopUpButton()
     let metadataPopup = NSPopUpButton()
     let qualityTitle = NSTextField(labelWithString: "Quality:")
-    /// Qlick Lab: JPEG's and HEIF's qualities, each its own; the slider shows the chosen format's.
+    /// JPEG's and HEIF's qualities, each its own; the slider shows the chosen format's.
     var qualities: [OutputFormat: Int] = [.jpeg: SaveSettings.quality(for: .jpeg), .heif: SaveSettings.quality(for: .heif)]
     /// The photograph's pixels before the size is fitted, border included, for the file's estimated weight; zero
     /// when unknown (a batch), and the message then says none.
@@ -325,8 +325,8 @@ struct ExportSize: Equatable {
         spacePopup.autoenablesItems = false
         spacePopup.item(at: SaveSettings.prophoto)?.toolTip = "ProPhoto RGB needs 16 bits; 8 bits would band."
         spacePopup.target = self; spacePopup.action = #selector(spaceChanged)
-        spacePopup.toolTip = "The colour space the file is saved in, with its ICC profile: chosen in Print."
-        // Qlick Lab: one door for the output colour space, in Print; the panel shows it.
+        spacePopup.toolTip = "The file’s colour space, chosen in Print."
+        // One door for the output colour space, in Print; the panel shows it.
         spacePopup.isEnabled = false
         rows.append(NSStackView(views: [NSTextField(labelWithString: "Colour Space:"), spacePopup]))
         qualitySlider.doubleValue = Double(qualities[selected] ?? SaveSettings.defaultJPEGQuality)
@@ -341,7 +341,7 @@ struct ExportSize: Equatable {
             enginePopup.addItems(withTitles: ExportEngine.allCases.map(\.title))
             enginePopup.selectItem(at: ExportEngine.allCases.firstIndex(of: engine) ?? 0)
             enginePopup.target = self; enginePopup.action = #selector(engineChanged)
-            enginePopup.toolTip = "Reference develops the photo again with extra precision. Fast uses the preview's result and looks the same."
+            enginePopup.toolTip = "Reference is the most precise; Fast looks the same, quicker."
             rows.append(NSStackView(views: [NSTextField(labelWithString: "Engine:"), enginePopup]))
         }
         edgePopup.addItems(withTitles: ExportSize.Edge.allCases.map(\.title))
@@ -374,7 +374,7 @@ struct ExportSize: Equatable {
         metadataPopup.addItems(withTitles: ExportMetadata.allCases.map(\.title))
         metadataPopup.selectItem(at: ExportMetadata.allCases.firstIndex { $0.rawValue == defaults.string(forKey: "qlick.exportMetadata") } ?? 0)
         metadataPopup.target = self; metadataPopup.action = #selector(finishingChanged)
-        metadataPopup.toolTip = "What the file keeps of the camera's information: all of it, all but where it was taken, or none."
+        metadataPopup.toolTip = "The camera information the file keeps."
         rows.append(NSStackView(views: [NSTextField(labelWithString: "Metadata:"), metadataPopup]))
         rows.forEach(stack.addArrangedSubview)
         extraRows.forEach(stack.addArrangedSubview)

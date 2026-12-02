@@ -120,7 +120,7 @@ final class LibraryFormatTests: XCTestCase {
         }
         let listing = try PhotoFolder.listing(in: dir)
         XCTAssertEqual(listing.photos.map(\.name), ["a2.png", "a10.png", "b.jpg"])
-        // Qlick Lab: keyed by the photograph's path, so a project's folders listed together never mix theirs.
+        // Keyed by the photograph's path, so a project's folders listed together never mix theirs.
         XCTAssertEqual(Set(listing.sidecars.keys), Set(["a2.png", "B.JPG", "orphan.cr3"].map { PhotoFolder.sidecarKey(dir.appendingPathComponent($0)) }))
         XCTAssertEqual(try PhotoFolder.snapshot(in: dir).map(\.name), ["a2.png", "a10.png", "b.jpg"])
     }
@@ -987,10 +987,14 @@ final class LibraryFormatTests: XCTestCase {
         try await waitUntil { exists(b) && model.source == b && model.library.items.count == 6 }
         XCTAssertEqual(try variants(b).map(\.rating), [3, 1], "its sidecar is back with it")
         XCTAssertFalse(exists(bin.appendingPathComponent("b.png")))
+        // Redo asks again before the disk; Return there is Cancel, and the file stays.
         undo.redo()
-        try await waitUntil { !exists(b) && model.library.items.count == 4 }
-        undo.undo()
-        try await waitUntil { exists(b) && model.library.items.count == 6 }
+        try await waitUntil { model.alert?.alert.warning != nil }
+        XCTAssertEqual(model.alert?.alert.title, "Delete “b.png” from the disk?")
+        model.confirmAlert()
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(exists(b))
+        XCTAssertEqual(model.library.items.count, 6)
 
         // A duplicate alone leaves its sidecar; the photograph stays.
         model.showGrid()

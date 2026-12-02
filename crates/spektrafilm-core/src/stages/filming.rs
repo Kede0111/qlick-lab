@@ -145,8 +145,69 @@ fn gaussian_kernel(sigma: f64) -> Vec<f64> {
 }
 
 /// The metering patterns [`measure_raw_autoexposure_ev`] knows.
-pub const METERING_METHODS: [&str; 7] =
-    ["average", "median", "center_weighted", "partial", "matrix", "multi_zone", "highlight_weighted"];
+/// Qlick Lab: `scene` is the lab's own (no upstream counterpart), see [`scene_metering`].
+pub const METERING_METHODS: [&str; 8] =
+    ["average", "median", "center_weighted", "partial", "matrix", "multi_zone", "highlight_weighted", "scene"];
+
+/// Qlick Lab: the share of the field, by weight, the `scene` meter leaves out
+/// at each end: deep shadows, and the sun, its reflections and clipped sky.
+const SCENE_TRIM: (f64, f64) = (0.02, 0.03);
+/// The `scene` meter's centre weighting: a broad Gaussian (σ in the long
+/// edge's units), so the corners still count for about a quarter.
+const SCENE_SIGMA: f64 = 0.35;
+
+/// Qlick Lab: the `scene` meter, for Auto Exposure. The geometric mean of the
+/// field (an average in stops, as the eye judges brightness), broadly
+/// centre-weighted, without its darkest 2 % and brightest 3 %. A linear
+/// average is pulled down by sunlit walls, sky and specular highlights, so
+/// in harsh light it darkens the subject by a stop or more; in stops a
+/// bright area weighs for what it is, a few stops over the rest.
+fn scene_metering(lum: &[f64], sw: usize, sh: usize) -> Option<f64> {
+    let max_dim = sw.max(sh);
+    let inv_2sigma2 = 1.0 / (2.0 * SCENE_SIGMA * SCENE_SIGMA);
+    let mut stops: Vec<(f64, f64)> = Vec::with_capacity(lum.len());
+    for y in 0..sh {
+        let ny = norm_coord(y, sh, max_dim);
+        for x in 0..sw {
+            let v = lum[y * sw + x];
+            if !v.is_finite() {
+                continue;
+            }
+            let nx = norm_coord(x, sw, max_dim);
+            stops.push((v.max(1e-6).log2(), (-(nx * nx + ny * ny) * inv_2sigma2).exp()));
+        }
+    }
+    if stops.is_empty() {
+        return None;
+    }
+    stops.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let total: f64 = stops.iter().map(|s| s.1).sum();
+    let (low, high) = (SCENE_TRIM.0 * total, (1.0 - SCENE_TRIM.1) * total);
+    // The weight below each value's own share decides whether it's kept:
+    // a single value is always kept.
+    let (mut below, mut sum, mut kept) = (0.0, 0.0, 0.0);
+    for &(stop, weight) in &stops {
+        let middle = below + weight / 2.0;
+        below += weight;
+        if middle < low || middle > high {
+            continue;
+        }
+        sum += stop * weight;
+        kept += weight;
+    }
+    (kept > 0.0).then(|| (sum / kept).exp2())
+}
+
+/// Qlick Lab: how far Auto Exposure's `scene` meter moves the photograph
+/// from its exposure as shot (`as_shot_ev`): four fifths of the way to the
+/// metered `ev` when it brightens, half of it when it darkens. A meter is
+/// fooled by a white wall or a sky where the photographer wasn't, and a
+/// negative holds more over-exposure than under-exposure, so Auto corrects
+/// the camera's exposure rather than replacing it.
+pub fn scene_exposure_ev(ev: f64, as_shot_ev: f64) -> f64 {
+    let correction = ev - as_shot_ev;
+    as_shot_ev + correction * if correction > 0.0 { 0.8 } else { 0.5 }
+}
 
 /// Auto-exposure compensation on film raw, upstream experimental's
 /// `measure_raw_autoexposure_ev` (`utils/autoexposure.py`): the field is the
@@ -326,6 +387,8 @@ fn meter_field(lum: &[f64], sw: usize, sh: usize, method: &str) -> Option<f64> {
                 weighted / total
             }
         }
+
+        "scene" => return scene_metering(lum, sw, sh),
 
         // Python's fallthrough returns None: no compensation.
         _ => return None,
@@ -681,9 +744,10 @@ pub fn process(
     let autoexposure_ev = if params.camera.auto_exposure {
         let preview = metering_preview(&image);
         let raw = encoded_rgb_to_film_raw(&preview, params, backend, tc_lut, &ref_illuminant);
-        measure_raw_autoexposure_ev(raw.as_ref().unwrap_or(&preview), &params.camera.auto_exposure_method, 1.0)
+        let ev = measure_raw_autoexposure_ev(raw.as_ref().unwrap_or(&preview), &params.camera.auto_exposure_method, 1.0);
+        if params.camera.auto_exposure_method == "scene" { scene_exposure_ev(ev, params.io.as_shot_ev) } else { ev }
     } else {
-        0.0
+        params.io.as_shot_base_ev()
     };
     let log_raw = expose(
         image,

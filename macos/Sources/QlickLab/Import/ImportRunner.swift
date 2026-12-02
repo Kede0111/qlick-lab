@@ -110,7 +110,7 @@ final class ImportRunner: @unchecked Sendable {
         return journal
     }
 
-    /// Qlick Lab: a photograph's development from QLab travels with it: its `.qsidecar` beside it in the source, or its
+    /// A photograph's development from QLab travels with it: its `.qsidecar` beside it in the source, or its
     /// former `.qlab.json` when it has none, is copied beside the copy (never over a sidecar there already).
     static func copyCompanion(of source: URL, beside written: URL, verify: Bool) {
         let fm = FileManager.default

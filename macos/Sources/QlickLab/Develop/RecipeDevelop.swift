@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import Foundation
 
-/// Qlick Lab: the parts of the Develop tab a recipe can carry, chosen when it's saved.
+/// The parts of the Develop tab a recipe can carry, chosen when it's saved.
 enum DevelopGroup: String, CaseIterable, Sendable {
     case whiteBalance, brightness, tone, color, detail
 
@@ -30,7 +30,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     var paths: [String] {
         switch self {
         case .whiteBalance: ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint"]
-        case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method"]
+        case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method", "io.as_shot_exposure"]
         case .tone: ["prep.highlights", "prep.shadows", "prep.contrast", "prep.lift", "prep.gain"]
         case .color: ["prep.color_boost", "prep.saturation"]
         case .detail: ["prep.midtone_detail"]
@@ -70,7 +70,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     }
 }
 
-/// Qlick Lab: a recipe's Develop part, kept in the recipe file under `"qlick": {"develop": …}`. The engine's
+/// A recipe's Develop part, kept in the recipe file under `"qlick": {"develop": …}`. The engine's
 /// `preset_import` reads only the keys of spektrafilm's own settings, so the file still opens there and in spektrafilm.
 struct RecipeDevelop: Equatable, Sendable {
     var groups: Set<DevelopGroup>
@@ -192,7 +192,7 @@ struct RecipeDevelop: Equatable, Sendable {
 
 extension RecipeDevelop {
     /// What the tick boxes do, wherever they show.
-    static let applyHelp = "Of the Develop settings a recipe was saved with, those ticked are applied too; the others stay the photograph's own. None ticked, a recipe changes the film, the paper and their settings only."
+    static let applyHelp = "Ticked Develop settings are applied with the recipe; the others stay the photograph’s own."
 
     /// Its `qlick.develop` block, as JSON objects.
     var object: [String: Any] {
@@ -205,7 +205,7 @@ extension RecipeDevelop {
     }
 }
 
-/// Qlick Lab: a recipe's text changed in place (Edit Recipe), every key it holds kept: spektrafilm's, QLab's block,
+/// A recipe's text changed in place (Edit Recipe), every key it holds kept: spektrafilm's, QLab's block,
 /// `qrecipe`, and any the lab doesn't know (`docs/q-formats.md`). Written back pretty-printed with sorted keys;
 /// spektrafilm's `Infinity` and `NaN` stay as they were.
 enum RecipeText {

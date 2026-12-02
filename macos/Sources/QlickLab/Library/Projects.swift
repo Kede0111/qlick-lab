@@ -30,10 +30,10 @@ struct BoxRoll: Codable, Identifiable, Hashable, Sendable {
     var name: String
     var frames: [String] = []
     var createdAt = Date()
-    /// Qlick Lab: a Smart Roll's rules. Its photographs are those of the catalogue that meet them, found when it's
+    /// A Smart Roll's rules. Its photographs are those of the catalogue that meet them, found when it's
     /// shown (`ProjectStore.smartFrames`); none are kept in `frames`.
     var rules: RuleGroup? = nil
-    /// Qlick Lab: the Roll's look, as a real roll has one film: a film stock's id (`film:<id>`) or a recipe's name
+    /// The Roll's look, as a real roll has one film: a film stock's id (`film:<id>`) or a recipe's name
     /// (`recipe:<name>`) chosen from its menu. With Settings' "One film stock per Roll", photographs put in it later get
     /// it too. Nil: each photograph keeps its own.
     var look: String? = nil
@@ -64,7 +64,7 @@ struct LabBox: Codable, Identifiable, Hashable, Sendable {
     var boxes: [LabBox] = []
     var rolls: [BoxRoll] = []
     var createdAt = Date()
-    /// Qlick Lab: the order its photographs were put in by hand (Custom Order), everything it shows included; nil until
+    /// The order its photographs were put in by hand (Custom Order), everything it shows included; nil until
     /// they are. Those not in it follow, as they come.
     var order: [String]? = nil
 
@@ -187,7 +187,7 @@ enum LabView: Hashable, Sendable {
     case folder(String, archive: UUID)
     case box(UUID)
     case roll(UUID, box: UUID)
-    /// Qlick Lab: the sidebar's fixed entries: every photograph of every Archive, the last import's, the picks, and
+    /// The sidebar's fixed entries: every photograph of every Archive, the last import's, the picks, and
     /// those of a year, month or day (`2026`, `2026-09`, `2026-09-19`).
     case all
     case lastImport
@@ -215,7 +215,7 @@ struct RollStats: Equatable, Sendable {
     /// The films its developments are on, by stock id, with how many frames each: what the library's search finds
     /// a years-old development by.
     var films: [String: Int] = [:]
-    /// Qlick Lab: the keywords its photographs carry, with how many each (`ProjectStore.keywordCounts`).
+    /// The keywords its photographs carry, with how many each (`ProjectStore.keywordCounts`).
     var keywords: [String: Int] = [:]
     /// File names, in order, relative to the folder (`2026-09-19/L1004394.DNG` below it), for the search and for its
     /// first frames.
@@ -431,7 +431,7 @@ struct RollStats: Equatable, Sendable {
             removedChanged?(removed.symmetricDifference(oldValue))
         }
     }
-    /// Qlick Lab: the catalogue's stacks (`PhotoStack`, `stacks.json`), and where each photograph is in them.
+    /// The catalogue's stacks (`PhotoStack`, `stacks.json`), and where each photograph is in them.
     private(set) var stacks: [PhotoStack] = [] {
         didSet {
             var index: [String: Int] = [:]
@@ -501,9 +501,9 @@ struct RollStats: Equatable, Sendable {
         }
     }
 
-    /// Qlick Lab: the photographs of the catalogue that meet a Smart Roll's rules, by path (`LabState`, from the index).
+    /// The photographs of the catalogue that meet a Smart Roll's rules, by path (`LabState`, from the index).
     @ObservationIgnored var smartFrames: ((RuleGroup) -> [String])?
-    /// Qlick Lab: the photographs of Last Import, Picks and a day, by path (`LabState`, from the index).
+    /// The photographs of Last Import, Picks and a day, by path (`LabState`, from the index).
     @ObservationIgnored var listedFrames: ((LabView) -> [String])?
 
     /// Whether the holder is a Smart Roll: filled by its rules, never by hand.
@@ -537,7 +537,7 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// A new Box, on top or inside `parent`, holding `frames`.
-    /// Qlick Lab: the Rolls at the top of the Boxes, in no Box, are kept in a Box of their own that is never shown as one.
+    /// The Rolls at the top of the Boxes, in no Box, are kept in a Box of their own that is never shown as one.
     static let looseID = UUID(uuidString: "0000B0C5-0000-4000-8000-000000000001")!
     /// The Boxes shown as Boxes: every one on top but the loose Rolls' own.
     var listedBoxes: [LabBox] { boxes.filter { $0.id != Self.looseID } }
@@ -688,7 +688,7 @@ struct RollStats: Equatable, Sendable {
         return new + path.dropFirst(old.count)
     }
 
-    /// Qlick Lab: Locate Folder. Every path the catalogue keeps under `old` (the Archives' Folders, the Boxes' and
+    /// Locate Folder. Every path the catalogue keeps under `old` (the Archives' Folders, the Boxes' and
     /// Rolls' photographs, their orders, the stacks, the photographs removed from the lab) now reads under `new`.
     /// Nothing on disk moves; the photographs' sidecars, beside them, come along with them.
     func relocate(from old: String, to new: String) {
@@ -757,6 +757,13 @@ struct RollStats: Equatable, Sendable {
             followFolders()
             for roll in projects.flatMap(\.rolls) where stats[roll.id] == nil { count(roll) }
         }
+    }
+
+    /// Undo (and Redo) of one gesture: what it changed, from `after` back to `before`, is undone on the catalogue as
+    /// it is now. What changed since outside the undo steps stays: an import's Folders, the photographs it kept out or
+    /// filed in a Box, its stacks. Putting back the whole catalogue as it was before the gesture lost them.
+    func revert(from after: Snapshot, to before: Snapshot) {
+        restore(Snapshot.reverting(snapshot, from: after, to: before))
     }
 
     /// The photographs' own paths, once each: a version (`#variant=`) is its photograph.
@@ -1066,7 +1073,7 @@ struct RollStats: Equatable, Sendable {
 
     /// A folder's photographs and those of every folder under it.
     nonisolated static func stats(of folder: URL, store: SidecarStore?) -> RollStats {
-        // Qlick Lab: a disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
+        // A disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
         guard VolumeReach.answers(folder.path) else { return RollStats(missing: true) }
         guard let listing = try? PhotoFolder.listing(in: folder) else { return RollStats(missing: true) }
         var stats = RollStats()
@@ -1091,5 +1098,131 @@ struct RollStats: Equatable, Sendable {
             add(inner, prefix: String(sub.url.path.dropFirst(folder.labStandardized.path.count + 1)) + "/")
         }
         return stats
+    }
+}
+
+// MARK: Undoing one gesture
+
+/// What Undo puts back. A gesture is undone as a change, not as a whole catalogue: each part it touched
+/// (the removed photographs, the stacks, the Archives, the Boxes) goes back as it was before it, and what the catalogue
+/// gained since by other means (an import adds Folders, keeps photographs out, files them in a Box, stacks bursts) stays.
+extension ProjectStore.Snapshot {
+    /// `current` with the change from `after` to `before` made: the gesture that went from `before` to `after`, undone.
+    /// Called with the two swapped, it is done again (Redo).
+    static func reverting(_ current: Self, from after: Self, to before: Self) -> Self {
+        Self(boxes: reverting(boxes: current.boxes, from: after.boxes, to: before.boxes),
+             projects: reverting(projects: current.projects, from: after.projects, to: before.projects),
+             removed: current.removed.subtracting(after.removed.subtracting(before.removed))
+                .union(before.removed.subtracting(after.removed)),
+             stacks: reverting(current.stacks, from: after.stacks, to: before.stacks))
+    }
+
+    /// Things kept by identity: those the gesture made go, those it took away come back (where they were, as near as
+    /// can be), those it changed are as they were before it; the others, and those made since, stay as they are now.
+    static func reverting<T: Identifiable & Equatable>(_ current: [T], from after: [T], to before: [T],
+                                                     merge: (_ now: T, _ after: T, _ before: T) -> T = { _, _, before in before }) -> [T] {
+        guard after != before else { return current }
+        let afterByID = Dictionary(after.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [T] = []
+        for item in current {
+            if let old = beforeByID[item.id] {
+                if let new = afterByID[item.id], new != old { result.append(merge(item, new, old)) } else { result.append(item) }
+            } else if afterByID[item.id] == nil {
+                result.append(item)
+            }
+        }
+        let present = Set(result.map(\.id))
+        for (index, old) in before.enumerated() where afterByID[old.id] == nil && !present.contains(old.id) {
+            // After the one it followed before the gesture, if it's still there.
+            let previous = index > 0 ? before[index - 1].id : nil
+            let at = previous.flatMap { id in result.firstIndex { $0.id == id }.map { $0 + 1 } } ?? (index == 0 ? 0 : result.count)
+            result.insert(old, at: at)
+        }
+        return result
+    }
+
+    /// The Archives: a field the gesture changed (a name, an order, its Folders) goes back; the rest is as it is now.
+    /// An Archive made or removed since is left as it is.
+    static func reverting(projects current: [LabProject], from after: [LabProject], to before: [LabProject]) -> [LabProject] {
+        guard after != before else { return current }
+        let afterByID = Dictionary(after.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var result = current.map { now -> LabProject in
+            guard let old = beforeByID[now.id], let new = afterByID[now.id], old != new else { return now }
+            var project = now
+            if new.name != old.name { project.name = old.name }
+            if new.notes != old.notes { project.notes = old.notes }
+            if new.archived != old.archived { project.archived = old.archived }
+            if new.order != old.order { project.order = old.order }
+            project.rolls = reverting(now.rolls, from: new.rolls, to: old.rolls) { now, new, old in
+                var roll = now
+                if new.name != old.name { roll.name = old.name }
+                if new.folder != old.folder { roll.folder = old.folder; roll.bookmark = old.bookmark }
+                if new.film != old.film { roll.film = old.film }
+                if new.camera != old.camera { roll.camera = old.camera }
+                if new.notes != old.notes { roll.notes = old.notes }
+                return roll
+            }
+            return project
+        }
+        // The Archives' order in the sidebar, when the gesture moved them: as the catalogue reads it (`load`).
+        if after.map(\.id) != before.map(\.id) || after.map(\.order) != before.map(\.order) {
+            result.sort { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
+        }
+        return result
+    }
+
+    /// The Boxes as they were before the gesture, with the photographs put in a Box or Roll, or taken out, since (an
+    /// import filing them) done again on them; and the Boxes and Rolls made since, kept.
+    static func reverting(boxes current: [LabBox], from after: [LabBox], to before: [LabBox]) -> [LabBox] {
+        guard after != before else { return current }
+        guard current != after else { return before }
+        let afterLists = frameLists(after), currentLists = frameLists(current), known = ids(of: after).union(ids(of: before))
+        func replay(_ frames: [String], _ id: UUID) -> [String] {
+            guard let then = afterLists[id], let now = currentLists[id], then != now else { return frames }
+            let gone = Set(then).subtracting(now), had = Set(then)
+            var kept = frames.filter { !gone.contains($0) }
+            for frame in now where !had.contains(frame) && !kept.contains(frame) { kept.append(frame) }
+            return kept
+        }
+        func rebuild(_ box: LabBox) -> LabBox {
+            var box = box
+            box.frames = replay(box.frames, box.id)
+            box.rolls = box.rolls.map { roll in var roll = roll; roll.frames = replay(roll.frames, roll.id); return roll }
+            box.boxes = box.boxes.map(rebuild)
+            return box
+        }
+        var result = before.map(rebuild)
+        // Boxes and Rolls made since: in the Box they were made in, if it's there; a Box on top otherwise.
+        func adopt(_ box: LabBox, parent: UUID?) {
+            if !known.contains(box.id) {
+                if let parent, let index = result.indices.first(where: { result[$0].path(to: parent) != nil }) {
+                    _ = result[index].change(parent) { $0.boxes.append(box) }
+                } else { result.append(box) }
+                return
+            }
+            for roll in box.rolls where !known.contains(roll.id) {
+                if let index = result.indices.first(where: { result[$0].path(to: box.id) != nil }) {
+                    _ = result[index].change(box.id) { $0.rolls.append(roll) }
+                }
+            }
+            for inner in box.boxes { adopt(inner, parent: box.id) }
+        }
+        for box in current { adopt(box, parent: nil) }
+        return result
+    }
+
+    private static func frameLists(_ boxes: [LabBox]) -> [UUID: [String]] {
+        var lists: [UUID: [String]] = [:]
+        for box in boxes.flatMap(\.all) {
+            lists[box.id] = box.frames
+            for roll in box.rolls { lists[roll.id] = roll.frames }
+        }
+        return lists
+    }
+
+    private static func ids(of boxes: [LabBox]) -> Set<UUID> {
+        Set(boxes.flatMap(\.all).flatMap { [$0.id] + $0.rolls.map(\.id) })
     }
 }

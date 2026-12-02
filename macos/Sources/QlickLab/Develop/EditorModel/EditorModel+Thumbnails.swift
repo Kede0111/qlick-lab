@@ -68,7 +68,7 @@ extension EditorModel {
         RenderAhead.walkOrder(items, from: centre, direction: direction)
     }
 
-    /// Qlick Lab: the direction the work done ahead leans: the walk's in Develop, none in the grid (scrolled either way).
+    /// The direction the work done ahead leans: the walk's in Develop, none in the grid (scrolled either way).
     var aheadDirection: Int? { mode == .grid || source == nil ? nil : walkDirection }
 
     /// A strip or grid cell came on screen or left it.
@@ -162,7 +162,7 @@ extension EditorModel {
     }
 
     /// The bytes the thumbnails take on disk, for Settings.
-    /// Qlick Lab: the thumbnails alone; the previews have their own section (`PreviewStorageSection`).
+    /// The thumbnails alone; the previews have their own section (`PreviewStorageSection`).
     func thumbnailCacheSize() async -> Int {
         let store = editedThumbnails
         return await Task.detached(priority: .utility) { store.size() }.value
@@ -186,7 +186,7 @@ extension EditorModel {
     }
 
 
-    /// Qlick Lab: Build Thumbnails. First each photograph's own picture (a RAW's embedded JPEG, a JPEG or PNG) is
+    /// Build Thumbnails. First each photograph's own picture (a RAW's embedded JPEG, a JPEG or PNG) is
     /// read and kept on this Mac, several at a time, so the whole selection shows at once even from another
     /// computer (`EmbeddedThumbnails`). Then their thumbnails are developed before the rest of the folder, whether
     /// they're on screen or not, their proxies first.
@@ -211,14 +211,14 @@ extension EditorModel {
         if embeddedRead.total > 0 { embeddedRead.done = done }
     }
 
-    /// Qlick Lab: stops reading the photographs' own pictures ahead (those read stay kept).
+    /// Stops reading the photographs' own pictures ahead (those read stay kept).
     func stopReadingThumbnails() {
         embeddedTask?.cancel()
         embeddedTask = nil
         embeddedRead = (0, 0)
     }
 
-    /// Qlick Lab: these photographs' thumbnails developed before the rest of the folder, their proxies first.
+    /// These photographs' thumbnails developed before the rest of the folder, their proxies first.
     func developThumbnails(_ items: [URL]) {
         let asked = Set(items)
         if thumbnailsWanted.isEmpty { thumbnailsAsked = (0, 0) }
@@ -233,7 +233,7 @@ extension EditorModel {
         pumpThumbnails()
     }
 
-    /// Qlick Lab: those asked for that are there now, or can't be made, are done.
+    /// Those asked for that are there now, or can't be made, are done.
     func settleWantedThumbnails() {
         guard !thumbnailsWanted.isEmpty else { return }
         let open = mode == .grid ? nil : sourceItem
@@ -249,7 +249,7 @@ extension EditorModel {
         if thumbnailsWanted.isEmpty { thumbnailsAsked = (0, 0) }
     }
 
-    /// Qlick Lab: stops developing thumbnails in the background: those asked for, and the rest of the folder off
+    /// Stops developing thumbnails in the background: those asked for, and the rest of the folder off
     /// screen. The ones developing off screen stop now (their helpers are quit); those on screen still develop.
     func stopThumbnails() {
         thumbnailsHeldIn = library.directory
@@ -296,7 +296,7 @@ extension EditorModel {
               library.looks[item] != nil || Self.uneditedLook(of: state) == look,
               let file = library.items.first(where: { $0.url == item }), let key = renderArchive.key(for: file, look: look) else { return }
         let archive = renderArchive, size = imageSize, shown = surface, loose = archive.looseKey(for: file, look: look), photo = archive.photoKey(for: file)
-        // Qlick Lab: held in memory too (`RenderAhead`), so stepping back to it shows it at once. On disk only while
+        // Held in memory too (`RenderAhead`), so stepping back to it shows it at once. On disk only while
         // previews are built ahead (Settings › Upkeep): off, the lab keeps no preview there.
         let ahead = renderAhead, keepOnDisk = lab.previewBuilder.automatic
         Task.detached(priority: .utility) {
@@ -315,7 +315,7 @@ extension EditorModel {
             && (mode == .grid || source == nil || previewCurrent || renderFailed)
     }
 
-    /// Qlick Lab: the background preview builder may use the machine.
+    /// The background preview builder may use the machine.
     var backgroundMayRun: Bool { thumbnailsMayRun }
 
     /// Develops the next items without a current thumbnail, edited or not,
@@ -338,12 +338,12 @@ extension EditorModel {
             let store = self.editedThumbnails, lookup = self.sidecarLookup
             // Copies (the dictionaries copy on write): a folder of thousands
             // is scanned for every thumbnail, which must stay off the main actor.
-            // Qlick Lab: on the contact sheet the open photograph isn't developed, so the pump makes its thumbnail too.
+            // On the contact sheet the open photograph isn't developed, so the pump makes its thumbnail too.
             let items = self.library.items, open = self.mode == .grid ? nil : self.sourceItem, onScreen = self.thumbnailsOnScreen, looks = self.thumbnailLooks
             let failures = self.thumbnailFailures, checked = self.thumbnailsChecked, emptied = self.thumbnailsEmptied
             let developing = Set(self.thumbnailsDeveloping.values.map(\.item)), onlyOnScreen = self.lowPowerMode || self.thumbnailsHeld || !self.thumbnailsAhead
             let wanted = self.thumbnailsWanted, wantedSet = Set(wanted), direction = self.aheadDirection
-            // Qlick Lab: with proxies made ahead, a RAW's thumbnail waits for its proxy (the camera's JPEG shows
+            // With proxies made ahead, a RAW's thumbnail waits for its proxy (the camera's JPEG shows
             // meanwhile): developed from it, it takes milliseconds instead of seconds.
             let pendingProxies = PreviewStorage.buildsProxiesAhead ? self.lab.proxyMaker.pending : []
             self.thumbnailsPumpAgain = false
@@ -368,7 +368,7 @@ extension EditorModel {
                     else if !onlyOnScreen { rest.append((index, file, look)) }
                 }
                 let centre = Self.thumbnailCentre(onScreen: onScreenIndices, open: openIndex)
-                // Qlick Lab: on screen first, then those asked for, in the order asked, then outward.
+                // On screen first, then those asked for, in the order asked, then outward.
                 let ordered = shown + wanted.compactMap { asked[$0] } + Self.outward(rest.map { ($0.index, (file: $0.file, look: $0.look)) }, from: centre, direction: direction)
                 var present: [(URL, String)] = [], next: [(file: PhotoFile, look: String)] = [], missing = 0
                 // Every one is looked at, to count those still missing for the sidebar.
@@ -396,7 +396,7 @@ extension EditorModel {
                 let task = Task { [weak self] in
                     guard let self else { return }
                     let made = await self.developThumbnail(file, look: look, lookup: lookup, paths: paths, slot: slot)
-                    // Qlick Lab: stopped (`stopThumbnails`): not the photograph's failure, and its slot is free already.
+                    // Stopped (`stopThumbnails`): not the photograph's failure, and its slot is free already.
                     guard !Task.isCancelled else { return }
                     if !made { self.thumbnailFailures[file.url] = look; self.settleWantedThumbnails() }
                     self.thumbnailsDeveloping[slot] = nil

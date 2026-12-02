@@ -145,3 +145,33 @@ fn auto_exposure_is_the_sources_at_every_size() {
     // Negative control: the resized frames meter differently on their own.
     assert!(drift > 1e-4, "drift {drift}");
 }
+
+/// Qlick Lab: with the meter off, a frame develops at its exposure as shot
+/// when `io.as_shot_exposure` says so, and at the scene-linear development's
+/// (0) for params from before it, whatever the source's as-shot exposure.
+#[test]
+fn exposure_as_shot_applies_only_when_asked() {
+    let source = scene(300, 200);
+    let mut colour = spektrafilm_io::InputColour::raw("test");
+    colour.as_shot_ev = 1.25;
+    let mut params = linear_params();
+    params.camera.auto_exposure = false;
+    params.io.apply_input_colour(&colour);
+    assert_eq!(pipeline(params.clone()).frame_autoexposure_ev(&source), 0.0);
+    let old: RuntimeParams = serde_json::from_value(serde_json::json!({"camera": {"auto_exposure": false}})).unwrap();
+    assert!(!old.io.as_shot_exposure, "params from before it keep their brightness");
+    params.io.as_shot_exposure = true;
+    let as_shot = pipeline(params.clone());
+    assert_eq!(as_shot.frame_autoexposure_ev(&source), 1.25);
+    assert_eq!(as_shot.metering_film_raw(&filming::metering_preview(&source)).1, 1.25);
+    // Never saved: the file says it.
+    assert!(serde_json::to_value(&params).unwrap()["io"].get("as_shot_ev").is_none());
+    // The meter, when on, decides; the scene meter starts from the exposure as shot.
+    params.camera.auto_exposure = true;
+    let metered = pipeline(params.clone()).frame_autoexposure_ev(&source);
+    params.camera.auto_exposure_method = "scene".into();
+    let scene = pipeline(params.clone()).frame_autoexposure_ev(&source);
+    let raw = filming::measure_raw_autoexposure_ev(&pipeline(params).metering_film_raw(&filming::metering_preview(&source)).0, "scene", 1.0);
+    assert!((scene - filming::scene_exposure_ev(raw, 1.25)).abs() < 1e-12);
+    assert_ne!(metered, 1.25);
+}

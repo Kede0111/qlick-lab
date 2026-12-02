@@ -11,6 +11,7 @@ use spektrafilm_math::image::ImageBuf;
 use crate::RawWhiteBalance;
 
 mod dng;
+pub(crate) use dng::baseline_exposure as dng_baseline_exposure;
 pub use dng::is_dng;
 
 #[cfg(all(target_os = "macos", feature = "apple-raw"))]
@@ -105,6 +106,40 @@ pub struct RawImage {
     pub lens_correction_supported: bool,
     /// Actual Apple decoder identifier, including the DNG suffix where used.
     pub decoder_version: Option<String>,
+    /// The stops the camera's own rendering brightens this file by over its
+    /// scene-linear development: the decoder's per-camera baseline exposure (a
+    /// DNG's BaselineExposure where it has one), 0 when the decoder has none.
+    pub baseline_exposure_ev: f64,
+    /// The camera's maker, as the file names it, when the decoder reads it.
+    pub camera_make: Option<String>,
+}
+
+/// Qlick Lab: the stops a camera's meter leaves its metered grey under the
+/// lab's mid-grey in the scene-linear development, once the baseline exposure
+/// is applied: cameras put it about 3.5 stops under clip for highlight room,
+/// and their own rendering's tone curve lifts it back. Measured through the
+/// lab's film and paper against the cameras' own JPEGs (2026-12-01: Leica M11
+/// DNGs +0.87 over 26 frames, sunny and not, spread 0.11; Nikon Z f NEFs +1.0
+/// over their baseline, 8 frames, spread 0.13).
+pub const AS_SHOT_ANCHOR_EV: f64 = 0.9;
+
+/// Qlick Lab: makers whose files need another anchor than
+/// [`AS_SHOT_ANCHOR_EV`]. An iPhone's ProRAW carries the camera's own
+/// exposure decision in its BaselineExposure (up to +3.5 stops): measured
+/// against Apple's own rendering of the same files, +0.3 over it (8 frames).
+const AS_SHOT_ANCHORS: [(&str, f64); 1] = [("Apple", 0.3)];
+
+/// Qlick Lab: the stops from a RAW's scene-linear development to its camera's
+/// own brightness: the file's baseline exposure (the decoder's per-camera
+/// value, or a DNG's own) and the anchor for its maker.
+pub fn as_shot_ev(baseline_exposure_ev: f64, make: Option<&str>) -> f64 {
+    let make = make.map(str::trim).unwrap_or_default();
+    let anchor = AS_SHOT_ANCHORS
+        .iter()
+        .find(|(name, _)| make.eq_ignore_ascii_case(name))
+        .map_or(AS_SHOT_ANCHOR_EV, |&(_, ev)| ev);
+    let baseline = if baseline_exposure_ev.is_finite() { baseline_exposure_ev.clamp(-4.0, 6.0) } else { 0.0 };
+    baseline + anchor
 }
 
 pub struct RawlerDecoder;
@@ -122,6 +157,8 @@ impl RawDecoder for RawlerDecoder {
             reduced_from: None,
             lens_correction_supported: raw.lens.is_some(),
             decoder_version: None,
+            baseline_exposure_ev: raw.baseline_exposure_ev,
+            camera_make: raw.camera_make,
         })
     }
 }
@@ -133,6 +170,10 @@ pub struct DecodedRaw {
     pub decoder: &'static str,
     pub lens_correction_supported: bool,
     pub decoder_version: Option<String>,
+    /// As [`RawImage::baseline_exposure_ev`].
+    pub baseline_exposure_ev: f64,
+    /// As [`RawImage::camera_make`].
+    pub camera_make: Option<String>,
 }
 
 impl DecodedRaw {
@@ -143,6 +184,8 @@ impl DecodedRaw {
             decoder: decoder.name(),
             lens_correction_supported: raw.lens_correction_supported,
             decoder_version: raw.decoder_version,
+            baseline_exposure_ev: raw.baseline_exposure_ev,
+            camera_make: raw.camera_make,
         }
     }
 }
@@ -247,6 +290,8 @@ mod tests {
                     reduced_from: None,
                     lens_correction_supported: false,
                     decoder_version: None,
+                    baseline_exposure_ev: 0.0,
+                    camera_make: None,
                 }),
             }
         }
@@ -303,6 +348,16 @@ mod tests {
                 assert_eq!(error.to_string().matches("unsupported profile").count(), 3);
             }
         }
+    }
+
+    /// Qlick Lab: the exposure as shot is the baseline and the maker's anchor.
+    #[test]
+    fn as_shot_exposure_is_the_baseline_and_the_makers_anchor() {
+        assert!((as_shot_ev(0.0, Some("LEICA CAMERA AG")) - AS_SHOT_ANCHOR_EV).abs() < 1e-12);
+        assert!((as_shot_ev(0.35, Some("NIKON CORPORATION")) - (0.35 + AS_SHOT_ANCHOR_EV)).abs() < 1e-12);
+        assert!((as_shot_ev(3.0, Some("Apple")) - 3.3).abs() < 1e-12);
+        assert!((as_shot_ev(f64::NAN, None) - AS_SHOT_ANCHOR_EV).abs() < 1e-12);
+        assert!(as_shot_ev(40.0, None) <= 6.0 + AS_SHOT_ANCHOR_EV);
     }
 
     #[test]

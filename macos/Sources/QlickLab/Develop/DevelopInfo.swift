@@ -88,8 +88,8 @@ struct CaptionOptions: Codable, Equatable, Sendable {
 
 // MARK: Develop's right-click menu
 
-/// The menu a right-click on the photograph opens in Develop: the zoom, the edits to copy and paste, the marks,
-/// the turns, the information and what's done with the file.
+/// The menu a right-click on the photograph opens in Develop: kept short, with the view, the comparisons, the
+/// edits at hand and the file at the root, and the rest (more edits, marks, boxes, turns) in drawers one step in.
 @MainActor final class DevelopCommands: NSObject {
     private unowned let lab: LabState
     private var model: EditorModel { lab.model }
@@ -110,69 +110,78 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         let editing = model.canChangeEdits
         let developed = model.image != nil
 
-        // The zoom, about the place clicked.
+        // The root keeps what's reached for at the enlarger; the rest waits one step in, each in its own drawer.
+        // The viewing: the zoom about the place clicked, the information and the caption.
+        let view = submenu(menu, "View")
         let ratio = model.zoomShown
-        add(menu, "Fit to Window", #selector(fit), key: "0", on: model.fitImage)
-        add(menu, "100 %", #selector(actualSize), key: "1", on: !model.fitImage && abs(ratio - 1) < 0.01)
+        add(view, "Fit to Window", #selector(fit), key: "0", on: model.fitImage)
+        add(view, "100 %", #selector(actualSize), key: "1", on: !model.fitImage && abs(ratio - 1) < 0.01)
         let zoom = NSMenu()
         for step in CanvasScale.steps {
             let entry = add(zoom, Self.zoomTitle(step), #selector(zoomTo(_:)), on: !model.fitImage && abs(ratio - step) < 0.01 * step)
             entry.representedObject = step
         }
-        menu.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "").submenu = zoom
-        add(menu, "Zoom Tool", #selector(toggleLoupe), key: "z", modifiers: [], on: lab.developLoupe)
-        menu.addItem(.separator())
-        for entry in lab.boxItems(for: [item.photoFile]) { menu.addItem(entry) }
-        menu.addItem(.separator())
-
-        add(menu, "Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: editing)
-        add(menu, "Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: editing)
-        add(menu, "Paste Edits", #selector(pasteEdits), key: "v", modifiers: [.command, .shift], enabled: editing && model.copiedEdits != nil)
-        add(menu, "Paste from Previous", #selector(pasteFromPrevious), key: "v", modifiers: [.command, .shift, .option], enabled: editing && model.previousEdits != nil)
-        for entry in RecipeParts.autoItems(model, targets: [item], several: "", enabled: editing) { menu.addItem(entry) }
-        presets = model.listedPresets
-        for (title, action) in [("Apply Recipe", #selector(applyPreset(_:))), ("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)))] {
-            let list = NSMenu()
-            for (index, preset) in presets.enumerated() { add(list, preset.name, action).tag = index }
-            for entry in RecipeParts.menuItems(model) { list.addItem(entry) }
-            let applying = menu.addItem(withTitle: title, action: nil, keyEquivalent: "")
-            if editing, model.canChangePresets, !presets.isEmpty { applying.submenu = list } else { applying.isEnabled = false }
-        }
-        add(menu, "Reset Edits", #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: editing)
-        add(menu, "New Version (Virtual Copy)", #selector(duplicate), key: "d", enabled: editing)
-        menu.addItem(.separator())
+        view.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "").submenu = zoom
+        add(view, "Zoom Tool", #selector(toggleLoupe), key: "z", modifiers: [], on: lab.developLoupe)
+        view.addItem(.separator())
+        add(view, "Photograph Information", #selector(toggleInfo), key: "i", on: lab.infoVisible)
+        view.addItem(withTitle: "Caption", action: nil, keyEquivalent: "").submenu = lab.captionCommands.makeMenu()
 
         add(menu, "Before / After", #selector(beforeAfter), key: "y", modifiers: [], on: model.holdingOriginal, enabled: model.canShowOriginal)
-        let compare = NSMenu()
+        let compare = submenu(menu, "Compare")
         add(compare, "Before and After, Side by Side", #selector(compareBeforeAfter))
         add(compare, "Films on This Photograph", #selector(compareFilms))
         add(compare, "Recipes on This Photograph", #selector(compareRecipes))
         let versions = add(compare, "Versions", #selector(compareVersions))
         versions.isEnabled = !(model.library.duplicates[item.photoFile] ?? []).isEmpty
-        menu.addItem(withTitle: "Compare", action: nil, keyEquivalent: "").submenu = compare
         menu.addItem(.separator())
 
+        // The edits: copy, paste, a recipe and the reset at hand; the rest in More Edits.
+        add(menu, "Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: editing)
+        add(menu, "Paste Edits", #selector(pasteEdits), key: "v", modifiers: [.command, .shift], enabled: editing && model.copiedEdits != nil)
+        presets = model.listedPresets
+        func recipes(_ title: String, _ action: Selector, in parent: NSMenu) {
+            let list = NSMenu()
+            for (index, preset) in presets.enumerated() { add(list, preset.name, action).tag = index }
+            for entry in RecipeParts.menuItems(model) { list.addItem(entry) }
+            let applying = parent.addItem(withTitle: title, action: nil, keyEquivalent: "")
+            if editing, model.canChangePresets, !presets.isEmpty { applying.submenu = list } else { applying.isEnabled = false }
+        }
+        recipes("Apply Recipe", #selector(applyPreset(_:)), in: menu)
+        let more = submenu(menu, "More Edits")
+        add(more, "Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: editing)
+        add(more, "Paste from Previous", #selector(pasteFromPrevious), key: "v", modifiers: [.command, .shift, .option], enabled: editing && model.previousEdits != nil)
+        more.addItem(.separator())
+        for entry in RecipeParts.autoItems(model, targets: [item], several: "", enabled: editing) { more.addItem(entry) }
+        recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
+        more.addItem(.separator())
+        add(more, "New Version (Virtual Copy)", #selector(duplicate), key: "d", enabled: editing)
+        add(menu, "Reset Edits", #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: editing)
+        menu.addItem(.separator())
+
+        // The marks on the contact sheet, the boxes it goes in, and the frame's turns and crop.
+        let marks = submenu(menu, "Marks")
         let keys = lab.keys
-        add(menu, "Pick", #selector(pick), key: keys.key(.pick), modifiers: [], on: summary.flag == .pick)
-        add(menu, "Reject", #selector(reject), key: keys.key(.reject), modifiers: [], on: summary.flag == .reject)
-        add(menu, "Clear the Mark", #selector(unmark), key: keys.key(.unmark), modifiers: [], enabled: summary.flag != nil)
-        let rating = NSMenu()
+        add(marks, "Pick", #selector(pick), key: keys.key(.pick), modifiers: [], on: summary.flag == .pick)
+        add(marks, "Reject", #selector(reject), key: keys.key(.reject), modifiers: [], on: summary.flag == .reject)
+        add(marks, "Clear the Mark", #selector(unmark), key: keys.key(.unmark), modifiers: [], enabled: summary.flag != nil)
+        marks.addItem(.separator())
+        marks.addItem(.sectionHeader(title: "Rating"))
         for stars in 0...5 {
-            let entry = add(rating, stars == 0 ? "None" : String(repeating: "★", count: stars), #selector(rate(_:)), key: "\(stars)", modifiers: [], on: summary.rating == stars)
+            let entry = add(marks, stars == 0 ? "None" : String(repeating: "★", count: stars), #selector(rate(_:)), key: "\(stars)", modifiers: [], on: summary.rating == stars)
             entry.tag = stars
         }
-        menu.addItem(withTitle: "Rating", action: nil, keyEquivalent: "").submenu = rating
-        if ColorLabel.inInterface { menu.addItem(lab.labelMenuItem(for: [item])) }
-        menu.addItem(.separator())
-
-        add(menu, "Rotate Left", #selector(rotateLeft), key: "r", modifiers: [.command, .option], enabled: developed)
-        add(menu, "Rotate Right", #selector(rotateRight), key: "r", enabled: developed)
-        add(menu, "Crop and Straighten", #selector(crop), key: "r", modifiers: [], enabled: developed)
-        add(menu, "Straighten Automatically", #selector(autoStraighten), enabled: developed)
-        menu.addItem(.separator())
-
-        add(menu, "Photograph Information", #selector(toggleInfo), key: "i", on: lab.infoVisible)
-        menu.addItem(withTitle: "Caption", action: nil, keyEquivalent: "").submenu = lab.captionCommands.makeMenu()
+        if ColorLabel.inInterface {
+            marks.addItem(.separator())
+            marks.addItem(lab.labelMenuItem(for: [item]))
+        }
+        let boxes = submenu(menu, "Boxes & Rolls")
+        for entry in lab.boxItems(for: [item.photoFile]) { boxes.addItem(entry) }
+        let turns = submenu(menu, "Rotate & Crop")
+        add(turns, "Rotate Left", #selector(rotateLeft), key: "r", modifiers: [.command, .option], enabled: developed)
+        add(turns, "Rotate Right", #selector(rotateRight), key: "r", enabled: developed)
+        add(turns, "Crop and Straighten", #selector(crop), key: "r", modifiers: [], enabled: developed)
+        add(turns, "Straighten Automatically", #selector(autoStraighten), enabled: developed)
         menu.addItem(.separator())
 
         add(menu, model.exportTitle, #selector(export), key: "e", modifiers: [.command, .shift], enabled: model.canExport)
@@ -180,6 +189,14 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         menu.addItem(.separator())
         add(menu, "Remove…", #selector(remove), enabled: model.canDelete)
         return menu
+    }
+
+    /// A drawer one step in: its entries are enabled as they're made, like the root's.
+    private func submenu(_ menu: NSMenu, _ title: String) -> NSMenu {
+        let inner = NSMenu(title: title)
+        inner.autoenablesItems = false
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = inner
+        return inner
     }
 
     @discardableResult private func add(_ menu: NSMenu, _ title: String, _ action: Selector, key: String = "", modifiers: NSEvent.ModifierFlags = .command,
@@ -438,7 +455,7 @@ struct PhotoInfoPanel: View {
     }
 
     @ViewBuilder private var rows: some View {
-        // Qlick Lab: what the photograph says in words, editable: label, title, caption, keywords.
+        // What the photograph says in words, editable: label, title, caption, keywords.
         PhotoWordsEditor(model: model)
             .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 4)
             .frame(maxWidth: .infinity, alignment: .leading)

@@ -309,6 +309,20 @@ final class ImportCopyTests: XCTestCase {
         XCTAssertEqual(visible(root.appendingPathComponent("card")), [])
         XCTAssertEqual(visible(root.appendingPathComponent("dest/2026-09-19")).count, 2)
     }
+
+    func testMoveIsNeverRememberedAndAlwaysAskedWithCancelFirst() {
+        var options = ImportOptions()
+        options.mode = .move
+        XCTAssertEqual(ImportMode.remembered(options).mode, .copy, "the next import never trashes its originals unasked")
+        options.mode = .add
+        XCTAssertEqual(ImportMode.remembered(options).mode, .add)
+        let question = ImportMode.moveConfirmation(files: 3, source: "Shoot")
+        XCTAssertEqual(question.buttons.map(\.title), ["Cancel", "Import and Trash the Originals"])
+        XCTAssertEqual(question.defaultIndex, 0, "Return is Cancel")
+        XCTAssertEqual(question.cancelIndex, 0)
+        XCTAssertFalse(question.spaceAnswers)
+        XCTAssertNotNil(question.warning)
+    }
 }
 
 final class ImportWordsTests: XCTestCase {

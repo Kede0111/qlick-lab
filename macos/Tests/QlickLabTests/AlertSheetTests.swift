@@ -42,6 +42,13 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
         XCTAssertEqual(quit.cancelIndex, 0)
     }
 
+    func testSpaceNeverAnswersAQuestionThatCanDelete() {
+        XCTAssertFalse(question.spaceAnswers)
+        XCTAssertFalse(RemoveQuestion.diskConfirmation(files: 1, duplicates: 0, following: 0, name: "a.png").spaceAnswers)
+        XCTAssertFalse(RemoveQuestion(photographs: 1, name: "a.png", holder: nil).alert.spaceAnswers)
+        XCTAssertTrue(AppAlert(title: "Saved").spaceAnswers)
+    }
+
     func testReturnsButtonSaysSo() {
         // Round 16, C: Return's button is heavier and ends in ↩; the others don't.
         XCTAssertEqual(OutlinedButtonStyle(prominent: true).mark, "↩")

@@ -50,8 +50,8 @@ enum PreviewStorage {
     /// The proxies' folder, inside the previews'.
     static var proxyDirectory: URL { directory.appendingPathComponent("Proxies", isDirectory: true) }
 
-    /// As the helper's (`proxy.rs`): 2 is the compact proxy.
-    private static let proxyExtension = "qnproxy2", proxyVersion = 2
+    /// As the helper's (`proxy.rs`): 2 is the compact proxy, 3 says its exposure as shot.
+    private static let proxyExtension = "qnproxy2", proxyVersion = 3
     /// The proxies of before, three times the size: never read again, so they go.
     private static let formerProxyExtensions: Set<String> = ["qnproxy"]
 
@@ -175,7 +175,7 @@ extension EditorModel {
         renderArchive = PreviewStorage.store()
         let archive = renderArchive
         Task.detached(priority: .utility) { archive.prune(); PreviewStorage.pruneProxies() }
-        // Qlick Lab: the proxies' room changed: those left out for want of it may fit now.
+        // The proxies' room changed: those left out for want of it may fit now.
         lab.proxyMaker.roomChanged()
     }
 }
@@ -212,7 +212,7 @@ struct PreviewStorageSection: View {
                 guard let mode = PreviewStorage.ProxyMode(rawValue: tag) else { return }
                 proxies = mode
                 UserDefaults.standard.set(tag, forKey: PreviewStorage.proxiesKey)
-                // Qlick Lab: the helpers read it when they start: those running start again with it.
+                // The helpers read it when they start: those running start again with it.
                 EngineClient.settingsChanged()
                 switch mode {
                 case .all: model.lab.previewBuilder.folderChanged()

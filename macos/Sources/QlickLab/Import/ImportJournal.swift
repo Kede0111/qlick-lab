@@ -10,7 +10,7 @@ struct ImportMarks: Codable, Equatable, Sendable {
     var rotation = 0
     /// The recipe's file name, without extension.
     var recipe: String?
-    /// Qlick Lab: the colour label (`ColorLabel`'s word), written with the marks.
+    /// The colour label (`ColorLabel`'s word), written with the marks.
     var label: String?
     var isEmpty: Bool { rating == 0 && flag == nil && rotation == 0 && recipe == nil && label == nil }
 }
@@ -160,7 +160,7 @@ final class ImportLedger: @unchecked Sendable {
         return entry.destination
     }
 
-    /// Qlick Lab: whether a file of this name and size was imported and still lies where it went: for a source read
+    /// Whether a file of this name and size was imported and still lies where it went: for a source read
     /// before its files are (an iPhone), where the capture time isn't known yet.
     func knows(name: String, size: Int) -> Bool {
         let name = name.lowercased()
@@ -168,7 +168,7 @@ final class ImportLedger: @unchecked Sendable {
         return found.contains { FileManager.default.fileExists(atPath: $0) }
     }
 
-    /// Qlick Lab: when each photograph still known was imported, by its path (the catalogue's index).
+    /// When each photograph still known was imported, by its path (the catalogue's index).
     func importDates() -> [String: Date] {
         lock.withLock {
             var dates: [String: Date] = [:]
@@ -177,7 +177,7 @@ final class ImportLedger: @unchecked Sendable {
         }
     }
 
-    /// Qlick Lab: the photographs of the last import, as the ledger remembers it: the last file copied and those copied
+    /// The photographs of the last import, as the ledger remembers it: the last file copied and those copied
     /// before it without a pause of more than half an hour. For catalogues whose last import was before `LastImportFile`.
     func lastImport() -> [String] {
         let sorted = lock.withLock { entries.values.sorted { $0.imported > $1.imported } }
@@ -191,7 +191,7 @@ final class ImportLedger: @unchecked Sendable {
         return paths.reversed()
     }
 
-    /// Qlick Lab: forgets what was imported into `folders` (their paths), so a later import takes it again.
+    /// Forgets what was imported into `folders` (their paths), so a later import takes it again.
     func forget(folders: Set<String>) {
         guard !folders.isEmpty else { return }
         let encoder = JSONEncoder()

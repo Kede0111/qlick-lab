@@ -750,6 +750,17 @@ pub struct IoParams {
     /// time so the pipeline always sees an upright image.
     #[serde(default)]
     pub rotate_cw: i32,
+    /// Qlick Lab: a RAW develops at its camera's own exposure, as bright as
+    /// the camera's rendering makes it ([`Self::as_shot_ev`]) while the meter
+    /// is off. Off for params from before it, which keep their brightness:
+    /// the scene-linear development, about a stop darker.
+    #[serde(default)]
+    pub as_shot_exposure: bool,
+    /// Qlick Lab: the stops from the loaded input's scene-linear development
+    /// to its camera's own brightness (`spektrafilm_io::InputColour::as_shot_ev`),
+    /// set by [`Self::apply_input_colour`]: never saved, the file says it.
+    #[serde(skip)]
+    pub as_shot_ev: f64,
 }
 
 impl Default for IoParams {
@@ -772,15 +783,24 @@ impl Default for IoParams {
             output_gamut_compress: OutputGamutCompressParams::default(),
             input_gamut_compress: InputGamutCompressParams::default(),
             rotate_cw: 0,
+            as_shot_exposure: false,
+            as_shot_ev: 0.0,
         }
     }
 }
 
 impl IoParams {
+    /// Qlick Lab: the exposure the frame starts from with the meter off: its
+    /// camera's own with [`Self::as_shot_exposure`], else none.
+    pub fn as_shot_base_ev(&self) -> f64 {
+        if self.as_shot_exposure && self.as_shot_ev.is_finite() { self.as_shot_ev } else { 0.0 }
+    }
+
     /// Sets the pipeline's input fields for an image the loader read as
     /// `colour`: the engine's representation (linear sRGB, unclamped), unless
     /// the values were passed through for these fields (manual mode).
     pub fn apply_input_colour(&mut self, colour: &spektrafilm_io::InputColour) {
+        self.as_shot_ev = colour.as_shot_ev;
         if colour.linear_srgb {
             self.input_color_space = "sRGB".into();
             self.input_cctf_decoding = false;

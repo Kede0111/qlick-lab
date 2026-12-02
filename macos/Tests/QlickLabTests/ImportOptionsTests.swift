@@ -65,6 +65,29 @@ final class ImportOptionsTests: XCTestCase {
         XCTAssertNil(options.card)
         let marks = try JSONDecoder().decode(ImportMarks.self, from: Data(#"{"rating":2,"rotation":0}"#.utf8))
         XCTAssertNil(marks.label)
+        // Before the import's film and Auto Exposure: neither, so photographs arrive as shot.
+        XCTAssertNil(options.autoExposure)
+        XCTAssertNil(options.developFilm)
+        XCTAssertEqual(options.develop, ImportDevelop())
+        XCTAssertFalse(options.develop.any)
+    }
+
+    /// The film, Auto Exposure and Auto WB chosen at import are kept with the Saved Settings and read back.
+    func testTheImportsDevelopmentIsSavedAndReadBack() throws {
+        var options = ImportOptions()
+        options.developFilm = "kodak_portra_400"
+        options.autoExposure = true
+        options.balanceEach = true
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-saved-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        XCTAssertTrue(SavedImportSettings.write(["Street": options], inCatalog: folder))
+        let read = try XCTUnwrap(SavedImportSettings.read(inCatalog: folder, defaults: UserDefaults(suiteName: UUID().uuidString)!)["Street"])
+        XCTAssertEqual(read, options)
+        XCTAssertEqual(read.develop, ImportDevelop(film: "kodak_portra_400", autoExposure: true, autoWhiteBalance: true))
+        XCTAssertTrue(read.develop.writesEdits)
+        // Auto WB alone writes nothing at once: the balance comes after, in the background.
+        XCTAssertFalse(ImportDevelop(autoWhiteBalance: true).writesEdits)
+        XCTAssertTrue(ImportDevelop(autoWhiteBalance: true).any)
     }
 
     func testTheBoxAndTheCardChosen() {

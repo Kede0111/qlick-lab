@@ -9,7 +9,7 @@ struct PresetFile: Identifiable, Equatable, Hashable, Sendable {
     let url: URL
     let size: Int
     let modified: Date
-    /// Qlick Lab: the recipe's own identifier on the shelf (`LabShelf`), kept in the folder's `.ids.json`, so its
+    /// The recipe's own identifier on the shelf (`LabShelf`), kept in the folder's `.ids.json`, so its
     /// star and its place survive a rename. Not part of the file's identity.
     var shelfID = ""
     var name: String { url.deletingPathExtension().lastPathComponent }
@@ -72,7 +72,7 @@ enum PresetName {
 actor PresetLibrary {
     let folder: URL
     var orderFile: URL { folder.appendingPathComponent(".order.json") }
-    /// Qlick Lab: each recipe's identifier, by file name: `{"ids": {"Portra warm.json": "<UUID>"}}`.
+    /// Each recipe's identifier, by file name: `{"ids": {"Portra warm.json": "<UUID>"}}`.
     var idsFile: URL { folder.appendingPathComponent(".ids.json") }
     /// Larger files aren't GUI states.
     static let maxFileSize = 1_048_576
@@ -81,10 +81,10 @@ actor PresetLibrary {
         self.folder = folder
     }
 
-    /// Qlick Lab: where the recipes kept as `.json` before `.qrecipe` go, once converted (docs/q-formats.md).
+    /// Where the recipes kept as `.json` before `.qrecipe` go, once converted (docs/q-formats.md).
     var formerFolder: URL { folder.appendingPathComponent("Before qrecipe", isDirectory: true) }
 
-    /// Qlick Lab: each recipe still kept as `<name>.json` becomes `<name>.qrecipe` (the same content, a `qrecipe`
+    /// Each recipe still kept as `<name>.json` becomes `<name>.qrecipe` (the same content, a `qrecipe`
     /// header with its identifier added); the `.json` moves to `Before qrecipe/`. A name already taken by a
     /// `.qrecipe` leaves the `.json` where it is.
     func migrate() {
@@ -203,7 +203,7 @@ actor PresetLibrary {
         if let problem = PresetName.problem(name) { throw EngineError(message: problem) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let temporary = folder.appendingPathComponent(".\(UUID().uuidString).tmp")
-        // Qlick Lab: a `.qrecipe` with its header; a recipe that has an id already (from QLab, a bundle) keeps it.
+        // A `.qrecipe` with its header; a recipe that has an id already (from QLab, a bundle) keeps it.
         let id = QRecipe.id(data) ?? UUID().uuidString
         // A file that isn't a JSON object is written as it came (the engine says why when it's read).
         try ((try? QRecipe.stamped(data, id: id, name: name)) ?? data).write(to: temporary, options: .withoutOverwriting)
@@ -255,13 +255,13 @@ actor PresetLibrary {
         }
         var renamed = try file(at: url)
         renamed.shelfID = ids[PresetName.key(name)] ?? ""
-        // Qlick Lab: the header follows the name.
+        // The header follows the name.
         if !renamed.shelfID.isEmpty, (try? restamp(renamed, id: renamed.shelfID, name: name)) != nil { renamed = try file(at: url) }
         renamed.shelfID = ids[PresetName.key(name)] ?? ""
         return renamed
     }
 
-    /// Qlick Lab: puts `data` (the same recipe from elsewhere: QLab's, by its identifier) in place of `preset`, under
+    /// Puts `data` (the same recipe from elsewhere: QLab's, by its identifier) in place of `preset`, under
     /// `name` (its name there, a rename made in QLab included; "name 2"… when another recipe has it). The recipe keeps
     /// its identifier, its star and its place; the former file goes only once the new one is there.
     func overwrite(_ preset: PresetFile, with data: Data, name wanted: String) throws -> PresetFile {
@@ -295,7 +295,7 @@ actor PresetLibrary {
         return saved
     }
 
-    /// Qlick Lab: Edit Recipe. Writes `data` over the recipe, in one rename, once it's still the file listed. Its
+    /// Edit Recipe. Writes `data` over the recipe, in one rename, once it's still the file listed. Its
     /// name, place in the order and identifier stay; its header gets a new revision and date when the content changed,
     /// so QLab sees the change (docs/q-formats.md).
     func replace(_ preset: PresetFile, with data: Data) throws -> PresetFile {

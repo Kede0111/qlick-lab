@@ -2,7 +2,7 @@
 import AppKit
 import Observation
 
-/// Qlick Lab: makes the RAW photographs' proxies ahead (`PreviewStorage.proxyMode` "Ahead"), in the background, so
+/// Makes the RAW photographs' proxies ahead (`PreviewStorage.proxyMode` "Ahead"), in the background, so
 /// that their thumbnails, previews and Develop read 2560 pixels instead of the RAW. The engine makes each one
 /// (`make_proxy`); this only decides which, in what order, and how many at once.
 ///
@@ -296,7 +296,7 @@ import Observation
     }
 
     /// `photos` from the nearest to `centre` outward, in the folder's order (`all`); as given without a centre.
-    /// Qlick Lab: with a `direction` (walked through in Develop), those ahead first (`RenderAhead.walkOrder`).
+    /// With a `direction` (walked through in Develop), those ahead first (`RenderAhead.walkOrder`).
     nonisolated static func order(_ photos: [URL], around centre: URL?, in all: [URL], direction: Int? = nil) -> [URL] {
         var index: [URL: Int] = [:]
         for (position, item) in all.enumerated() where index[item.photoFile] == nil { index[item.photoFile] = position }

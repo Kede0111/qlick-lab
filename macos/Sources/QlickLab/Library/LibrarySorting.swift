@@ -39,7 +39,7 @@ struct LibrarySort: Codable, Equatable, Sendable {
     var natural: Bool { key == .fileName && ascending }
 
     private static let defaultsKey = "qlick.librarySort"
-    /// Qlick Lab: the order of Boxes and Rolls, kept apart: Custom Order unless another is chosen there.
+    /// The order of Boxes and Rolls, kept apart: Custom Order unless another is chosen there.
     static let boxKey = "qlick.boxSort"
     static func load(_ defaults: UserDefaults = .standard, key: String = defaultsKey, fallback: LibrarySort = LibrarySort()) -> LibrarySort {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(LibrarySort.self, from: $0) } ?? fallback
@@ -58,7 +58,7 @@ extension LabState {
         // A folder is listed by name already; a Box or a Roll in its own order, so File Name sorts it.
         guard !sort.natural || openView?.holder != nil, items.count > 1 else { return items }
         let library = model.library
-        // Qlick Lab: the import and edit dates come from each photograph's record (the index), worked out once.
+        // The import and edit dates come from each photograph's record (the index), worked out once.
         var dates: [URL: Date] = [:]
         if sort.key == .importDate || sort.key == .editDate {
             for item in items {
@@ -354,7 +354,7 @@ struct LibraryFindBar: View {
             .padding(.horizontal, 10).frame(width: 200, height: 24)
             .background(Capsule().fill(Color.white.opacity(0.07)))
             .help("Search the photographs")
-            // Qlick Lab: the finer filters behind one button; a red dot while one is on.
+            // The finer filters behind one button; a red dot while one is on.
             Button { filtersOpen.toggle() } label: {
                 Image(systemName: "line.3.horizontal.decrease").font(.system(size: 12, weight: .medium))
                     .foregroundStyle(filtersOpen ? Theme.paper : Color(white: 0.75))
@@ -364,7 +364,7 @@ struct LibraryFindBar: View {
                     }
             }
             .buttonStyle(.plain)
-            .help("Filters: period, film, camera, lens, developed, keyword")
+            .help("Filters")
             .accessibilityLabel(Self.refined(filter) ? "Filters, on" : "Filters")
             .popover(isPresented: $filtersOpen, arrowEdge: .top) { LibraryFilters(model: model) }
         }
@@ -378,9 +378,8 @@ struct LibraryFindBar: View {
     }
 
     static let searchHelp = """
-    Words find file names, titles, captions, keywords, cameras, lenses, films and folders. Fields: rating:>=3, pick, reject, \
-    label:red, keyword:usa, film:portra, camera:m11, lens:35, iso:>800, aperture:<2.8, shutter:1/250, date:2026-09, \
-    imported:30d, title:…, name:…, type:dng, developed. Quotes keep words together; a minus leaves out.
+    Names, titles, keywords, cameras, lenses, films, folders. Fields: rating:>=3, pick, reject, label:red, \
+    keyword:usa, film:portra, camera:m11, lens:35, iso:>800, date:2026-09, type:dng, developed. A minus leaves out.
     """
 
     static func periodTitle(_ period: String) -> String {
@@ -467,7 +466,7 @@ struct LibraryFilters: View {
                     }
                 }
                 row("Film") {
-                    FacetMenu(title: "Any Film", symbol: "film", chosen: filter.film, help: "Only the photographs of a film: loaded in the camera or developed on") {
+                    FacetMenu(title: "Any Film", symbol: "film", chosen: filter.film, help: "Only the photographs of a film") {
                         values(facets.films, chosen: filter.film) { model.library.filter.film = $0 }
                     }
                 }
@@ -497,7 +496,7 @@ struct LibraryFilters: View {
                 Spacer(minLength: 0)
                 Button { lab.saveFilterAsSmartRoll() } label: { Label("Save as Smart Roll…", systemImage: SmartRollEditor.symbol) }
                     .buttonStyle(QPillButtonStyle()).disabled(!filter.active)
-                    .help("A Smart Roll with these filters and this search: it finds them again across the whole catalog")
+                    .help("Save as a Smart Roll")
             }
         }
         .padding(14)

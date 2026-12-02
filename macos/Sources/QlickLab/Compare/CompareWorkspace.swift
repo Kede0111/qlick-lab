@@ -32,7 +32,7 @@ struct CompareSetup: Equatable, Sendable {
             case .films: "The same photograph developed on several films"
             case .recipes: "The same photograph under several recipes"
             case .versions: "A photograph's versions (virtual copies)"
-            case .beforeAfter: "The original file and its development, split by a line to drag"
+            case .beforeAfter: "The original and its development, side by side"
             }
         }
     }
@@ -364,7 +364,7 @@ struct CompareWorkspace: View {
                 }
                 if compare.panes.isEmpty { CompareEmpty(model: model, compare: compare) }
             }
-            // Qlick Lab: the film strip, the parts' shared way through the photographs: ⌘-click or ⇧-click frames in
+            // The film strip, the parts' shared way through the photographs: ⌘-click or ⇧-click frames in
             // it and they're laid side by side; one chosen is the subject of Films, Recipes and Versions.
             // Shown and hidden as in Develop: the leader's arrow and ⌥⌘F (`filmstripVisible`).
             if !model.library.items.isEmpty {
@@ -403,7 +403,7 @@ private struct CompareToolbar: View {
             QSegmented(options: CompareSetup.Kind.allCases.map { ($0, $0.title, $0.help) },
                        selection: Binding(get: { lab.compare.kind }, set: { compare.setKind($0) }))
             Spacer(minLength: 8)
-            // Qlick Lab: the background work, here as in the other rooms.
+            // The background work, here as in the other rooms.
             BackgroundActivity(model: model)
             if lab.compare.kind == .photographs || lab.compare.kind == .versions { FileNamesMenu(lab: lab) }
             if lab.compare.kind != .beforeAfter {
@@ -412,9 +412,9 @@ private struct CompareToolbar: View {
                 }
             }
             Button("Fit") { compare.canvas?.zoomToFit() }.buttonStyle(QPillButtonStyle(active: abs((compare.canvas?.viewport.zoom ?? 1) - 1) < 0.001))
-                .help("The whole photographs (double-click a photograph to go back to Develop)")
+                .help("Fit (double-click a photograph for Develop)")
             Button("100 %") { compare.canvas?.zoomToActual() }.buttonStyle(QPillButtonStyle(active: abs(compare.magnification - 1) < 0.01))
-                .help("One pixel of the develop for one pixel of the screen")
+                .help("Actual size")
             // Zoom out below fitting, or in, from the middle; the wheel and a pinch zoom about the pointer.
             HStack(spacing: 6) {
                 Image(systemName: "minus.magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.dim)
@@ -422,7 +422,7 @@ private struct CompareToolbar: View {
                     .controlSize(.mini).tint(Color(white: 0.75)).frame(width: 120)
                 Image(systemName: "plus.magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
-            .help("Zoom: from a quarter of the fitted size to 32 times it")
+            .help("Zoom")
             Text("\(Int((compare.magnification * 100).rounded())) %").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
             if compare.canAddPane {
                 QIconButton(symbol: "plus.rectangle.on.rectangle", help: lab.compare.kind == .versions ? "New version of this photograph" : "Add a pane") { compare.addPane() }

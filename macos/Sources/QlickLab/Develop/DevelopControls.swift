@@ -10,7 +10,7 @@ import SwiftUI
 // curve where it is looked for. The engine's parameters are spektrafilm's; these are other handles on them.
 
 extension EditorModel {
-    /// Qlick Lab: no film: the image is taken as it is (the engine's `io.no_film`).
+    /// No film: the image is taken as it is (the engine's `io.no_film`).
     static let noFilmPath = "io.no_film"
 
     /// Several parameters in one edit, one undo and one develop.
@@ -205,7 +205,7 @@ struct WhiteBalanceSection: View {
                                                .option("Daylight", tag: "daylight"), .option("Tungsten", tag: "tungsten"), .divider,
                                                .option("Custom", tag: "custom")],
                       selection: mode.isEmpty ? "as_shot" : mode, changed: model.isModified(Self.mode),
-                      help: "As Shot is the camera's own balance. Auto makes the photograph's middle tones neutral. Moving Temperature or Tint makes it Custom.") { tag in
+                      help: "As Shot is the camera’s balance; Auto neutralises the mid-tones.") { tag in
                 switch tag {
                 case "auto": auto()
                 case "custom": set(temperature: shown.temperature, tint: shown.tint)
@@ -223,7 +223,7 @@ struct WhiteBalanceSection: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!model.isRaw || model.source == nil)
-                .help("White balance picker (W): click a white or a light grey in the photograph")
+                .help("White balance picker (W): click something white or light grey")
                 .padding(.trailing, Theme.Size.gutter - 6)
             }
             LabeledSlider(title: "Temperature", value: Binding(get: { min(max(shown.temperature, Self.shownTemperatures.lowerBound), Self.shownTemperatures.upperBound) },
@@ -231,7 +231,7 @@ struct WhiteBalanceSection: View {
                           range: Self.shownTemperatures, step: 50, defaultValue: defaultPair.temperature,
                           modified: mode == "custom" && abs(shown.temperature - defaultPair.temperature) > 25, reset: reset,
                           editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Change White Balance") },
-                          help: "Cooler to the left, warmer to the right, in kelvin: the colour of the light the photograph is balanced for.",
+                          help: "The light’s colour, in kelvin. Left cooler, right warmer.",
                           gradient: Self.temperatureColors)
             LabeledSlider(title: "Tint", value: Binding(get: { min(max(WhiteBalanceMath.tintValue(shown.tint), -100), 100).rounded() + 0 },
                                                         set: { set(temperature: shown.temperature, tint: WhiteBalanceMath.tintScale($0.rounded())) }),
@@ -283,7 +283,7 @@ struct WhiteBalanceSection: View {
 /// kind. Each opens its stocks. The paper can be taken away: the film is then scanned as it is, with no print.
 struct StockPicker: View {
     let model: EditorModel
-    /// Qlick Lab: the card folded to one line (the film, the paper), to leave the column to the settings.
+    /// The card folded to one line (the film, the paper), to leave the column to the settings.
     @AppStorage("qlick.filmCardFolded") private var folded = false
 
     var body: some View {
@@ -336,7 +336,7 @@ struct StockPicker: View {
                         .frame(width: 30, height: 56).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(noFilm ? "Use a film again" : "No film: take the image as it is, for a scanned negative or effects alone")
+                .help(noFilm ? "Use a film again" : "No film: the image as it is, for a scanned negative")
                 Button { folded = true } label: {
                     Image(systemName: "chevron.up")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.dim)
@@ -357,7 +357,7 @@ struct StockPicker: View {
                         .frame(width: 30, height: 34).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(scanning ? "Print on a paper again" : "No paper: scan the developed film directly, its colours and effects without a print")
+                .help(scanning ? "Print on a paper again" : "No paper: scan the film without a print")
                 .padding(.trailing, 4)
             }
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.horizontal, 12)
@@ -459,13 +459,13 @@ private struct PickerRow: View {
 struct GrainSimpleRows: View {
     let model: EditorModel
     static let amount = "film_render.grain.rms_granularity", size = "film_render.grain.particle_scale_sublayers"
-    /// Qlick Lab: colourless grain on a colour film.
+    /// Colourless grain on a colour film.
     static let monochrome = "film_render.grain.luminance_only"
 
     var body: some View {
         SectionPresetRow(model: model, section: .grain)
-        row("Amount", Self.amount, limits: 0...80, range: 0...600, help: "How strong the grain is, in percent of the film's own. 100 is the film as it is.")
-        row("Size", Self.size, limits: 0.05...2, range: 0...300, help: "How large the grains are, in percent of the film's own. Larger grain reads as a faster film.")
+        row("Amount", Self.amount, limits: 0...80, range: 0...600, help: "Grain strength, in percent of the film’s own.")
+        row("Size", Self.size, limits: 0.05...2, range: 0...300, help: "Grain size, in percent of the film’s own.")
         if !model.filmIsBW {
             TickRow(title: "Monochrome", isOn: model.toggle(Self.monochrome), changed: model.isModified(Self.monochrome),
                     help: "Colourless grain, as on black and white film.")
@@ -489,7 +489,7 @@ struct HalationRows: View {
         SectionPresetRow(model: model, section: .halation)
         AntiHalationRow(model: model)
         TickRow(title: "Show mask", isOn: Binding(get: { model.halationMask }, set: { model.halationMask = $0 }), changed: model.halationMask,
-                help: "Shows where the halation falls, on black: the brighter, the more it lights that part of the photograph. Only on screen: never saved or exported.")
+                help: "Shows where the halation falls. On screen only.")
     }
 }
 
@@ -516,7 +516,7 @@ struct AntiHalationRow: View {
         ChoiceRow(title: "Anti-halation layer",
                   items: Self.levels.map { .option($0.tag == "film" ? $0.title + word : $0.title, tag: $0.tag) } + (level == nil ? [.divider, .option("Custom", tag: "custom")] : []),
                   selection: level?.tag ?? "custom", changed: model.isModified(Self.strength),
-                  help: "The layer on the back of the film that stops light bouncing back into the emulsion. Weak, a red glow shows round bright lights; removed, as on films sold without it, the glow is strong and wide. Amount scales it.") { tag in
+                  help: "The film’s anti-halation layer. Weaker, the red glow grows.") { tag in
             guard let chosen = Self.levels.first(where: { $0.tag == tag }) else { return }
             model.setParams([(Self.strength, chosen.strength.map { .array($0.map { .number($0) }) } ?? .null), (Self.active, .bool(true))])
         }
@@ -603,7 +603,7 @@ struct EffectsTab: View {
             ChoiceRow(title: "Preset", items: [.option("None", tag: "none")] + [.divider] + Self.presets.map { .option($0.name, tag: $0.name) }
                       + (current == nil && edited ? [.divider, .option("Custom", tag: "custom")] : []),
                       selection: !edited ? "none" : current?.name ?? "custom", changed: edited,
-                      help: "Lenses that bend colours apart. Lateral: fringes towards the corners. Axial: soft red and blue round sharp green, as with a fast lens wide open.") { tag in
+                      help: "Colour fringes from the lens: lateral towards the corners, axial round sharp edges.") { tag in
                 if tag == "none" { model.setParams(Self.paths.map { ($0, model.defaultValue($0)) }) }
                 else if let p = Self.presets.first(where: { $0.name == tag }) {
                     model.setParams([(Self.lateral, .number(p.lateral)), (Self.axial, .number(p.axial)), (Self.blueYellow, .bool(p.blueYellow)),
@@ -613,11 +613,11 @@ struct EffectsTab: View {
             SliderRow(model: model, title: "Lateral", path: Self.lateral, range: -100...100, step: 1)
             SliderRow(model: model, title: "Axial", path: Self.axial, range: 0...100, step: 1)
             TickRow(title: "Blue / yellow", isOn: model.toggle(Self.blueYellow), changed: model.isModified(Self.blueYellow),
-                    help: "Lateral fringes in blue and yellow rather than red and blue, as with old uncoated lenses.")
+                    help: "Blue and yellow fringes, as with old uncoated lenses.")
             TickRow(title: "Anamorphic", isOn: model.toggle(Self.anamorphic), changed: model.isModified(Self.anamorphic),
-                    help: "Lateral fringes along the width only, as through an anamorphic lens.")
+                    help: "Fringes along the width only, as through an anamorphic lens.")
             TickRow(title: "Highlights only", isOn: model.toggle(Self.highlights), changed: model.isModified(Self.highlights),
-                    help: "Axial fringes only round bright light: the purple edges of highlights.")
+                    help: "Purple fringes on the highlights only.")
         }
     }
 }
@@ -672,10 +672,16 @@ private struct PresetRow: View {
     var body: some View {
         let name = model.appliedPreset.map { $0.deletingPathExtension().lastPathComponent }
         HStack(spacing: 0) {
-            // Qlick Lab: the recipe chooser, under the film and the paper: a click applies one to this photograph.
+            // The recipe chooser, under the film and the paper: a click applies one to this photograph.
             Menu {
                 let recipes = model.listedPresets
                 let favourites = recipes.filter(model.lab.isFavourite(recipe:))
+                // Back to no recipe: the lab's own development, the photograph's framing kept.
+                Button { model.removeRecipe() } label: {
+                    if name == nil { Label("None", systemImage: "checkmark") } else { Text("None") }
+                }
+                .disabled(name == nil)
+                Divider()
                 if recipes.isEmpty { Text("No recipes yet") }
                 if !favourites.isEmpty {
                     Section("Favourites") { ForEach(favourites) { preset in item(preset) } }

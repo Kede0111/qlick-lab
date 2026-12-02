@@ -15,7 +15,7 @@ extension EditorModel {
 
     /// The photographs the strip and grid show: those the filter lets
     /// through, and the current one.
-    /// Qlick Lab: in the lab's order (`LibrarySort`).
+    /// In the lab's order (`LibrarySort`).
     var shownPhotos: [PhotoFile] { lab.stacked(lab.sorted(library.shown(current: selection.current))) }
 
     /// A click on a photograph in the strip or the grid. ⌘ adds or removes

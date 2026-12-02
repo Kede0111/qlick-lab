@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import Foundation
 
-/// Qlick Lab: what the Mac lets the work done ahead use. While it saves energy (Low Power Mode) or runs hot (thermal
+/// What the Mac lets the work done ahead use. While it saves energy (Low Power Mode) or runs hot (thermal
 /// state serious or critical), the lab does only what's on screen and what the next steps open: the thumbnails on
 /// screen, in one helper; the previews of the next photographs in the direction of travel; one proxy at a time. The
 /// rest waits until the Mac is back to normal. Whatever is asked for by hand, and the photograph being developed, never

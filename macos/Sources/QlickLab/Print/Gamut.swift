@@ -167,7 +167,7 @@ struct GamutDiagram: View {
                 return path
             }
             context.stroke(polygon(Gamut.locus), with: .color(Theme.dim), lineWidth: 1)
-            // Qlick Lab: each colour of the photograph in its own colour (wide colours as far as the screen shows),
+            // Each colour of the photograph in its own colour (wide colours as far as the screen shows),
             // under the outlines, which stay readable over it.
             let wide = CGColorSpace(name: CGColorSpace.extendedLinearITUR_2020)!
             for dot in cloud {

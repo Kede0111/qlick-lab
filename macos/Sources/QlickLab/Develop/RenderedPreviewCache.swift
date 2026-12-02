@@ -33,7 +33,7 @@ final class RenderedPreviewCache: @unchecked Sendable {
     let file: URL
     private let queue = DispatchQueue(label: "be.jackfrom.qlicklab.rendered-preview", qos: .userInitiated)
     private static let maxBytes = 8192 * 8192 * 4
-    /// Qlick Lab: the last settled frame waits this long before it's written: a frame is up to 48 MB, and walking
+    /// The last settled frame waits this long before it's written: a frame is up to 48 MB, and walking
     /// through a roll settles one every few hundred milliseconds. Only the frame the lab rests on (or quits on, `flush`)
     /// is written, once. On the queue only.
     let writeDelay: TimeInterval

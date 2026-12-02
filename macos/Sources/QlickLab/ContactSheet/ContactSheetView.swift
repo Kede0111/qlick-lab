@@ -19,7 +19,7 @@ import SwiftUI
     private(set) var layout = ContactSheetLayout(style: .classic, count: 0, width: 1, frameWidth: 168)
     private var heading = SheetHeading()
     private var options = SheetOptions()
-    /// Qlick Lab: an open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
+    /// An open Box's shelf, its Boxes and Rolls above its photographs (`BoxShelfView`), in the space kept
     /// under the heading; it scrolls with the sheet.
     private var shelf: BoxShelfContent?
     private(set) var shelfLayout: BoxShelfLayout?
@@ -819,50 +819,60 @@ extension ContactSheetView: NSDraggingSource {
         let keys = sheet.lab.keys
         let count = model.ratingTargets.count
         let several = count > 1 ? " (\(count) frames)" : ""
-        add("Pick" + several, #selector(pick), key: keys.key(.pick))
-        add("Reject" + several, #selector(reject), key: keys.key(.reject))
-        add("Clear the Mark", #selector(unmark), key: keys.key(.unmark))
-        menu.addItem(.separator())
-        let rating = NSMenu()
-        for stars in 0...5 {
-            let entry = rating.addItem(withTitle: stars == 0 ? "None" : String(repeating: "★", count: stars), action: #selector(rate(_:)), keyEquivalent: "\(stars)")
-            entry.keyEquivalentModifierMask = []; entry.tag = stars; entry.target = self
-        }
-        menu.addItem(withTitle: "Rating", action: nil, keyEquivalent: "").submenu = rating
-        if ColorLabel.inInterface { menu.addItem(sheet.lab.labelMenuItem(for: model.ratingTargets)) }
-        menu.addItem(.separator())
+        // Kept short, as Develop's and the film strip's: what's reached for at the root, the rest one step in.
         add("Open in Develop", #selector(develop), key: keys.key(.develop))
         add("See Larger", #selector(loupe), key: keys.key(.loupe))
         add(count > 1 ? "Compare the \(count) Frames" : "Compare with the Next", #selector(compare), key: keys.key(.compare))
-        for entry in sheet.lab.boxItems(for: sheet.lab.selectionTargets) { menu.addItem(entry) }
         menu.addItem(.separator())
         add("Copy Edits", #selector(copyEdits), enabled: model.canCopyEdits)
         add("Paste Edits" + several, #selector(pasteEdits), enabled: model.canPasteEdits)
-        add("Paste from Previous" + several, #selector(pasteFromPrevious), enabled: model.canChangeEdits && model.previousEdits != nil)
-        // Qlick Lab: each photograph's own white balance or exposure, the selection at once.
-        for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { menu.addItem(entry) }
         shownPresets = model.listedPresets
-        for (title, action) in [("Apply Recipe", #selector(applyPreset(_:))), ("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)))] {
+        func recipes(_ title: String, _ action: Selector, in parent: NSMenu) {
             let presets = NSMenu()
             for (index, preset) in shownPresets.enumerated() {
                 let entry = presets.addItem(withTitle: preset.name, action: action, keyEquivalent: "")
                 entry.tag = index; entry.target = self; entry.representedObject = self
             }
             for entry in RecipeParts.menuItems(model) { presets.addItem(entry) }
-            let applying = menu.addItem(withTitle: title + several, action: nil, keyEquivalent: "")
+            let applying = parent.addItem(withTitle: title + several, action: nil, keyEquivalent: "")
             if model.canChangeEdits, model.canChangePresets, !shownPresets.isEmpty { applying.submenu = presets } else { applying.isEnabled = false }
         }
-        // Qlick Lab: the user's own Grain and Halation presets, that section alone.
+        recipes("Apply Recipe", #selector(applyPreset(_:)), in: menu)
+        let more = submenu("More Edits")
+        add("Paste from Previous" + several, #selector(pasteFromPrevious), enabled: model.canChangeEdits && model.previousEdits != nil, in: more)
+        more.addItem(.separator())
+        // Each photograph's own white balance or exposure, the selection at once.
+        for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { more.addItem(entry) }
+        recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
+        // The user's own Grain and Halation presets, that section alone.
         for section in PresetSection.allCases {
             let presets = NSMenu()
             for preset in SectionPresets.shared.list(section) {
                 presets.addItem(ClosureMenuItem(preset.name) { [model] in model.labApplySection(preset, section, to: model.ratingTargets) })
             }
-            let applying = menu.addItem(withTitle: "Apply \(section.title)" + several, action: nil, keyEquivalent: "")
+            let applying = more.addItem(withTitle: "Apply \(section.title)" + several, action: nil, keyEquivalent: "")
             if model.canChangeEdits, presets.numberOfItems > 0 { applying.submenu = presets } else { applying.isEnabled = false }
         }
-        add("New Version (Virtual Copy)", #selector(duplicate), enabled: model.canChangeEdits)
+        more.addItem(.separator())
+        add("New Version (Virtual Copy)", #selector(duplicate), enabled: model.canChangeEdits, in: more)
         add("Reset Edits" + several, #selector(resetEdits), enabled: model.canChangeEdits)
+        menu.addItem(.separator())
+        let marks = submenu("Marks")
+        add("Pick" + several, #selector(pick), key: keys.key(.pick), in: marks)
+        add("Reject" + several, #selector(reject), key: keys.key(.reject), in: marks)
+        add("Clear the Mark", #selector(unmark), key: keys.key(.unmark), in: marks)
+        marks.addItem(.separator())
+        marks.addItem(.sectionHeader(title: "Rating"))
+        for stars in 0...5 {
+            let entry = marks.addItem(withTitle: stars == 0 ? "None" : String(repeating: "★", count: stars), action: #selector(rate(_:)), keyEquivalent: "\(stars)")
+            entry.keyEquivalentModifierMask = []; entry.tag = stars; entry.target = self
+        }
+        if ColorLabel.inInterface {
+            marks.addItem(.separator())
+            marks.addItem(sheet.lab.labelMenuItem(for: model.ratingTargets))
+        }
+        let boxes = submenu("Boxes & Rolls")
+        for entry in sheet.lab.boxItems(for: sheet.lab.selectionTargets) { boxes.addItem(entry) }
         menu.addItem(.separator())
         add("Export" + several + "…", #selector(export), enabled: model.canExport)
         add("Show in Finder", #selector(reveal))
@@ -870,8 +880,15 @@ extension ContactSheetView: NSDraggingSource {
         add(count > 1 ? "Remove \(count) Photographs…" : "Remove…", #selector(remove), enabled: model.canDelete)
     }
 
-    private func add(_ title: String, _ action: Selector, key: String = "", enabled: Bool = true) {
-        let entry = menu.addItem(withTitle: title, action: enabled ? action : nil, keyEquivalent: key == "\r" || key == " " ? "" : key)
+    /// A drawer one step in.
+    private func submenu(_ title: String) -> NSMenu {
+        let inner = NSMenu(title: title)
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = inner
+        return inner
+    }
+
+    private func add(_ title: String, _ action: Selector, key: String = "", enabled: Bool = true, in parent: NSMenu? = nil) {
+        let entry = (parent ?? menu).addItem(withTitle: title, action: enabled ? action : nil, keyEquivalent: key == "\r" || key == " " ? "" : key)
         entry.keyEquivalentModifierMask = []
         entry.target = self
         // Keeps the menu's target alive while it's open.

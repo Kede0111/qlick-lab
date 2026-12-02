@@ -17,12 +17,16 @@ struct ImportPanel: View {
     var body: some View {
         @Bindable var session = model.lab.importer
         let options = session.options
+        ScrollViewReader { reader in
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 // The decision that matters most comes first, in three words.
                 ImportModeChoice(session: session, card: session.source?.kind == .card || session.source?.kind == .phone)
                     .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
                     .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+
+                // The recipe is what the lab is about, so it comes first, right under the mode.
+                PanelSection("Recipe") { RecipeChooser(model: model) }.id("recipe")
 
                 PanelSection("Saved Settings") {
                     HStack(spacing: 6) {
@@ -41,7 +45,7 @@ struct ImportPanel: View {
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         Spacer()
                         Button("Save…") { profileName = currentProfile(session) ?? ""; naming = true }.buttonStyle(QPillButtonStyle())
-                            .help("Keeps every choice of this panel under a name (destination, folders, recipe, Archive, words), to use them again in one click. They are kept in this catalog.")
+                            .help("Saves this panel’s choices under a name, to use again in one click.")
                     }
                     if naming {
                         HStack(spacing: 6) {
@@ -69,7 +73,7 @@ struct ImportPanel: View {
                         }
                         PanelToggle("Second copy", isOn: Binding(get: { options.secondCopy != nil }, set: { on in
                             if on { chooseFolder("Second Copy") { session.options.secondCopy = $0 } } else { session.options.secondCopy = nil }
-                        }), help: "A second, untouched copy of every file, under the camera’s own names, on another disk")
+                        }), help: "A second copy of every file, on another disk")
                         if let second = options.secondCopy {
                             FolderRow(title: "Also to", url: second, placeholder: "") { session.options.secondCopy = $0 }
                         }
@@ -97,13 +101,13 @@ struct ImportPanel: View {
                                 .font(.system(size: 11.5)).foregroundStyle(options.clockOffset == 0 ? Theme.dim : Theme.paper)
                         }
                         .controlSize(.small)
-                        .help("Shifts every capture time before filing: a camera left on another time zone")
+                        .help("Shifts capture times, for a camera left on another time zone")
                         Stepper(value: $session.options.dayStart, in: 0...8) {
                             Text(options.dayStart == 0 ? "A day starts at midnight" : "A day starts at 0\(options.dayStart):00")
                                 .font(.system(size: 11.5)).foregroundStyle(options.dayStart == 0 ? Theme.dim : Theme.paper)
                         }
                         .controlSize(.small)
-                        .help("Frames taken before this hour are filed with the evening before, so a night stays in one folder")
+                        .help("Frames taken before this hour count as the evening before")
                         if options.mode != .add { PlanTree(session: session) }
                     }
                     .disabled(options.mode == .add)
@@ -142,8 +146,6 @@ struct ImportPanel: View {
                                                    : "Written on the card of each Folder the import makes: it travels with the folder.")
                 }
 
-                PanelSection("Recipe") { RecipeChooser(model: model) }
-
                 PanelSection("Words") {
                     PanelField("Keywords, separated by commas", text: $session.options.keywords)
                     PanelField("Author", text: $session.options.creator)
@@ -156,12 +158,12 @@ struct ImportPanel: View {
 
                 PanelSection("Safety") {
                     if options.mode != .add {
-                        PanelToggle("Check every copy", isOn: $session.options.verify, help: "Reads each copy back from the disk and compares it with its original (SHA-256). Slower, and the only way to know.")
+                        PanelToggle("Check every copy", isOn: $session.options.verify, help: "Reads each copy back and compares it with its original. Slower, and safe.")
                     }
-                    PanelToggle("Leave out what’s already imported", isOn: $session.options.skipDuplicates, help: "Photographs this catalog imported before, known by name, size and capture time")
+                    PanelToggle("Leave out what’s already imported", isOn: $session.options.skipDuplicates, help: "Photographs this catalog imported before")
                     PanelToggle("Leave out the frames crossed out", isOn: $session.options.skipRejected, help: "A cross here means the frame isn’t imported")
                     PanelToggle("Stack the bursts", isOn: Binding(get: { options.stackBursts == true }, set: { session.options.stackBursts = $0 ? true : nil }),
-                                help: "Frames taken less than 2 seconds apart with the same camera become a stack, shown as its first frame with how many it holds")
+                                help: "Frames taken within 2 seconds become a stack")
                     if session.frames.contains(where: { $0.companion != nil }) {
                         HStack {
                             Text("RAW + JPEG").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
@@ -171,20 +173,19 @@ struct ImportPanel: View {
                         }
                     }
                     if session.source?.volume != nil, options.mode != .add {
-                        PanelToggle("Eject when it’s done", isOn: $session.options.ejectAfter, help: "Ejects the card once every photograph is copied and checked")
-                    }
-                    HStack {
-                        Text("While importing").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
-                        Spacer()
-                        Picker("", selection: $session.progressStyle) { ForEach(ImportProgressStyle.allCases, id: \.self) { Text($0.title).tag($0) } }
-                            .labelsHidden().controlSize(.small).fixedSize()
-                            .help("Film Lab shows the roll developing; Compact is a plain list. Automatic chooses Compact above \(ImportProgressStyle.compactAbove) photographs.")
+                        PanelToggle("Eject when it’s done", isOn: $session.options.ejectAfter, help: "Ejects the card once the import is done")
                     }
                 }
             }
             .padding(.bottom, 16)
         }
         .scrollIndicators(.never)
+        .onChange(of: session.panelSection) { _, section in
+            guard let section else { return }
+            withAnimation { reader.scrollTo(section, anchor: .top) }
+            session.panelSection = nil
+        }
+        }
     }
 
     /// An optional text as a field's text: empty is nil.
@@ -289,6 +290,8 @@ private struct FolderRow: View {
 private struct ArchiveChooser: View {
     let model: EditorModel
     @Bindable var session: ImportSession
+    /// The name of the Box being made here, while its field is shown.
+    @State private var newBox: String?
 
     var body: some View {
         let projects = model.lab.projects
@@ -308,7 +311,7 @@ private struct ArchiveChooser: View {
                               trailing: isNew ? "NEW" : nil)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .help("The Archive the import’s folders join: one that’s there, or a new one")
+            .help("The Archive the import joins")
             if isNew {
                 PanelField("Name of the new Archive", text: Binding(get: { session.options.project }, set: { session.chooseNewArchive(named: $0) }))
             }
@@ -319,18 +322,43 @@ private struct ArchiveChooser: View {
             HStack(spacing: 8) {
                 Text("Also in").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
                 Menu {
-                    Button("No Box") { setHolder(nil) }
+                    Button("No Box") { setHolder(nil); newBox = nil }
+                    Button("New Box…") { newBox = projects.uniqueBoxName("New Box") }
                     if !projects.boxes.isEmpty { Divider() }
-                    ImportBoxItems(boxes: projects.boxes, choose: setHolder)
+                    ImportBoxItems(boxes: projects.boxes, choose: { setHolder($0); newBox = nil })
                 } label: {
                     PanelRowLabel(symbol: session.chosenHolder.map { if case .roll = $0 { "film" } else { "shippingbox" } } ?? "shippingbox",
                                   text: session.chosenHolder.flatMap(projects.name(of:)) ?? "No Box", placeholder: session.chosenHolder == nil, quiet: true)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .disabled(projects.boxes.isEmpty)
-                .help(projects.boxes.isEmpty ? "No Box yet: make one in the sidebar to put imports in it" : "A Box or a Roll the imported photographs are also put in")
+                .disabled(!projects.isOpen)
+                .help("Also put the photographs in a Box or a Roll")
+            }
+            if let name = newBox {
+                // The Box is made here and now (one undo step, as in the sidebar), and chosen.
+                HStack(spacing: 6) {
+                    PanelField("Name of the new Box", text: Binding(get: { name }, set: { newBox = $0 }))
+                        .onSubmit(makeBox)
+                    Button("Make") { makeBox() }.buttonStyle(QPillButtonStyle())
+                        .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
+                    Button { newBox = nil } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.dim) }
+                        .buttonStyle(.plain).help("Make no Box")
+                }
+                .padding(.leading, 54)
             }
         }
+    }
+
+    private func makeBox() {
+        guard let name = newBox?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return }
+        let lab = model.lab
+        var made: LabBox?
+        lab.undoable("New Box") {
+            made = lab.projects.createBox(named: name)
+            return made != nil
+        }
+        if let made { setHolder(.box(made.id)) }
+        newBox = nil
     }
 
     private func setHolder(_ holder: Holder?) {
@@ -547,6 +575,8 @@ private struct PlanTree: View {
 }
 
 /// The recipe the photographs are developed with once they're imported: for all that's checked, or for the selection.
+/// Under it, the film for those without a recipe, and Auto Exposure and Auto WB for every photograph the
+/// import develops. Nothing ticked and no film chosen, the photographs arrive undeveloped, as shot.
 private struct RecipeChooser: View {
     let model: EditorModel
 
@@ -555,48 +585,131 @@ private struct RecipeChooser: View {
         let favourites = Set(model.listedPresets.filter(model.lab.isFavourite(recipe:)).map(\.name))
         let presets = model.listedPresets.sorted { (favourites.contains($0.name) ? 0 : 1, $0.name.lowercased()) < (favourites.contains($1.name) ? 0 : 1, $1.name.lowercased()) }
         let inUse = session.recipesInUse
+        let checked = session.includedFrames.count
+        let withRecipe = inUse.values.reduce(0, +)
         if presets.isEmpty {
             PanelHint("No recipes yet. Save a development as a recipe in Recipes, and it can be given to photographs as they’re imported.")
         } else {
-            HStack(spacing: 6) {
-                recipeMenu("For All Checked", presets: presets, favourites: favourites) { session.assign(recipe: $0, to: session.includedFrames.map(\.id)) }
-                recipeMenu("For the Selection", presets: presets, favourites: favourites) { session.assign(recipe: $0) }
-                    .disabled(session.targets.isEmpty)
-            }
-            if inUse.isEmpty {
-                PanelHint("None: the photographs arrive undeveloped, as when a folder is opened.")
-            } else {
-                ForEach(inUse.keys.sorted(), id: \.self) { name in
-                    HStack(spacing: 6) {
-                        Image(systemName: "flask").font(.system(size: 10.5)).foregroundStyle(Theme.accent)
-                        Text(name).font(.system(size: 12)).foregroundStyle(Theme.paper).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text("\(inUse[name] ?? 0)").font(Theme.value(11)).foregroundStyle(Theme.dim)
+            recipeRow(presets: presets, favourites: favourites, inUse: inUse, checked: checked, withRecipe: withRecipe)
+            if !inUse.isEmpty {
+                // Several recipes on the checked frames: which, and on how many.
+                if inUse.count > 1 || withRecipe < checked {
+                    ForEach(inUse.keys.sorted(), id: \.self) { name in
+                        HStack(spacing: 6) {
+                            Image(systemName: "flask").font(.system(size: 10.5)).foregroundStyle(Theme.accent)
+                            Text(name).font(.system(size: 12)).foregroundStyle(Theme.paper).lineLimit(1)
+                            Spacer(minLength: 4)
+                            Text("\(inUse[name] ?? 0)").font(Theme.value(11)).foregroundStyle(Theme.dim)
+                        }
+                        .padding(.leading, 54)
                     }
                 }
-                // Qlick Lab: the recipes' Develop settings, as wherever a recipe is applied (remembered).
+                // The recipes' Develop settings, as wherever a recipe is applied (remembered).
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Also apply from Develop").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
                     RecipePartChips(model: model)
                 }
-                PanelToggle("Balance each photograph", isOn: $session.options.balanceEach,
-                            help: "Each photograph also gets its own Auto white balance and its exposure matched to the camera’s: the recipe’s look on frames taken in any light. Slower.")
-                PanelHint("Open a frame in the Loupe to see it developed with its recipe, beside the camera’s own rendering. A recipe stays a setting: it can be changed after the import.")
             }
+        }
+        let allHaveRecipes = checked > 0 && withRecipe >= checked
+        // A recipe that applies its white balance or brightness leaves no room for the auto ones.
+        let recipeExposure = allHaveRecipes && model.recipeApplyGroups.contains(.brightness)
+        let recipeBalance = allHaveRecipes && model.recipeApplyGroups.contains(.whiteBalance)
+        ImportFilmRow(model: model, session: session, allHaveRecipes: allHaveRecipes)
+        HStack(spacing: 14) {
+            PanelToggle("Auto Exposure", isOn: Binding(get: { !recipeExposure && session.options.autoExposure == true },
+                                                       set: { session.options.autoExposure = $0 ? true : nil }),
+                        help: recipeExposure ? "The recipe’s brightness is applied." : "Automatic exposure for each photograph.")
+                .disabled(recipeExposure)
+            PanelToggle("Auto WB", isOn: Binding(get: { !recipeBalance && session.options.balanceEach },
+                                                 set: { session.options.balanceEach = $0 }),
+                        help: recipeBalance ? "The recipe’s white balance is applied." : "Auto white balance for each RAW.")
+                .disabled(recipeBalance)
+            Spacer(minLength: 0)
+        }
+        PanelHint(hint(withRecipe: withRecipe, checked: checked))
+    }
+
+    /// What the photographs become, in a line.
+    private func hint(withRecipe: Int, checked: Int) -> String {
+        let develop = model.lab.importer.options.develop
+        if withRecipe == 0 && !develop.any {
+            return "None: the photographs arrive as shot."
+        }
+        return withRecipe > 0 ? "Open a frame in the Loupe to see it with its recipe."
+            : "Photographs already developed keep their development."
+    }
+
+    /// One menu, as the film's: the recipe every checked frame is developed with. The frames selected can be given
+    /// another one from the same menu, at its end.
+    private func recipeRow(presets: [PresetFile], favourites: Set<String>, inUse: [String: Int], checked: Int, withRecipe: Int) -> some View {
+        let session = model.lab.importer
+        let all = session.includedFrames.map(\.id)
+        let selection = session.targets
+        let one = inUse.count == 1 && withRecipe == checked ? inUse.keys.first : nil
+        let text = one ?? (withRecipe == 0 ? "None" : "Mixed")
+        return HStack(spacing: 8) {
+            Text("Recipe").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
+            Menu {
+                Button("None") { session.assign(recipe: nil, to: all) }
+                Divider()
+                recipeItems(presets: presets, favourites: favourites) { session.assign(recipe: $0, to: all) }
+                if !selection.isEmpty && selection.count < checked {
+                    Divider()
+                    Menu(selection.count == 1 ? "Only the Selected Frame" : "Only the \(selection.count) Selected Frames") {
+                        Button("None") { session.assign(recipe: nil, to: selection) }
+                        Divider()
+                        recipeItems(presets: presets, favourites: favourites) { session.assign(recipe: $0, to: selection) }
+                    }
+                }
+            } label: {
+                PanelRowLabel(symbol: "flask", text: text, placeholder: withRecipe == 0, quiet: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .disabled(checked == 0)
+            .help("The recipe for the checked photographs. The end of the menu sets one for the selected frames.")
         }
     }
 
-    private func recipeMenu(_ title: String, presets: [PresetFile], favourites: Set<String>, assign: @escaping (String?) -> Void) -> some View {
-        Menu {
-            Button("None") { assign(nil) }
-            Divider()
-            ForEach(presets) { preset in
-                Button { assign(preset.name) } label: {
-                    if favourites.contains(preset.name) { Label(preset.name, systemImage: "star.fill") } else { Text(preset.name) }
-                }
+    @ViewBuilder private func recipeItems(presets: [PresetFile], favourites: Set<String>, assign: @escaping (String?) -> Void) -> some View {
+        ForEach(presets) { preset in
+            Button { assign(preset.name) } label: {
+                if favourites.contains(preset.name) { Label(preset.name, systemImage: "star.fill") } else { Text(preset.name) }
             }
-        } label: { Label(title, systemImage: "flask").font(Theme.caps(11.5)).labelStyle(.titleAndIcon) }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        }
+    }
+}
+
+/// The film stock the photographs without a recipe are developed on, grouped as everywhere films are
+/// chosen. Its first line is the film new photographs open with (Settings › Photographs), which leaves them as
+/// they are; a recipe's own film wins over it.
+private struct ImportFilmRow: View {
+    let model: EditorModel
+    @Bindable var session: ImportSession
+    let allHaveRecipes: Bool
+
+    var body: some View {
+        let chosen = session.options.developFilm.flatMap { id in model.films.first { $0.id == id } }
+        let standard = model.films.first { $0.id == model.newPhotoFilm }?.name ?? model.newPhotoFilm
+        HStack(spacing: 8) {
+            Text("Film").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
+            Menu {
+                Button("Default · \(standard)") { session.options.developFilm = nil }
+                Divider()
+                ForEach(StockGroup.films(model.listedFilms(keeping: [session.options.developFilm].compactMap { $0 }), papers: model.papers)) { group in
+                    Section(group.title) {
+                        ForEach(group.stocks) { stock in Button(stock.name) { session.options.developFilm = stock.id } }
+                    }
+                }
+            } label: {
+                PanelRowLabel(symbol: "film", text: chosen?.name ?? standard, placeholder: chosen == nil, trailing: chosen == nil ? "DEFAULT" : nil, quiet: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .disabled(model.films.isEmpty || allHaveRecipes)
+            .opacity(allHaveRecipes ? 0.45 : 1)
+            .help(allHaveRecipes ? "Every checked frame has a recipe, with its own film."
+                                 : "The film for photographs without a recipe.")
+        }
     }
 }
 
@@ -614,15 +727,15 @@ struct ImportModeChoice: View {
                        selection: $session.options.mode)
             Text(session.source?.kind == .phone ? "An iPhone’s photographs are copied, and checked." :
                  card ? "A card's photographs are copied. Format the card in the camera afterwards." : mode.help)
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 11)).foregroundStyle(mode == .move && !card ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
             if session.source?.kind == .phone {
-                // Qlick Lab: QLab deletes them itself, once the Mac's copies are checked (docs/q-formats.md).
+                // QLab deletes them itself, once the Mac's copies are checked (docs/q-formats.md).
                 Toggle("Delete from the iPhone after import", isOn: Binding(get: { session.phones.deleteAfterImport },
                                                                          set: { session.phones.deleteAfterImport = $0 }))
                     .toggleStyle(.checkbox).font(.system(size: 12))
-                    .help("Once each photograph’s copy on this Mac is checked, QLab deletes it from the iPhone, with its developments, the next time it opens. Those not imported stay.")
+                    .help("Once each copy is checked, QLab deletes the photograph from the iPhone.")
                 if session.phones.deleteAfterImport {
-                    Text("Only photographs whose copy is checked. QLab frees the room the next time it opens.")
+                    Text("Only photographs whose copy is checked.")
                         .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
                 }
             }

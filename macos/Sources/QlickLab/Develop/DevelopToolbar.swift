@@ -26,7 +26,7 @@ struct DevelopToolbar: View {
     var body: some View {
         let photo = model.source != nil && !model.renderFailed
         HStack(spacing: 2) {
-            // Qlick Lab: the Lab's two views of the same photographs, one click (or G) apart.
+            // The Lab's two views of the same photographs, one click (or G) apart.
             LabSheetToggle(lab: lab).padding(.trailing, 6)
             group {
                 tool("arrow.uturn.backward", "Undo (⌘Z)") { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) }
@@ -45,19 +45,19 @@ struct DevelopToolbar: View {
                     }
                     .padding(.horizontal, 6)
                 }.disabled(!photo)
-                tool("level", "Straighten Automatically: levels the photograph by its horizon or its straight lines", action: model.autoStraighten).disabled(!photo)
+                tool("level", "Straighten Automatically", action: model.autoStraighten).disabled(!photo)
             }
             group {
-                tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Zoom tool: click zooms in, ⌥-click zooms out; hold Space to move the photograph (Z)", on: lab.developLoupe) {
+                tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Zoom: click zooms in, ⌥-click out (Z)", on: lab.developLoupe) {
                     lab.developLoupe.toggle()
                 }.disabled(!photo)
                 word("Fit", "Fit Photograph (⌘0)", on: model.fitImage) { model.zoom(fit: true) }.disabled(!photo || model.cropping)
-                word("1:1", "Actual Size: one pixel of the photograph for one of the screen (⇧⌘1)", on: !model.fitImage && abs(model.zoomShown - 1) < 0.01) {
+                word("1:1", "Actual Size (⇧⌘1)", on: !model.fitImage && abs(model.zoomShown - 1) < 0.01) {
                     model.canvasScale.zoom(to: 1)
                 }.disabled(!photo || model.cropping)
                 ZoomSlider(model: model).disabled(!photo || model.cropping)
             }
-            // Qlick Lab: before and after are Y (and the status line's word), side by side is Compare's.
+            // Before and after are Y (and the status line's word), side by side is Compare's.
             group {
                 tool("doc.on.doc", "Copy Edits (⇧⌘C)") { model.copyEdits() }.disabled(!model.canCopyEdits)
                 tool("doc.on.clipboard", "Paste Edits (⇧⌘V)") { model.pasteEdits() }.disabled(!model.canPasteEdits)
@@ -68,11 +68,11 @@ struct DevelopToolbar: View {
             }
             Spacer(minLength: 8)
             BackgroundActivity(model: model).padding(.trailing, 8)
-            // Qlick Lab: exporting is Print's (⌘3), and File › Export (⇧⌘E).
+            // Exporting is Print's (⌘3), and File › Export (⇧⌘E).
             group {
                 tool("sidebar.left", "Sidebar (Tab)", on: lab.sidebarVisible) { lab.sidebarVisible.toggle() }
                 tool("film", "Film Strip (⌥⌘F)", on: model.filmstripVisible) { model.toggleFilmstrip() }
-                // Qlick Lab: the light table, as on the contact sheet: the photograph on white, or back on black.
+                // The light table, as on the contact sheet: the photograph on white, or back on black.
                 tool("lightbulb", "Light Table (⌥⇧⌘L)", on: model.lab.sheet.lightTable) { model.lab.sheet.lightTable.toggle() }
                 tool("sidebar.right", "Adjustments (⌥⌘I)", on: model.inspectorVisible) { model.togglePane(.adjustments) }
             }
@@ -137,7 +137,7 @@ private struct ZoomSlider: View {
             Slider(value: Binding(get: { log2(Double(ratio)) },
                                   set: { scale.zoom(to: CGFloat(pow(2, $0))) }), in: -3...4)
                 .controlSize(.mini).tint(Theme.accent).frame(width: 96)
-                .help("Zoom: drag from an eighth to 16 to 1; scroll or pinch over the photograph")
+                .help("Zoom")
             Menu {
                 Button("Fit") { model.zoom(fit: true) }
                 ForEach(CanvasScale.steps, id: \.self) { step in
@@ -150,7 +150,7 @@ private struct ZoomSlider: View {
                     .frame(width: 42)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("The zoom; click for its steps")
+            .help("Zoom steps")
         }
         .padding(.horizontal, 6)
     }

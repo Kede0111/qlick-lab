@@ -82,7 +82,7 @@ import AppKit
     }
 
     private func sidebarTarget(_ text: String) -> SidebarTarget? {
-        // Qlick Lab: the Archives' and the Boxes' headings, as drop targets.
+        // The Archives' and the Boxes' headings, as drop targets.
         if text == "archives" { return .archives }
         if text == "boxes" { return .boxes }
         let parts = text.split(separator: ":", maxSplits: 1).map(String.init)
@@ -330,15 +330,31 @@ import AppKit
         // sheetmenu <file>: the contact sheet's right-click menu on the current frame, written out.
         case "sheetmenu":
             guard let sheet, let current = model.selection.current else { break }
-            func lines(_ menu: NSMenu, _ indent: String) -> [String] {
-                menu.update()
-                return menu.items.flatMap { item -> [String] in
-                    if item.isSeparatorItem { return [indent + "—"] }
-                    let line = indent + String(repeating: "  ", count: item.indentationLevel) + item.title + (item.isEnabled ? "" : "  (off)")
-                    return [line] + (item.submenu.map { lines($0, indent + "    ") } ?? [])
-                }
+            try? Self.menuLines(SheetMenu(sheet: sheet, item: current).menu).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+        // developmenu <file>: Develop's right-click menu on the photograph, written out.
+        case "developmenu":
+            guard let menu = lab.developCommands.menu(at: nil) else { break }
+            try? Self.menuLines(menu).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+        // showmenu develop|sheet [<drawer>] <file>: pops that right-click menu (or one of its drawers) on screen for a few
+        // seconds and writes its window's number to <file>, for `screencapture -l`.
+        case "showmenu":
+            guard words.count >= 2, let file = words.last else { break }
+            var menu: NSMenu?
+            if words[0] == "develop" { menu = lab.developCommands.menu(at: nil) }
+            else if let sheet, let current = model.selection.current { menu = SheetMenu(sheet: sheet, item: current).menu }
+            let drawer = words.dropFirst().dropLast().joined(separator: " ")
+            if !drawer.isEmpty { menu = menu?.items.first { $0.title == drawer }?.submenu }
+            guard let menu, let screen = NSScreen.main else { break }
+            // Timers in the common modes: they fire while the menu tracks the pointer.
+            let note = Timer(timeInterval: 1, repeats: false) { _ in
+                let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[CFString: Any]] ?? []
+                let ids = windows.filter { ($0[kCGWindowOwnerPID] as? Int32) == getpid() && ($0[kCGWindowLayer] as? Int ?? 0) >= Int(CGWindowLevelForKey(.popUpMenuWindow)) }
+                    .compactMap { $0[kCGWindowNumber] as? Int }
+                try? ids.map(String.init).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
             }
-            try? lines(SheetMenu(sheet: sheet, item: current).menu, "").joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+            let close = Timer(timeInterval: 4, repeats: false) { _ in menu.cancelTracking() }
+            for timer in [note, close] { RunLoop.main.add(timer, forMode: .common) }
+            menu.popUp(positioning: nil, at: NSPoint(x: screen.visibleFrame.minX + 80, y: screen.visibleFrame.maxY - 40), in: nil)
         case "back": lab.goBack()
         case "forward": lab.goForward()
         // import <what> …: the import room without the mouse.
@@ -381,6 +397,10 @@ import AppKit
             case "phone": if let phone = session.phones.devices.first(where: { argument.isEmpty || $0.udid == argument }) { session.phones.open(phone, in: session) }
             case "skipdup": session.options.skipDuplicates = argument != "0"
             case "balance": session.options.balanceEach = argument != "0"
+            // import autoexposure 1|0, import stock <film id> (empty: the default film): Import › Recipe's choices.
+            case "autoexposure": session.options.autoExposure = argument != "0" ? true : nil
+            case "stock": session.options.developFilm = argument.isEmpty ? nil : argument
+            case "panel": session.panelSection = argument
             case "verify": session.options.verify = argument != "0"
             case "eject": session.options.ejectAfter = argument != "0"
             case "view": if let view = ImportView(rawValue: argument) { session.view = view }
@@ -547,7 +567,7 @@ import AppKit
             sheet.hover(at: CGPoint(x: centre.x + (u - 0.5) * frame.width * 0.9, y: centre.y + (v - 0.5) * frame.height * 0.9))
         case "default": if words.count >= 2 { UserDefaults.standard.set(words.dropFirst().joined(separator: " "), forKey: words[0]) }
         case "action": if let action = SheetAction(rawValue: rest) { sheet?.perform(action) }
-        // Qlick Lab: the background work: stop it all or one piece, build thumbnails for the selection or all.
+        // The background work: stop it all or one piece, build thumbnails for the selection or all.
         case "stopall": BackgroundWork.stopAll(model)
         case "workpanel": lab.workPanelAsked += 1
         case "stopwork": BackgroundWork.tasks(model).first { $0.kind.rawValue == rest }?.stop?()
@@ -706,12 +726,13 @@ import AppKit
         case "halationmask": model.halationMask = rest != "off"
         // applydevelop on|off: recipes apply their Develop part too. developgroups tone,color…: what New Preset saves of it.
         case "applydevelop": model.recipesApplyDevelop = rest != "off"
-        // applygroups whiteBalance,tone…: the groups recipes apply, one by one. autowb / autoexposure: on the targets.
+        // applygroups whiteBalance,tone…: the groups recipes apply, one by one. autowb / autoexposure / asshot: on the targets.
         case "applygroups": model.recipeApplyGroups = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
         // editrecipe <name>: Edit Recipe's sheet on it; editrecipe alone closes it.
         case "editrecipe": model.editingRecipe = model.presets.first { $0.name == rest }
-        case "autowb": model.labAuto(whiteBalance: true, exposure: false, to: model.editTargets)
-        case "autoexposure": model.labAuto(whiteBalance: false, exposure: true, to: model.editTargets)
+        case "autowb": model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets)
+        case "autoexposure": model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets)
+        case "asshot": model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets)
         case "developgroups": DevelopGroup.saved = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
         case "renamepreset": model.renamingPreset = model.presets.first { $0.name == rest }?.url
         case "selectall": model.selectAll()
@@ -824,6 +845,17 @@ import AppKit
                     NSApp.postEvent(event, atStart: false)
                 }
             }
+        }
+    }
+
+    /// A menu as indented lines: a dash for a separator, "(off)" for what can't be chosen, "✓" for what's ticked.
+    private static func menuLines(_ menu: NSMenu, _ indent: String = "") -> [String] {
+        menu.update()
+        return menu.items.flatMap { item -> [String] in
+            if item.isSeparatorItem { return [indent + "—"] }
+            let tick = item.state == .on ? "✓ " : ""
+            let line = indent + String(repeating: "  ", count: item.indentationLevel) + tick + item.title + (item.isEnabled ? "" : "  (off)")
+            return [line] + (item.submenu.map { menuLines($0, indent + "    ") } ?? [])
         }
     }
 

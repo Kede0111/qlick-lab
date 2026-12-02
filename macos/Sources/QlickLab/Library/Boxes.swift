@@ -95,13 +95,13 @@ extension LabState {
             for roll in box.rolls { choices.append((.roll(roll.id, box: box.id), (names + [roll.name]).joined(separator: " › "), path.count + 1)) }
         }
         for box in projects.listedBoxes { walk(box, path: []) }
-        // Qlick Lab: the Rolls at the top, in no Box, by their own names.
+        // The Rolls at the top, in no Box, by their own names.
         for roll in projects.looseRolls { choices.append((.roll(roll.id, box: ProjectStore.looseID), roll.name, 0)) }
         return choices.map { (holder: $0.0, name: $0.1, depth: $0.2) }
     }
 
     /// Add to Box's list: every Box and Roll as the sidebar nests them, the one open greyed (they're in it already).
-    /// Qlick Lab: `rolls` lists the Rolls alone (Add to Roll), each named with its Boxes; otherwise the Boxes alone.
+    /// `rolls` lists the Rolls alone (Add to Roll), each named with its Boxes; otherwise the Boxes alone.
     func addToBoxMenu(for frames: [URL], rolls: Bool = false) -> NSMenu {
         let menu = NSMenu(title: rolls ? "Add to Roll" : "Add to Box")
         menu.appearance = NSAppearance(named: .darkAqua)
@@ -133,7 +133,7 @@ extension LabState {
         if let open = openHolder, let name = projects.shortName(open) {
             items.append(ClosureMenuItem("Remove from “\(name)”" + several) { [weak self] in self?.removeFromOpenHolder(frames) })
         }
-        // Qlick Lab: the stacks, on the photographs selected.
+        // The stacks, on the photographs selected.
         items.append(.separator())
         items.append(ClosureMenuItem("Build Previews" + several) { [weak self] in self?.previewBuilder.build(frames) })
         if frames.count > 1 { items.append(ClosureMenuItem("Stack" + several) { [weak self] in self?.stackSelection() }) }
@@ -177,7 +177,7 @@ struct BoxMenuItems: View {
             }
             if boxes.isEmpty { Text("No Boxes Yet") }
         }
-        // Qlick Lab: the Rolls on their own, each named with its Boxes.
+        // The Rolls on their own, each named with its Boxes.
         Menu("Add to Roll" + several) {
             ForEach(Array(rolls.enumerated()), id: \.offset) { _, choice in
                 Button { lab.add(frames, to: choice.holder) } label: { Label(choice.name, systemImage: "film") }
@@ -191,7 +191,7 @@ struct BoxMenuItems: View {
         }
         Divider()
         Button("Build Previews" + several) { lab.previewBuilder.build(frames) }
-        // Qlick Lab: the stacks, on the photographs selected.
+        // The stacks, on the photographs selected.
         let stack = lab.selectionStack
         if frames.count > 1 || stack != nil { Divider() }
         if frames.count > 1 { Button("Stack" + several) { lab.stackSelection() } }
@@ -209,9 +209,9 @@ struct SidebarFold: Equatable {
         case archive(UUID)
         case folder(String)
         case box(UUID)
-        /// Qlick Lab: By Date (empty), a year or a month.
+        /// By Date (empty), a year or a month.
         case date(String)
-        /// Qlick Lab: the Library's row, over the fixed entries.
+        /// The Library's row, over the fixed entries.
         case library
     }
     private(set) var opened: Set<Row> = []

@@ -103,7 +103,7 @@ struct RuleGroupEditor: View {
                     .padding(.leading, 12).padding(.vertical, 6)
                     .overlay(alignment: .leading) { Rectangle().fill(Theme.accent.opacity(0.5)).frame(width: 2) }
             }
-            // Qlick Lab: rules on one level; no group is added inside another.
+            // Rules on one level; no group is added inside another.
             Button { group.rules.append(PhotoField.rating.startingRule) } label: {
                 Label("Add a Rule", systemImage: "plus").font(.system(size: 12))
             }

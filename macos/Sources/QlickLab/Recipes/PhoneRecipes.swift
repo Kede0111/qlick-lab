@@ -2,7 +2,7 @@
 import Foundation
 import Observation
 
-/// Qlick Lab: the recipes of an iPhone's QLab (`Documents/Recipes/*.qrecipe`) beside the lab's, in the Recipes room,
+/// The recipes of an iPhone's QLab (`Documents/Recipes/*.qrecipe`) beside the lab's, in the Recipes room,
 /// exchanged one by one: brought to the Mac, sent to the iPhone, one put in place of the other, or removed from the
 /// iPhone. Never on their own, never with an import (a photograph's `.qsidecar` holds its development whole).
 ///

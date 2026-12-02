@@ -11,7 +11,7 @@ import SwiftUI
 
     override func sendEvent(_ event: NSEvent) {
         InputMode.shared.note(event)
-        // Qlick Lab: the title's links lie in the title bar, which keeps its clicks for dragging the window; a click
+        // The title's links lie in the title bar, which keeps its clicks for dragging the window; a click
         // on one goes to it.
         if event.type == .leftMouseDown, let word = contentView?.superview?.hitTest(event.locationInWindow) as? CrumbWord, word.clickable {
             word.mouseDown(with: event)
@@ -144,7 +144,7 @@ final class EdgeSplitView: NSSplitView {
         window.toolbar = toolbar
         window.toolbarStyle = .unifiedCompact
         window.backgroundColor = Theme.NS.bg
-        // Qlick Lab: dark whatever the system is set to, the sidebar's glass and the sheets included.
+        // Dark whatever the system is set to, the sidebar's glass and the sheets included.
         window.appearance = NSAppearance(named: .darkAqua)
         window.isRestorable = false
         // Place the window before adding its content, so the first layout is at the final size.
@@ -154,7 +154,7 @@ final class EdgeSplitView: NSSplitView {
         Self.fitMinimum(of: window, width: inspector.isCollapsed ? canvasMinimum : columnsMinimum)
         let contentSize = window.contentRect(forFrameRect: window.frame).size
         editorFrame = EditorFrame(split: split, size: contentSize)
-        // Qlick Lab: the editor is the second column of the lab's window,
+        // The editor is the second column of the lab's window,
         // beside its sidebar, with the lab's rooms laid over its columns.
         shell = LabShellController(model: model, editor: editorFrame, editorContent: root)
         shell.view.frame = NSRect(origin: .zero, size: contentSize)
@@ -166,13 +166,13 @@ final class EdgeSplitView: NSSplitView {
         window.delegate = self
 
         model.undoManager = window.undoManager
-        // Qlick Lab: the trail's earlier words lead back: the project whole, the roll on its sheet.
+        // The trail's earlier words lead back: the project whole, the roll on its sheet.
         editorFrame.band.onCrumb = { [weak model] index in
             guard let lab = model?.lab else { return }
             let crumbs = lab.crumbs
             if crumbs.indices.contains(index), let target = crumbs[index].target { lab.follow(target) }
         }
-        // Qlick Lab: Library · Lab · Print in the middle of the title band.
+        // Library · Lab · Print in the middle of the title band.
         let selector = PartSelector()
         selector.chosen = model.lab.part
         selector.onChoose = { [weak model] part in model?.lab.choose(part) }
@@ -237,13 +237,15 @@ final class EdgeSplitView: NSSplitView {
     /// button and Esc with its Cancel one, before anything else takes them
     /// (§5.2). Tab and Space move and press within it; the window's other
     /// keys wait, and its menus are off (`MainMenu.validateMenuItem`).
+    /// Space never presses a button of a question that can delete (`AppAlert.spaceAnswers`).
     private func alertKeys(_ event: NSEvent) -> Bool {
         guard event.window === window, model.alert != nil, alertPresenter?.onWindow == true else { return false }
         guard event.type == .keyDown, !event.modifierFlags.contains(.command) else { return false }
         switch event.keyCode {
         case 36, 76: model.confirmAlert(); return true
         case 53: model.dismissAlert(); return true
-        case 48, 49: return false
+        case 48: return false
+        case 49: return !(model.alert?.alert.spaceAnswers ?? true)
         default: return true
         }
     }
@@ -251,22 +253,22 @@ final class EdgeSplitView: NSSplitView {
     /// The window's own keys, before the menus and the views see them. True
     /// if the event was handled.
     func handleKey(_ event: NSEvent) -> Bool {
-        // Qlick Lab: ⌥ turns the zoom tool's pointer from in to out. Nothing else reads a modifier's own event.
+        // ⌥ turns the zoom tool's pointer from in to out. Nothing else reads a modifier's own event.
         if event.type == .flagsChanged {
             if model.lab.developLoupe { model.canvasScale.refreshCursor() }
             return false
         }
         if alertKeys(event) { return true }
-        // Qlick Lab: the import room has its own keys, on its own frames: none of the editor's act there.
+        // The import room has its own keys, on its own frames: none of the editor's act there.
         if model.lab.workspace == .importer { return false }
-        // Qlick Lab: while a room covers the editor, the editor's own keys
+        // While a room covers the editor, the editor's own keys
         // (its strip's arrows, the original, the tray) wait. Esc closes the
         // loupe, then leaves the sheet for the photograph as it leaves the grid.
         if tabSidebar(event) { return true }
         if numpadRating(event) { return true }
         if filterBarKey(event) { return true }
         if markAndAdvance(event) { return true }
-        // Qlick Lab: Esc puts the large frame (Space) down first, over the grid as over the sheet.
+        // Esc puts the large frame (Space) down first, over the grid as over the sheet.
         if event.type == .keyDown, event.keyCode == 53, event.window === window, model.lab.loupe != nil,
            !(window?.firstResponder is NSText) { model.lab.loupe = nil; return true }
         if shell.roomCoversEditor {
@@ -303,7 +305,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: Tab shows and hides the sidebar. ⇧Tab still steps into the inspector.
+    /// Tab shows and hides the sidebar. ⇧Tab still steps into the inspector.
     private func tabSidebar(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.keyCode == 48, event.window === window, model.alert == nil,
               event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
@@ -313,7 +315,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: the numeric keypad's 0 to 5 rate too: the menu's plain 0–5 don't match them.
+    /// The numeric keypad's 0 to 5 rate too: the menu's plain 0–5 don't match them.
     private func numpadRating(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.alert == nil, event.modifierFlags.contains(.numericPad),
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
@@ -324,7 +326,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: ⇧ with a mark key (pick, reject, unmark, the stars 0–5, a colour label) marks, then moves on to the
+    /// ⇧ with a mark key (pick, reject, unmark, the stars 0–5, a colour label) marks, then moves on to the
     /// next photograph, Auto Advance or not: on the sheet, in the grid, the film strip and Develop.
     private func markAndAdvance(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.alert == nil, !event.isARepeat,
@@ -335,7 +337,7 @@ final class EdgeSplitView: NSSplitView {
         return model.lab.markAndAdvance(typed)
     }
 
-    /// Qlick Lab: \ shows and hides the filter bar in the grid and on the contact sheet.
+    /// \ shows and hides the filter bar in the grid and on the contact sheet.
     private func filterBarKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, event.characters == "\\",
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
@@ -345,7 +347,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: Y shows the photograph before its development, and Y again after: a before and after in place.
+    /// Y shows the photograph before its development, and Y again after: a before and after in place.
     private func toggleOriginal(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.mode == .photo, model.source != nil, !model.cropping,
               event.charactersIgnoringModifiers?.lowercased() == "y",
@@ -355,7 +357,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: holding Space takes the hand, to drag the photograph about, as in every photo editor; letting go
+    /// Holding Space takes the hand, to drag the photograph about, as in every photo editor; letting go
     /// gives the tool back. Not while text is typed or a control has the keys.
     private func spaceHand(_ event: NSEvent) -> Bool {
         if event.type == .keyUp {
@@ -371,7 +373,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: W takes and puts down the white balance eyedropper; Esc puts it down too.
+    /// W takes and puts down the white balance eyedropper; Esc puts it down too.
     private func whitePicker(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.mode == .photo, model.source != nil, !model.cropping,
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
@@ -382,7 +384,7 @@ final class EdgeSplitView: NSSplitView {
         return true
     }
 
-    /// Qlick Lab: Z takes and puts down the loupe.
+    /// Z takes and puts down the loupe.
     private func developLoupe(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.mode == .photo, model.source != nil, !model.cropping,
               event.charactersIgnoringModifiers?.lowercased() == "z",
@@ -416,7 +418,7 @@ final class EdgeSplitView: NSSplitView {
         guard event.type == .keyDown, event.keyCode == 48, event.window === window, model.mode == .photo,
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
               !inspector.isCollapsed, !(window?.firstResponder is NSText) else { return false }
-        // Qlick Lab: plain Tab is the sidebar's; from outside the inspector only ⇧Tab steps into it.
+        // Plain Tab is the sidebar's; from outside the inspector only ⇧Tab steps into it.
         if !event.modifierFlags.contains(.shift), (window?.firstResponder as? NSView).flatMap({ InkKeyLoop.root(of: $0) }) == nil { return false }
         let root = panel.view
         if let current = window?.firstResponder as? NSView, InkKeyLoop.root(of: current) != nil { return false }
@@ -456,7 +458,7 @@ final class EdgeSplitView: NSSplitView {
         switch event.keyCode {
         case 36, 76: model.endCrop(apply: true)
         case 53: model.endCrop(apply: false)
-        // Qlick Lab: A levels the photograph by its lines.
+        // A levels the photograph by its lines.
         case 0: session.autoStraighten(model.image, engine: model.engine)
         default: return false
         }
@@ -514,13 +516,13 @@ final class EdgeSplitView: NSSplitView {
 
     private func update() {
         guard let window else { return }
-        // Qlick Lab: the room follows the editor between one photograph and
+        // The room follows the editor between one photograph and
         // the folder, and names the window. The contact sheet takes the
         // place of the editor's grid, whose sheet no longer opens.
         let lab = model.lab
         lab.follow(mode: model.mode)
         shell.update()
-        // Qlick Lab: the editor's grid is the contact sheet's Grid view.
+        // The editor's grid is the contact sheet's Grid view.
         showSheet(model.mode == .grid && lab.workspace == .contactSheet && lab.sheet.style == .grid)
         if model.sheetFolding, !sheetShown { model.sheetFolding = false }
         let title = lab.title
@@ -532,8 +534,8 @@ final class EdgeSplitView: NSSplitView {
         alertPresenter?.show(alert)
         // The grid's sheet covers the inspector, which stays as it was under
         // it; Image Only hides it.
-        // Qlick Lab: a floating panel leaves the column collapsed (`FloatingInspector`).
-        // Qlick Lab: Print always shows its panel.
+        // A floating panel leaves the column collapsed (`FloatingInspector`).
+        // Print always shows its panel.
         let inspectorShown = (model.inspectorShown || (lab.workspace == .print && !model.imageOnly)) && !lab.floatingPanel
         if inspector.isCollapsed == inspectorShown {
             // Make room before the inspector slides in, so neither column is
@@ -670,7 +672,7 @@ final class EdgeSplitView: NSSplitView {
     // like Photo › Copy Edits and Paste Edits (⇧⌘C, ⇧⌘V). They reach here,
     // the end of the responder chain, only when no text field or view takes
     // them first, so typed text keeps its own copy and paste.
-    // Qlick Lab: Copy also keeps the photographs selected; Paste with a Box or
+    // Copy also keeps the photographs selected; Paste with a Box or
     // a Roll open adds them to it (never moves them) when some aren't in it
     // yet, and otherwise pastes the edits as before.
     @objc func copy(_ sender: Any?) {

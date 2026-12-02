@@ -16,14 +16,14 @@ struct GridSheet: View {
         // Built only while it shows, so the photograph view pays nothing for
         // it; it stays while it folds back into the strip.
         if model.mode == .grid || model.sheetFolding {
-            // Qlick Lab: in the contact sheet's room, Grid is one of the sheet's four views: the same bar on top (the
+            // In the contact sheet's room, Grid is one of the sheet's four views: the same bar on top (the
             // view switcher stays where it is). Its foot holds the same filters as the sheet's floating bar.
             let inSheet = model.lab.workspace == .contactSheet
             VStack(spacing: 0) {
                 if inSheet { SheetToolbar(model: model) } else { SheetSentence(model: model) }
                 SheetGrid(model: model)
                 if model.lab.filterBarVisible {
-                    // Qlick Lab: the search and the period, film, camera and lens, over the foot's filters.
+                    // The search and the period, film, camera and lens, over the foot's filters.
                     HStack {
                         LibraryFindBar(model: model, inline: true).fixedSize()
                         Spacer(minLength: 0)
@@ -39,7 +39,7 @@ struct GridSheet: View {
                 if !inSheet { SheetHandle(model: model) }
             }
             .overlay {
-                // Qlick Lab: the frame seen large (Space), as over the contact sheet's strips.
+                // The frame seen large (Space), as over the contact sheet's strips.
                 if let loupe = model.lab.loupe {
                     SheetLoupe(model: model, item: loupe).transition(.opacity)
                 }
@@ -241,7 +241,7 @@ private struct SheetGrid: View {
         let target = CGFloat(model.gridCellSize)
         // Landscape pictures are about 1.5 × the row height across.
         let size = PhotoThumbnails.Size.grid(points: target * 1.5, scale: displayScale)
-        // Qlick Lab: an open Box's shelf, its Boxes and Rolls above its own photographs (`BoxShelfView`), objects as
+        // An open Box's shelf, its Boxes and Rolls above its own photographs (`BoxShelfView`), objects as
         // wide as a landscape cell.
         let shelf = model.lab.openShelf
         GeometryReader { geometry in
@@ -257,7 +257,7 @@ private struct SheetGrid: View {
         .focusEffectDisabled()
         .focused($focused)
         .onAppear { focused = true }
-        // Qlick Lab: Space shows the current photograph large, as on the contact sheet's other views.
+        // Space shows the current photograph large, as on the contact sheet's other views.
         .onKeyPress(.space, phases: .down) { press in
             guard press.modifiers.isDisjoint(with: [.command, .option, .control]), let current = model.selection.current else { return .ignored }
             model.lab.loupe = model.lab.loupe == nil ? current : nil
@@ -751,7 +751,7 @@ private struct SheetFoot: View {
             }
             .fixedSize()
             .layoutPriority(1)
-            // Qlick Lab: the filters and the order, and the previews being built.
+            // The filters and the order, and the previews being built.
             if model.lab.filterBarVisible {
                 Divider().frame(height: 14).overlay(Color.white.opacity(0.12))
                 LibraryFilterBar(model: model, inline: true).fixedSize()

@@ -137,8 +137,13 @@ extension EditorModel {
     /// edit view opens the photograph it showed.
     func undoDelete(_ plan: DeletePlan, record: TrashRecord, sidecars before: [URL: JSONValue?], reopen: URL?) {
         guard !closing else { return }
-        // Redo deletes them again, without asking.
-        undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in MainActor.assumeIsolated { self?.delete(plan) } }
+        // Redo asks again before the disk: only duplicates leaving a .qlick file go without a question.
+        undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                if plan.files.isEmpty { self.delete(plan) } else { Task { await self.confirmDeleteFromDisk(plan) } }
+            }
+        }
         undoManager?.setActionName(plan.actionName)
         let sidecars = self.sidecars
         for (photo, raw) in before {
@@ -195,7 +200,7 @@ extension EditorModel {
     /// duplicate that's gone gives way to its photograph.
     func restoreSidecars(_ files: [URL: JSONValue?], action: String) {
         guard let sidecars, !closing else { return }
-        // Qlick Lab: a recipe still balancing would write over what's put back.
+        // A recipe still balancing would write over what's put back.
         applyTask?.cancel()
         sidecarWrite?.cancel(); sidecarWrite = nil
         var now: [URL: JSONValue?] = [:]
@@ -207,6 +212,9 @@ extension EditorModel {
             library.reload(photo)
         }
         registerSidecarUndo(now, action: action)
+        // The recipe each one names is read again from its file as it's put back (a recipe applied or
+        // reset, undone).
+        appliedPresets = appliedPresets.filter { !files.keys.contains($0.key.photoFile) }
         if let current = selection.current, let id = current.variantID, library.duplicates[current.photoFile]?.contains(id) != true {
             selection.select(current.photoFile)
         }

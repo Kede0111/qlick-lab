@@ -306,7 +306,7 @@ struct SidecarPatch: Equatable, Sendable {
     /// The new title and caption (empty: none); nil leaves them.
     var title: String? = nil
     var caption: String? = nil
-    /// Qlick Lab: the name of the recipe applied last (`.some(nil)` forgets it); nil leaves it.
+    /// The name of the recipe applied last (`.some(nil)` forgets it); nil leaves it.
     var recipe: String?? = nil
     /// What the writer's own version knows of each stored group (`params`,
     /// `crop`, `border`): the defaults table, and for the parameters also the
@@ -380,7 +380,11 @@ struct SidecarPatch: Equatable, Sendable {
             let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
             fields[key] = trimmed.isEmpty ? nil : .string(trimmed)
         }
-        if let recipe { fields["recipe"] = recipe.map { .string($0) } }
+        if let recipe {
+            fields["recipe"] = recipe.map { .string($0) }
+            // QLab's reference names the recipe applied before: it goes with the name it stood beside.
+            fields["recipeRef"] = nil
+        }
         variants[index!] = .object(fields)
         top["variants"] = .array(variants)
         let plain = variants.count == 1 && Set(fields.keys) == ["id"] && Set(top.keys).isSubset(of: PhotoSidecar.plainKeys)
@@ -523,7 +527,7 @@ final class SidecarStore: Sendable {
         if DNGMetadata.isDNG(photo) {
             if storage == .insideDNG {
                 do {
-                    // Qlick Lab: the proxy is named after the file's size, which the first XMP written into it
+                    // The proxy is named after the file's size, which the first XMP written into it
                     // changes; the pixels don't change (the write checks it), so the proxy follows.
                     let proxies = [false, true].map { PreviewStorage.proxyFile(for: photo, lensCorrection: $0) }
                     try DNGMetadata.write(raw, to: photo)

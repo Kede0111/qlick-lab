@@ -12,13 +12,21 @@ struct StatusBar: View {
         HStack(spacing: 16) {
             StatusWords(model: model)
             Spacer(minLength: 12)
+            // In the Lab, the filter the strip follows, in sight (the Library says it over its sheet): a
+            // photograph a rating or flag takes out of it isn't lost, and × shows them all again.
+            if model.mode == .photo, model.library.filter.active {
+                StatusLink(title: StatusText.filtered(shown: model.shownPhotos.count, of: model.library.items.count),
+                           help: "Filtered. Click to show every photograph (⌥⌘L)") {
+                    model.library.filter = LibraryFilter()
+                }
+            }
             if let run = model.batch, run.running {
                 StatusLink(title: "Cancel", help: "Stop exporting", action: run.cancel)
             } else if model.exporting {
                 StatusLink(title: "Cancel", help: "Stop exporting", action: model.cancelExport)
             }
             if model.source != nil, model.mode == .photo, !model.exporting, model.batch?.running != true {
-                // Qlick Lab: versions, comparisons, marks and the loupe, out of the photograph's way.
+                // Versions, comparisons, marks and the loupe, out of the photograph's way.
                 DevelopBar(model: model)
                 StatusTools(model: model)
             }
@@ -72,6 +80,9 @@ enum StatusText {
     static func exporting(_ finished: Int, of total: Int) -> String {
         "Exporting \(min(finished + 1, total)) of \(total) " + (total == 1 ? "photograph" : "photographs")
     }
+
+    /// "Filtered · 4 of 12 ×", in the Lab while a filter is on.
+    static func filtered(shown: Int, of total: Int) -> String { "Filtered · \(shown) of \(total) ×" }
 
     /// "Cropping · 3:2 · 3936 × 2624 px".
     static func cropping(_ ratio: String, size: CGSize) -> String {
@@ -256,7 +267,7 @@ private struct OriginalWord: View {
             .onHover { over in hovered = over; if over { model.prepareOriginal() } }
             .onTapGesture { model.holdOriginal(!model.holdingOriginal) }
             .allowsHitTesting(enabled)
-            .help("Show the photograph before its development, and again for after (Y). Hold \\ to look for a moment.")
+            .help("Before / After (Y). Hold \\ for a quick look.")
             .accessibilityElement()
             .accessibilityLabel("Show Original")
             .accessibilityAddTraits(.isButton)

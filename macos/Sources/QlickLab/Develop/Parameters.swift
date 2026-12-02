@@ -93,7 +93,7 @@ struct Stock: Identifiable, Sendable {
     let times: [Double]
     /// The resolved grain preset, per field of `Stock.grainFields`.
     let grain: JSONValue
-    /// Qlick Lab: the film's anti-halation layer, "strong", "weak" or "no" ("" when unknown).
+    /// The film's anti-halation layer, "strong", "weak" or "no" ("" when unknown).
     let antihalation: String
     /// Ported from Fotufilm; and, for those, whether from the manufacturer's
     /// data rather than modelled from sample photographs (Settings › Fotufilm films).
@@ -125,9 +125,8 @@ struct Stock: Identifiable, Sendable {
 }
 
 /// Enlarger › Shifts move: how the magenta and yellow shift sliders move
-/// each other (bazdesh's three-way switch, forum #111). Together is the
-/// red↔cyan axis (tiban, #106). Linked, they also reset together. A preference of the app, not of the edit:
-/// the edit still holds just the two shifts, so presets are unchanged.
+/// each other. Together is the red↔cyan axis. Linked, they also reset together. A preference of the app, not of the
+/// edit: the edit still holds just the two shifts, so presets are unchanged.
 enum FilterLink: String, CaseIterable {
     case separate, together, opposite
     static let key = "filterShiftLink"
@@ -232,7 +231,7 @@ extension Stock {
 /// Human-readable names for engine option identifiers.
 func optionTitle(_ option: String) -> String {
     let titles = [
-        "average": "Average", "median": "Median", "center_weighted": "Center-Weighted", "partial": "Partial",
+        "scene": "Scene", "average": "Average", "median": "Median", "center_weighted": "Center-Weighted", "partial": "Partial",
         "matrix": "Matrix", "multi_zone": "Multi-Zone", "highlight_weighted": "Highlight-Weighted",
         "as_shot": "As Shot", "daylight": "Daylight", "tungsten": "Tungsten", "custom": "Custom",
         "black_pro_mist": "Black Pro-Mist", "glimmerglass": "Glimmerglass", "pro_mist": "Pro-Mist", "cinebloom": "CineBloom",

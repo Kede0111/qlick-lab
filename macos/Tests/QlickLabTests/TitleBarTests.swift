@@ -81,7 +81,7 @@ import XCTest
         XCTAssertEqual(window.subtitle, "")
     }
 
-    /// Qlick Lab: the title is a trail whose earlier words are links. They take their clicks through the window
+    /// The title is a trail whose earlier words are links. They take their clicks through the window
     /// (whose title bar would keep them for dragging); the rest of the band still drags the window.
     func testTheTrailsLinksTakeClicks() throws {
         let model = EditorModel(sidecars: SidecarStore())

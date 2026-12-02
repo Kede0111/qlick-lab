@@ -44,7 +44,7 @@ enum PhotoFolder {
         try listing(in: directory).photos
     }
 
-    /// Qlick Lab: lists of photographs that aren't one folder: a whole project's rolls, a selection's frames. A list is
+    /// Lists of photographs that aren't one folder: a whole project's rolls, a selection's frames. A list is
     /// named by a path that needn't exist (`<catalogue>/Views/<id>`, `ProjectStore.listFolder`); its sources are
     /// folders (every photograph in them, a URL with a directory path) or photographs. Nothing is made on disk.
     nonisolated(unsafe) private static var lists: [String: [URL]] = [:]
@@ -53,7 +53,7 @@ enum PhotoFolder {
         listsLock.lock(); defer { listsLock.unlock() }
         lists[list.labStandardized.path] = sources
     }
-    /// Qlick Lab: every list forgotten, when a catalogue closes: its lists name its photographs only.
+    /// Every list forgotten, when a catalogue closes: its lists name its photographs only.
     static func forgetLists() {
         listsLock.lock(); defer { listsLock.unlock() }
         lists = [:]
@@ -73,7 +73,7 @@ enum PhotoFolder {
         }
         return folders
     }
-    /// Qlick Lab: the photographs removed from the lab (`ProjectStore.removed`), by standardized path: no listing
+    /// The photographs removed from the lab (`ProjectStore.removed`), by standardized path: no listing
     /// shows them. Their files stay where they are.
     nonisolated(unsafe) private static var excludedPaths: Set<String> = []
     static var excluded: Set<String> {
@@ -115,7 +115,7 @@ enum PhotoFolder {
     }
 
     private static func listing(in directory: URL, own: Bool) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
-        // Qlick Lab: a disk that doesn't answer (a NAS gone away) isn't waited for (`VolumeReach`).
+        // A disk that doesn't answer (a NAS gone away) isn't waited for (`VolumeReach`).
         guard VolumeReach.answers(directory.path) else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: directory.path]) }
         let files = try FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])
@@ -136,7 +136,7 @@ enum PhotoFolder {
             } else { photos.append(file) }
         }
         photos.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        // Qlick Lab: what was removed from the lab isn't listed (its file is still there).
+        // What was removed from the lab isn't listed (its file is still there).
         let excluded = excluded
         if !excluded.isEmpty { photos.removeAll { excluded.contains($0.url.labStandardized.path) } }
         // A DNG without a .qlick file may keep its ratings and edits inside it: it is read as its own sidecar.
@@ -217,7 +217,7 @@ actor PhotoThumbnails {
         let url = file.url
         if let cached = cache.object(forKey: url as NSURL), cached.file == file, cached.look == nil { count(ahead, hit: true); return cached.image }
         count(ahead, hit: false)
-        // Qlick Lab: the copy kept on this Mac first; else the file is read once, and its copy kept for next time.
+        // The copy kept on this Mac first; else the file is read once, and its copy kept for next time.
         var image = EmbeddedThumbnails.cached(file, maxPixels: size.rawValue)
         if image == nil, let read = EmbeddedThumbnails.read(file) {
             EmbeddedThumbnails.store(read, for: file)
@@ -246,7 +246,7 @@ struct PhotoBrowser: View {
     @State private var watch = ScrollWatch()
     /// The strip's width, once it has one.
     @State private var viewWidth: CGFloat?
-    /// Qlick Lab: the strip's scroll view, for its scrollbar.
+    /// The strip's scroll view, for its scrollbar.
     @State private var scrubber = StripScrubberLink()
 
     /// The pencil under the current frame: as heavy as the grid's yellow
@@ -373,7 +373,7 @@ struct PhotoBrowser: View {
             })
         }
         .scrollIndicators(.never)
-        // Qlick Lab: a scrollbar to drag along the roll with the mouse.
+        // A scrollbar to drag along the roll with the mouse.
         .overlay(alignment: .bottom) { StripScrubber(link: scrubber).frame(height: 10) }
         // Centred when it changes, not held there. A resize keeps the row
         // where it is; once it's over, the current frame glides back to the
@@ -613,7 +613,7 @@ private struct StripFrame: View {
                     if current {
                         PencilStroke().pencil(width: PhotoBrowser.pencilWidth).frame(height: Theme.pencilHeight).padding(.top, 3)
                     } else if selected {
-                        // Qlick Lab: the rest of the selection in the same red pencil, finer.
+                        // The rest of the selection in the same red pencil, finer.
                         PencilStroke().pencil(width: PhotoBrowser.pencilWidth * 0.5).frame(height: Theme.pencilHeight * 0.7).padding(.top, 3)
                     }
                 }
@@ -717,7 +717,7 @@ struct StripLeader: View {
     nonisolated static let slant: CGFloat = 28
 
     var body: some View {
-        // Qlick Lab: the leader shows and hides the film strip (⌥⌘F); its arrow points the way it goes.
+        // The leader shows and hides the film strip (⌥⌘F); its arrow points the way it goes.
         Button { model.toggleFilmstrip() } label: {
             LeaderShape()
                 .fill(Theme.film)
@@ -776,57 +776,69 @@ struct LibraryContextMenu: View {
     let model: EditorModel
     let item: URL
 
-    // Qlick Lab: the contact sheet's menu (`SheetMenu`), the same in the grid and the film strip.
+    // The contact sheet's menu (`SheetMenu`), the same in the grid and the film strip.
     var body: some View {
         let targets = model.contextTargets(item)
         let lab = model.lab, keys = lab.keys
         let several = targets.count > 1 ? " (\(targets.count) frames)" : ""
         let editing = model.canChangeEdits
-        Button("Pick" + several) { model.setFlag(Self.allFlagged(targets, .pick, model) ? nil : .pick, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.pick)), modifiers: [])
-        Button("Reject" + several) { model.setFlag(Self.allFlagged(targets, .reject, model) ? nil : .reject, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.reject)), modifiers: [])
-        Button("Clear the Mark") { model.setFlag(nil, targets: targets) }
-            .keyboardShortcut(Self.key(keys.key(.unmark)), modifiers: [])
-        Divider()
-        Menu("Rating") {
-            ForEach(0...5, id: \.self) { stars in
-                Button(stars == 0 ? "None" : String(repeating: "★", count: stars)) { model.setRating(stars, targets: targets) }
-                    .keyboardShortcut(KeyEquivalent(Character("\(stars)")), modifiers: [])
-            }
-        }
-        if ColorLabel.inInterface { LabelMenuItems(model: model, targets: targets) }
-        Divider()
+        // Kept short, as Develop's: what's reached for at the root, the rest in drawers one step in.
         Button("Open in Develop") { model.click(item); lab.show(.develop); if model.mode == .grid { model.editCurrent() } }
         Button("See Larger") { model.click(item); lab.loupe = item }
         Button(targets.count > 1 ? "Compare the \(targets.count) Frames" : "Compare with the Next") { lab.compareSelection() }
-        BoxMenuItems(lab: lab, frames: targets.map(\.photoFile))
         Divider()
         Button("Copy Edits") { model.copyEdits(from: item) }.disabled(!editing)
         Button("Paste Edits" + several) { model.pasteEdits(onto: targets) }.disabled(!editing || model.copiedEdits == nil)
-        Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
-        // Qlick Lab: each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
-        Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: false, to: targets) }.disabled(!editing)
-            .help(RecipeParts.autoWhiteBalanceHelp)
-        Button("Auto Exposure" + several) { model.labAuto(whiteBalance: false, exposure: true, to: targets) }.disabled(!editing)
-            .help(RecipeParts.autoExposureHelp)
         Menu("Apply Recipe" + several) {
             ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets) } }
             RecipePartsMenu(model: model)
         }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-        Menu("Apply Recipe with Auto WB & Exposure" + several) {
-            ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets, adapting: true) } }
-            RecipePartsMenu(model: model)
-        }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-        .help("The recipe's look, with each photograph's own white balance and exposure, for photographs taken in different light")
-        ForEach(PresetSection.allCases, id: \.self) { section in
-            let presets = SectionPresets.shared.list(section)
-            Menu("Apply \(section.title)" + several) {
-                ForEach(presets, id: \.name) { preset in Button(preset.name) { model.labApplySection(preset, section, to: targets) } }
-            }.disabled(!editing || presets.isEmpty)
+        Menu("More Edits") {
+            Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
+            Divider()
+            // Each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
+            Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
+                .help(RecipeParts.autoWhiteBalanceHelp)
+            Button(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }.disabled(!editing)
+                .help(LabExposure.autoHelp)
+            Button(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }.disabled(!editing)
+                .help(LabExposure.asShotHelp)
+            Menu("Apply Recipe with Auto WB & Exposure" + several) {
+                ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets, adapting: true) } }
+                RecipePartsMenu(model: model)
+            }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
+            .help("The recipe’s look; each photograph keeps its own white balance and exposure")
+            ForEach(PresetSection.allCases, id: \.self) { section in
+                let presets = SectionPresets.shared.list(section)
+                Menu("Apply \(section.title)" + several) {
+                    ForEach(presets, id: \.name) { preset in Button(preset.name) { model.labApplySection(preset, section, to: targets) } }
+                }.disabled(!editing || presets.isEmpty)
+            }
+            Divider()
+            Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
         }
-        Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
         Button("Reset Edits" + several) { model.resetEdits(of: targets) }.disabled(!editing)
+        Divider()
+        Menu("Marks") {
+            Button("Pick" + several) { model.setFlag(Self.allFlagged(targets, .pick, model) ? nil : .pick, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.pick)), modifiers: [])
+            Button("Reject" + several) { model.setFlag(Self.allFlagged(targets, .reject, model) ? nil : .reject, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.reject)), modifiers: [])
+            Button("Clear the Mark") { model.setFlag(nil, targets: targets) }
+                .keyboardShortcut(Self.key(keys.key(.unmark)), modifiers: [])
+            Divider()
+            Section("Rating") {
+                ForEach(0...5, id: \.self) { stars in
+                    Button(stars == 0 ? "None" : String(repeating: "★", count: stars)) { model.setRating(stars, targets: targets) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(stars)")), modifiers: [])
+                }
+            }
+            if ColorLabel.inInterface {
+                Divider()
+                LabelMenuItems(model: model, targets: targets)
+            }
+        }
+        Menu("Boxes & Rolls") { BoxMenuItems(lab: lab, frames: targets.map(\.photoFile)) }
         Divider()
         Button("Export" + several + "…") { model.exportPanel() }.disabled(!model.canExport)
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(Set(targets.map(\.photoFile)))) }

@@ -180,7 +180,7 @@ struct StockLibrary: View {
                 RoomButton(symbol: "eye.slash", title: "Hidden", on: filter == .hidden, trailing: "\(hiddenCount)") {
                     filter = filter == .hidden ? .all : .hidden; family = nil
                 }
-                .help("Kept off the trays, the menus and Compare: shown here to bring them back")
+                .help("Hidden from the trays and menus")
                 CapsLabel("Categories").padding(.leading, 10).padding(.top, 16).padding(.bottom, 4)
                 ForEach(StockFacts.Family.allCases.filter { families[$0] != nil }) { item in
                     RoomButton(symbol: "circle", title: item.title, on: family == item, trailing: "\(families[item]?.count ?? 0)") {
@@ -386,11 +386,11 @@ private struct StockDetail: View {
                         if stock.paper { model.setNewPhotoPaper(stock.id) } else { model.setNewPhotoFilm(stock.id) }
                     }
                     .buttonStyle(QPillButtonStyle()).disabled(isDefault)
-                    .help("The contact sheet's undeveloped frames are shown on this \(stock.paper ? "paper" : "film")")
+                    .help("Undeveloped frames show on this \(stock.paper ? "paper" : "film")")
                     let hidden = lab.isHidden(stock: stock.id)
                     Button(hidden ? "Show in the Lists" : "Hide from the Lists") { lab.setHidden(stock: stock.id, !hidden) }
                         .buttonStyle(QPillButtonStyle())
-                        .help("A hidden \(stock.paper ? "paper" : "film") leaves the tray, the menus and Compare; it stays here, under Hidden. Photographs developed with it keep it.")
+                        .help("Hidden from the trays and menus. Photographs developed with it keep it.")
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }

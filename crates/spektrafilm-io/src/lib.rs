@@ -161,7 +161,10 @@ pub fn load_image_colour_limited(
         let full_size = decoded.reduced_from.unwrap_or((decoded.image.width, decoded.image.height));
         return Ok(LoadedImage {
             image: decoded.image,
-            colour: InputColour::raw(decoded.decoder),
+            colour: InputColour {
+                as_shot_ev: raw::as_shot_ev(decoded.baseline_exposure_ev, decoded.camera_make.as_deref()),
+                ..InputColour::raw(decoded.decoder)
+            },
             lens_correction_supported: decoded.lens_correction_supported,
             full_size,
         });
@@ -252,6 +255,10 @@ fn load_raw_impl(path: &Path, orient: bool, wb: RawWhiteBalance) -> Result<Image
 pub(crate) struct RawlerImage {
     pub image: ImageBuf,
     pub lens: Option<lens::Source>,
+    /// A DNG's BaselineExposure; 0 for other files ([`raw::RawImage::baseline_exposure_ev`]).
+    pub baseline_exposure_ev: f64,
+    /// The camera's maker, as the file says it.
+    pub camera_make: Option<String>,
 }
 
 fn load_raw_rawler(path: &Path, orient: bool, wb: RawWhiteBalance, lens: LensCorrection) -> Result<RawlerImage> {
@@ -302,6 +309,7 @@ fn develop_rawler(
     let raw = rawler::decode(src, &decode_params)
         .map_err(|e| anyhow::anyhow!("RAW decode failed: {e:?}"))?;
     let area = lens_area(&raw);
+    let camera_make = Some(raw.clean_make.clone()).filter(|m| !m.is_empty()).or_else(|| Some(raw.make.clone()).filter(|m| !m.is_empty()));
     let xtrans = xtrans(raw.width * raw.height);
     let mut img = develop_decoded_with(raw, wb, xtrans)?;
     // Lens corrections are defined in sensor coordinates: before orientation.
@@ -311,11 +319,12 @@ fn develop_rawler(
         lens::apply(&mut img, profile, area);
     }
     let lens = profile.map(|p| p.source);
+    let baseline_exposure_ev = raw::dng_baseline_exposure(src).unwrap_or(0.0);
     if !orient {
-        return Ok(RawlerImage { image: img, lens });
+        return Ok(RawlerImage { image: img, lens, baseline_exposure_ev, camera_make });
     }
     // rawler still sets RawImage::orientation to Normal: read EXIF ourselves.
-    Ok(RawlerImage { image: img.oriented(raw_exif_orientation(src, &decode_params)), lens })
+    Ok(RawlerImage { image: img.oriented(raw_exif_orientation(src, &decode_params)), lens, baseline_exposure_ev, camera_make })
 }
 
 /// The active area (where DNG lens opcodes are defined) relative to the image

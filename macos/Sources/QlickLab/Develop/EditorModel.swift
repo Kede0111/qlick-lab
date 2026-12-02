@@ -22,7 +22,7 @@ import UserNotifications
     /// Settings › Limit preview to 12 MP. A preference, not an edit, so Undo
     /// and Reset Adjustments leave it; the edit state carries a copy so the
     /// render and its cache follow it.
-    /// Qlick Lab: never chosen, it's on for a Mac with 8 GB of memory: a 60 MP photograph developed whole takes
+    /// Never chosen, it's on for a Mac with 8 GB of memory: a 60 MP photograph developed whole takes
     /// about 7 GB (measured), which such a Mac hasn't to give.
     var limitsPreview = UserDefaults.standard.object(forKey: "limitPreview") as? Bool ?? EditorModel.limitsPreviewByDefault {
         didSet {
@@ -102,7 +102,7 @@ import UserNotifications
     /// last used, so editing shows the export's gamut and Fast export and
     /// Save Preview can keep the preview's own values.
     var previewSpace = SaveSettings.colorSpaces[SaveSettings.chosenSpace]
-    /// Qlick Lab: Print › Proof. On (the default), the preview develops in the output colour space, so it shows only
+    /// Print › Proof. On (the default), the preview develops in the output colour space, so it shows only
     /// what a print in it holds; off, in ProPhoto RGB, the widest, as far as the screen shows.
     var proofing = UserDefaults.standard.object(forKey: "qlick.proofing") as? Bool ?? true {
         didSet { UserDefaults.standard.set(proofing, forKey: "qlick.proofing"); if proofing != oldValue { changed() } }
@@ -133,8 +133,9 @@ import UserNotifications
     /// (`inputs` nil, e.g. no camera preview) or for these match inputs.
     var brightnessMatchFailure: (generation: Int, inputs: JSONValue?, message: String)?
     /// Settings › Match new photographs to camera brightness: whether a new
-    /// photograph starts with Prep › Match camera brightness on.
-    var autoPlaceNewImages = UserDefaults.standard.object(forKey: "autoPlaceNewImages") as? Bool ?? true {
+    /// photograph starts with Prep › Match camera brightness on. Off until
+    /// chosen: a new photograph develops as shot.
+    var autoPlaceNewImages = UserDefaults.standard.object(forKey: "autoPlaceNewImages") as? Bool ?? false {
         didSet {
             UserDefaults.standard.set(autoPlaceNewImages, forKey: "autoPlaceNewImages")
             refreshUneditedLook()
@@ -196,7 +197,7 @@ import UserNotifications
     var advanceAfterRating = UserDefaults.standard.bool(forKey: "advanceAfterRating") {
         didSet { UserDefaults.standard.set(advanceAfterRating, forKey: "advanceAfterRating") }
     }
-    /// Qlick Lab: the next mark moves on once, Auto Advance or not: ⇧ with a mark key.
+    /// The next mark moves on once, Auto Advance or not: ⇧ with a mark key.
     @ObservationIgnored var advanceOnce = false
     /// The brief note over the canvas after a rating or flag key.
     var libraryNote: LibraryNote?
@@ -257,7 +258,7 @@ import UserNotifications
     @ObservationIgnored var unnamedPreset: URL?
     var zoomCommand = UUID()
     var fitImage = true
-    /// Qlick Lab: the canvas's zoom, in screen pixels per photograph pixel, for the toolbar.
+    /// The canvas's zoom, in screen pixels per photograph pixel, for the toolbar.
     var zoomShown: CGFloat = 0
     var recentFiles: [URL] = []
     @ObservationIgnored weak var undoManager: UndoManager?
@@ -327,11 +328,11 @@ import UserNotifications
     /// letting go renders the photograph at export size.
     @ObservationIgnored var showingInteractiveFrame = false
     @ObservationIgnored var showingCachedPreview = false
-    /// Qlick Lab: the settled frame shown was developed at this many screen pixels to a photograph pixel
+    /// The settled frame shown was developed at this many screen pixels to a photograph pixel
     /// (`RenderStep.screen`); nil when it's the whole photograph.
     @ObservationIgnored var screenFrameScale: CGFloat?
     @ObservationIgnored var zoomRender: Task<Void, Never>?
-    /// Qlick Lab: zoomed in on a large photograph, only the part on screen is developed at its own pixels, and
+    /// Zoomed in on a large photograph, only the part on screen is developed at its own pixels, and
     /// drawn over the screen's frame (`image`): a fraction of the whole photograph's time and memory. `rect` is
     /// where it lies in the photograph, in `imageSize`'s pixels from the top left.
     struct DetailFrame { let image: IOSurface; let rect: CGRect; let frame: FrameID }
@@ -405,7 +406,7 @@ import UserNotifications
     @ObservationIgnored var originalLoad: Task<Void, Never>?
     /// The Original button is held; `original` is nil until its decode finishes.
     var holdingOriginal = false
-    /// Qlick Lab: zoomed in on the original, the part on screen at the photograph's own pixels, drawn over it as
+    /// Zoomed in on the original, the part on screen at the photograph's own pixels, drawn over it as
     /// `detail` is over the developed image. `rect` is in `imageSize`'s pixels from the top left.
     struct OriginalDetail { let image: IOSurface; let rect: CGRect; let generation: Int }
     var originalDetail: OriginalDetail?
@@ -439,7 +440,7 @@ import UserNotifications
     var canSave: Bool { previewCurrent && image != nil && !rendering && !saving && !cropping && !showsHalationMask && !imageIsMask }
     /// The frame shown was developed as Halation's mask: never kept as a thumbnail, a kept develop or a file.
     @ObservationIgnored var imageIsMask = false
-    /// Qlick Lab: Halation › Show mask: the open photograph shows the halation alone, on black. Only shown: never
+    /// Halation › Show mask: the open photograph shows the halation alone, on black. Only shown: never
     /// in its edits, its thumbnail, a saved preview or an export.
     var halationMask = false {
         didSet { if halationMask != oldValue { changed(invalidateCache: false) } }
@@ -473,9 +474,9 @@ import UserNotifications
     var interacting: Bool { interactionStart != nil }
 
     @ObservationIgnored let presetLibrary: PresetLibrary
-    /// Qlick Lab: the groups of a recipe's Develop part that applying it applies too (a recipe without its white
+    /// The groups of a recipe's Develop part that applying it applies too (a recipe without its white
     /// balance…); the others stay each photograph's own. Remembered.
-    /// Qlick Lab: RAW photographs (their files) whose Auto White Balance was asked for and isn't written yet. Each is
+    /// RAW photographs (their files) whose Auto White Balance was asked for and isn't written yet. Each is
     /// balanced once: by the batch, or as soon as it's opened and developed, whichever comes first.
     @ObservationIgnored var autoBalancePending: Set<URL> = []
     /// Those being balanced for Develop now, so a second render doesn't ask again.
@@ -561,7 +562,7 @@ import UserNotifications
         canvasScale.changed = { [weak self] in
             guard let self else { return }
             self.canvasScaleChanged()
-            // Qlick Lab: the zoom the toolbar shows, in whole hundredths.
+            // The zoom the toolbar shows, in whole hundredths.
             let shown = ((self.canvasScale.ratio ?? 0) * 100).rounded() / 100
             if shown != self.zoomShown { self.zoomShown = shown }
         }
@@ -605,7 +606,7 @@ import UserNotifications
     /// doesn't fit it; `start` then restores it as before.
     func restoreAtLaunch(_ session: EditorSession) -> Bool {
         guard hasCatalog, launching, !ready, !explicitOpenRequested, !closing, source == nil else { return false }
-        // Qlick Lab: a photograph of another catalogue (or one removed from this one) isn't reopened.
+        // A photograph of another catalogue (or one removed from this one) isn't reopened.
         guard restores(session) else { return true }
         let before = LaunchRestoreBaseline(state: state, inspectorVisible: inspectorVisible, fitImage: fitImage, status: status, recentFiles: recentFiles)
         restoringAtLaunch = true
@@ -629,7 +630,7 @@ import UserNotifications
         updateHistogram()
     }
 
-    /// Qlick Lab: closes the open photograph and its folder, as when the lab has nothing open. Its edits are
+    /// Closes the open photograph and its folder, as when the lab has nothing open. Its edits are
     /// written to its sidecar first.
     func closeFolder() {
         guard !cropping else { return }
@@ -720,6 +721,11 @@ import UserNotifications
         // The engine leaves lens correction off for params from before it, so
         // their crops keep their place; the app corrects every new edit.
         defaults[Self.lensCorrectionPath] = .bool(true)
+        // Every new photograph develops as shot, as bright as its camera made it: the meter only on
+        // demand (Apply Auto Exposure). The engine's own defaults keep the meter, as upstream, and edits from
+        // before keep what they were saved with.
+        defaults[Self.autoExposurePath] = .bool(false)
+        defaults[Self.asShotExposurePath] = .bool(true)
         // Keep anything already applied to the photograph, such as its rotation.
         let rotation = state.params["io.rotate_cw"]
         var next = state
@@ -732,7 +738,7 @@ import UserNotifications
         previews.update(stocks: stocks)
         scheduleToneCurve()
         refreshUneditedLook()
-        // Qlick Lab: the presets from the start, for the right-click menus' Apply Preset wherever you are.
+        // The presets from the start, for the right-click menus' Apply Preset wherever you are.
         Task { await refreshPresets() }
     }
 
@@ -784,7 +790,7 @@ import UserNotifications
 
     /// The last drag or click that changed the edit: before and after.
     @ObservationIgnored var lastInteraction: (start: EditState, end: EditState)?
-    /// Qlick Lab: the folder listed as the library instead of the open photograph's own (a whole project, its rolls
+    /// The folder listed as the library instead of the open photograph's own (a whole project, its rolls
     /// together). Opening anything else lets it go.
     var libraryRoot: URL?
     /// The batch exporting now, or the last one until its failures are seen.
@@ -802,9 +808,9 @@ import UserNotifications
     @ObservationIgnored var renderArchive = EditedThumbnailStore.renders {
         didSet { if let thumbnailStamp { renderArchive.engineStamp = thumbnailStamp } }
     }
-    /// Qlick Lab: the kept develops of the next photographs in the direction of travel, read into memory ahead.
+    /// The kept develops of the next photographs in the direction of travel, read into memory ahead.
     @ObservationIgnored let renderAhead = RenderAhead()
-    /// Qlick Lab: the way the photographs are being walked through, 1 forward or -1 back (`noteWalk`).
+    /// The way the photographs are being walked through, 1 forward or -1 back (`noteWalk`).
     @ObservationIgnored var walkDirection = 1
     /// The engine's identity, once read: until then only embedded previews show.
     var thumbnailStamp: String?
@@ -826,7 +832,7 @@ import UserNotifications
         }
     }
     @ObservationIgnored var powerStateObservers: [NSObjectProtocol] = []
-    /// Qlick Lab: Settings › Upkeep › Develop thumbnails ahead. Off, only those on screen are developed, as in Low
+    /// Settings › Upkeep › Develop thumbnails ahead. Off, only those on screen are developed, as in Low
     /// Power Mode; the rest show the camera's picture until they're shown.
     var thumbnailsAhead = UserDefaults.standard.object(forKey: "qlick.thumbnailsAhead") as? Bool ?? true {
         didSet {
@@ -839,19 +845,19 @@ import UserNotifications
     @ObservationIgnored var thumbnailEngines: [Int: EngineClient] = [:]
     /// Each slot's thumbnail developing now, and its job.
     @ObservationIgnored var thumbnailsDeveloping: [Int: (item: URL, task: Task<Void, Never>)] = [:]
-    /// Qlick Lab: the folder's thumbnails still to develop, as the pump last counted them (those developing too).
+    /// The folder's thumbnails still to develop, as the pump last counted them (those developing too).
     var thumbnailsLeft = 0
-    /// Qlick Lab: the thumbnails asked for (Build Thumbnails), in the order asked: developed before the rest of the
+    /// The thumbnails asked for (Build Thumbnails), in the order asked: developed before the rest of the
     /// folder, on screen or not, in Low Power Mode too.
     @ObservationIgnored var thumbnailsWanted: [URL] = []
     /// How many of those asked for are done, of how many.
     var thumbnailsAsked = (done: 0, total: 0)
-    /// Qlick Lab: the folder whose thumbnails off screen were stopped: only those on screen are developed there
+    /// The folder whose thumbnails off screen were stopped: only those on screen are developed there
     /// until another folder opens or thumbnails are asked for.
     @ObservationIgnored var thumbnailsHeldIn: URL?
-    /// Qlick Lab: work the lab does in the background that the sidebar shows, with how far it got.
+    /// Work the lab does in the background that the sidebar shows, with how far it got.
     var backgroundWork: (title: String, done: Int, total: Int)?
-    /// Qlick Lab: the recipe being applied to many photographs; a new one, Stop or an undo cancels it.
+    /// The recipe being applied to many photographs; a new one, Stop or an undo cancels it.
     @ObservationIgnored var applyTask: Task<Void, Never>?
     /// The scan for the next thumbnails to develop.
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
@@ -865,7 +871,7 @@ import UserNotifications
     @ObservationIgnored var gridThumbnailSize = PhotoThumbnails.Size.medium
     @ObservationIgnored var prefetchRound = 0
     @ObservationIgnored var prefetching: Task<Void, Never>?
-    /// Qlick Lab: the photographs' own pictures being read ahead by Build Thumbnails, how many of how many.
+    /// The photographs' own pictures being read ahead by Build Thumbnails, how many of how many.
     var embeddedRead = (done: 0, total: 0)
     @ObservationIgnored var embeddedTask: Task<Void, Never>?
     /// Where deleted photographs go.
@@ -893,7 +899,7 @@ import UserNotifications
     @ObservationIgnored private(set) lazy var lab = LabState(model: self)
     @ObservationIgnored var labGenerations: [String: Int] = [:]
     @ObservationIgnored var labGeneration = 1_000_000
-    /// Qlick Lab: how many photographs' edits are still being written (into DNGs, a fraction of a second each).
+    /// How many photographs' edits are still being written (into DNGs, a fraction of a second each).
     var savingLeft = 0
     @ObservationIgnored var savingWatch: Task<Void, Never>?
 }

@@ -31,7 +31,7 @@ final class QuickFrameStepTests: XCTestCase {
         XCTAssertEqual(step(interacting: true, scale: 1), .settled)
     }
 
-    /// Qlick Lab: a slider's frame has about as many pixels as this Mac develops in a tenth of a second.
+    /// A slider's frame has about as many pixels as this Mac develops in a tenth of a second.
     func testASlowMacDragsFewerPixels() {
         let budgets = EditorModel.dragBudgets
         XCTAssertEqual(EditorModel.dragLevel(0, secondsPerPixel: nil), 0, "Not measured yet")

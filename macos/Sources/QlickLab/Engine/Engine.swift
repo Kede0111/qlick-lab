@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// Qlick Lab: writing to a helper that has just ended (the engine's, the iPhone's) fails with an error the caller
+/// Writing to a helper that has just ended (the engine's, the iPhone's) fails with an error the caller
 /// handles (EPIPE), instead of SIGPIPE ending the lab, which is what the signal does by default. Set once, before the
 /// first helper starts.
 enum BrokenPipes {
@@ -243,12 +243,12 @@ final class EngineClient: @unchecked Sendable {
     private var sequence = 0
     /// Counts helper launches: a relaunched helper keeps nothing of the last one.
     private var launches = 0
-    /// Qlick Lab: the settings a helper reads when it starts (where proxies go, or none), as `settingsChanged` last
+    /// The settings a helper reads when it starts (where proxies go, or none), as `settingsChanged` last
     /// counted them when this one was launched.
     private var launchedSettings = 0
     private static let settingsLock = NSLock()
     nonisolated(unsafe) private static var settings = 0
-    /// Qlick Lab: a setting every helper reads at launch changed (Make proxies): each helper running is relaunched
+    /// A setting every helper reads at launch changed (Make proxies): each helper running is relaunched
     /// before its next request, so none goes on with the old one (a proxy made after "Never", say).
     static func settingsChanged() { settingsLock.withLock { settings += 1 } }
     private static var currentSettings: Int { settingsLock.withLock { settings } }
@@ -284,7 +284,7 @@ final class EngineClient: @unchecked Sendable {
             }
         }
     }
-    /// Qlick Lab: which helper, in the trace.
+    /// Which helper, in the trace.
     var label = "engine"
 
     /// The helper running now, nil if none is: a request starts a new one.
@@ -348,7 +348,7 @@ final class EngineClient: @unchecked Sendable {
         child.executableURL = paths.helper
         child.arguments = ["--data-dir", paths.data.path]
         child.standardInput = stdin; child.standardOutput = stdout; child.standardError = log
-        // Qlick Lab: where the photographs' proxies are kept (`PreviewStorage.proxyDirectory`); tests keep none.
+        // Where the photographs' proxies are kept (`PreviewStorage.proxyDirectory`); tests keep none.
         if NSClassFromString("XCTestCase") == nil {
             var environment = ProcessInfo.processInfo.environment
             if PreviewStorage.usesProxies { environment["QLICK_PROXY_DIR"] = PreviewStorage.proxyDirectory.path }
@@ -399,7 +399,7 @@ final class EngineClient: @unchecked Sendable {
         let executable = try engine.executable(in: paths)
         let work = scratch.directory.appendingPathComponent("export-\(UUID().uuidString)")
         try fm.createDirectory(at: work, withIntermediateDirectories: true)
-        // Qlick Lab: the engine's file, in the scratch folder (a HEIF is a TIFF first), then the finished one.
+        // The engine's file, in the scratch folder (a HEIF is a TIFF first), then the finished one.
         let written = ExportFinisher.engineFile(for: destination, in: work)
         temporaryFiles = [work]
         var record = ExportRecord(staging: written.path, exporter: ExportRecord.resolvedPath(executable))
@@ -452,7 +452,7 @@ final class EngineClient: @unchecked Sendable {
     }
 }
 
-/// Qlick Lab: a timed trace of the helpers' requests and the editor's steps (QLICK_RENDER_LOG=1), in milliseconds
+/// A timed trace of the helpers' requests and the editor's steps (QLICK_RENDER_LOG=1), in milliseconds
 /// since the app started.
 enum EngineTrace {
     static let on = ProcessInfo.processInfo.environment["QLICK_RENDER_LOG"] == "1"

@@ -23,7 +23,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
 
     private static let io: [String: EditGroup] = [
         "scan_film": .filmAndPaper, "no_film": .filmAndPaper,
-        "raw_white_balance": .prep,
+        "raw_white_balance": .prep, "as_shot_exposure": .prep,
         "output_gamut_compress": .lab, "input_gamut_compress": .lab,
         "photo_long_side_px": .output, "upscale_factor": .output, "output_color_space": .output, "output_cctf_encoding": .output,
         "rotate_cw": .cropAndRotation, "crop": .cropAndRotation, "crop_center": .cropAndRotation, "crop_size": .cropAndRotation,
@@ -31,13 +31,17 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
 
     /// The group of a parameter: `io` keys one by one (any not listed is
     /// the file's own), `prep` is Prep, and every other section is Lab.
+    /// How the exposure is set (the meter, the exposure as shot)
+    /// goes with Prep's exposure.
     static func of(section: String, key: String) -> EditGroup {
         switch section {
         case "io": io[key] ?? .file
         case "prep": .prep
+        case "camera" where exposureKeys.contains(key): .prep
         default: .lab
         }
     }
+    private static let exposureKeys: Set<String> = ["auto_exposure", "auto_exposure_method"]
 
     /// `target` with `groups` taken from `source`. Rating and flag aren't
     /// edits and stay.
@@ -51,7 +55,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         if groups.contains(.prep) { merged.brightnessMatch = source.brightnessMatch.map { _ in BrightnessMatch() } }
         guard case .object(let sections) = source.params else { return merged }
         for (section, values) in sections {
-            if case .object(let keys) = values, section == "io" || section == "prep" {
+            if case .object(let keys) = values, section == "io" || section == "prep" || section == "camera" {
                 for (key, value) in keys where groups.contains(of(section: section, key: key)) {
                     merged.params["\(section).\(key)"] = value
                 }

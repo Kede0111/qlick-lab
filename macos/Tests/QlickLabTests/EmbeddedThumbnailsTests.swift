@@ -3,7 +3,7 @@ import AppKit
 import XCTest
 @testable import QlickLab
 
-/// Qlick Lab: the photographs' own pictures kept on this Mac, read once.
+/// The photographs' own pictures kept on this Mac, read once.
 final class EmbeddedThumbnailsTests: XCTestCase {
     private func fixture(in dir: URL, _ name: String, width: Int = 1200, height: Int = 800) throws -> URL {
         let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: width, pixelsHigh: height, bitsPerSample: 8, samplesPerPixel: 3,

@@ -122,6 +122,11 @@ extension EditorModel {
         next.params["io.scan_film"] = .bool(films.first(where: { $0.id == next.film })?.positive ?? false)
         customFilmFormat = false
         apply(next, action: "Reset Adjustments")
+        // What's left is no longer the recipe: the film card stops naming it (undo brings it back).
+        if let item = sourceItem, let applied = appliedPreset {
+            forgetRecipe(of: [item])
+            registerRecipeUndo(item, previous: applied)
+        }
     }
     /// Puts the controls `targets` name back to their defaults, in one undo
     /// step (the ↺ on a tab's list of edits, and Reset on the tab).

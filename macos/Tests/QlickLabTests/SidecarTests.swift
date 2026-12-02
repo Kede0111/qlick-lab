@@ -206,6 +206,21 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertThrowsError(try patch.applied(to: newer))
     }
 
+    /// A recipe forgotten (Reset Edits, Recipe › None) leaves the variant naming none: its name and QLab's
+    /// reference both go. A new name also drops the reference, which named the recipe before.
+    func testForgettingARecipeDropsItsNameAndReference() throws {
+        let raw = try json(#"{"qsidecar": 1, "defaultsVersion": 1, "app": "QLab 1.4", "variants": [{"id": "v", "rating": 3, "recipe": "Portra", "recipeRef": {"id": "ID-PORTRA"}}]}"#)
+        let forgotten = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, recipe: .some(nil), defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(forgotten["variants"].array[0]["recipe"], .null)
+        XCTAssertEqual(forgotten["variants"].array[0]["recipeRef"], .null)
+        XCTAssertEqual(forgotten["variants"].array[0]["rating"], .number(3), "the rest stays")
+        let renamed = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, recipe: .some("Gold"), defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(renamed["variants"].array[0]["recipe"], .string("Gold"))
+        XCTAssertEqual(renamed["variants"].array[0]["recipeRef"], .null)
+        let untouched = try XCTUnwrap(try SidecarPatch(variant: "v", primary: true, rating: 4, defaultsVersion: 1, app: "test").applied(to: raw))
+        XCTAssertEqual(untouched["variants"].array[0]["recipeRef"]["id"], .string("ID-PORTRA"), "a change without a recipe leaves the reference")
+    }
+
     func testStoreWritesAtomicallyQueuesReadsAndRemovesEmptySidecars() async throws {
         let table = try table
         let dir = try folder()
@@ -317,12 +332,117 @@ final class SidecarFormatTests: XCTestCase {
         if case .object(var object) = defaults { object["effects"] = nil; defaults = .object(object) }
         // Nor are colourless grain, no film and the halation's highlights: kept as stored values the same way, so
         // earlier versions still read the sidecars.
-        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only",
+        // Nor is the exposure as shot (`io.as_shot_exposure`): stored with every new edit, and false for those before.
+        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev"] {
             defaults = defaults.removing(path)
         }
         let table = try SidecarDefaults.load(version: SidecarDefaults.latest, data: data)
         XCTAssertEqual(defaults, table.params, "The engine's defaults changed. Write the next table with scripts/sidecar_defaults.py and raise SidecarDefaults.latest; old photographs keep theirs.")
+    }
+
+    /// A photograph without edits develops as shot: no meter, no match (with Match camera brightness never chosen),
+    /// nothing marked as changed. Edits saved before the exposure as shot keep the meter they had and the brightness
+    /// they were made with; a new edit saves both choices, which read back the same.
+    func testNewPhotographsDevelopAsShotAndOldEditsKeepTheirs() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        UserDefaults.standard.removeObject(forKey: "autoPlaceNewImages")
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let fresh = try fixture(in: dir, "fresh.png"), old = try fixture(in: dir, "old.png")
+        // Saved by an earlier version against table 1: only its contrast, so the table's meter (on).
+        let saved = #"{"qsidecar": 1, "defaultsVersion": 1, "variants": [{"id": "a", "edits": {"film": "kodak_gold_200", "paper": "kodak_portra_endura", "params": {"prep": {"contrast": 20}}}}]}"#
+        try Data(saved.utf8).write(to: PhotoSidecar.url(for: old))
+        let store = SidecarStore()
+        let model = await model(store: store)
+        XCTAssertFalse(model.autoPlaceNewImages, "Match camera brightness is off until chosen")
+
+        model.open(fresh)
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(false))
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        XCTAssertFalse(model.matchesBrightness)
+        XCTAssertFalse(model.isModified(EditorModel.autoExposurePath))
+        XCTAssertFalse(model.isModified(EditorModel.asShotExposurePath))
+        XCTAssertEqual(InspectorEdits.brightnessCount(model), 0, "a new photograph shows no brightness edit")
+
+        model.open(old)
+        XCTAssertEqual(model.value("prep.contrast"), .number(20))
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(true), "the meter it was saved with")
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(false), "the brightness it was made with")
+        await model.flushSidecars()
+        XCTAssertEqual(try Data(contentsOf: PhotoSidecar.url(for: old)), Data(saved.utf8), "opening isn't editing")
+
+        // A new edit stores how the photograph is exposed, which table 1 doesn't say.
+        model.open(fresh)
+        model.set("prep.contrast", .number(10))
+        model.open(old)
+        await store.flush()
+        let edits = try XCTUnwrap(try store.read(photo: fresh)?.variants.first?.edits)
+        XCTAssertEqual(edits["params.camera.auto_exposure"], .bool(false))
+        XCTAssertEqual(edits["params.io.as_shot_exposure"], .bool(true))
+        model.open(fresh)
+        XCTAssertEqual(model.value(EditorModel.autoExposurePath), .bool(false))
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        XCTAssertNil(model.error)
+    }
+
+    /// Apply Auto Exposure on several photographs: the scene meter on each, from its exposure as shot, Exposure
+    /// at 0 and the match off, as one undo step; Exposure as Shot takes it back to the camera's own.
+    func testApplyAutoExposureOnSeveralIsOneUndoStep() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: true)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png"), first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+
+        undo.beginUndoGrouping()
+        model.labAuto(whiteBalance: false, exposure: .auto, to: [first, second])
+        try await waitUntil { model.libraryNote?.text == LabExposure.auto.action && model.backgroundWork == nil }
+        undo.endUndoGrouping()
+        await store.flush()
+        for photo in [first, second] {
+            let edits = try XCTUnwrap(try store.read(photo: photo)?.variants.first?.edits, photo.lastPathComponent)
+            let state = try PhotoSidecar.decodeEdits(edits, table: SidecarDefaults.load(version: 1, data: data)).state
+            XCTAssertEqual(state.params[EditorModel.autoExposurePath], .bool(true))
+            XCTAssertEqual(state.params[EditorModel.meteringPath], .string(EditorModel.autoMetering))
+            XCTAssertEqual(state.params[EditorModel.asShotExposurePath], .bool(true))
+            XCTAssertEqual(state.params["prep.exposure_ev"].double, 0)
+            XCTAssertNil(state.brightnessMatch, "the match is off")
+        }
+        XCTAssertEqual(undo.undoActionName, "Apply Auto Exposure")
+        undo.undo()
+        await store.flush()
+        XCTAssertNil(try store.read(photo: first)?.variants.first?.edits, "one step takes back every photograph")
+        XCTAssertNil(try store.read(photo: second)?.variants.first?.edits)
+        model.undoManager = nil
+    }
+
+    /// Apply Auto Exposure on the open photograph alone: an edit of its own; then Exposure as Shot takes it back.
+    func testApplyAutoExposureOnTheOpenPhotograph() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: true)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png")
+        let model = await model(store: SidecarStore())
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        XCTAssertTrue(model.matchesBrightness, "Match camera brightness chosen in Settings")
+        model.labAuto(whiteBalance: false, exposure: .auto, to: [open])
+        try await waitUntil { model.value(EditorModel.autoExposurePath) == .bool(true) }
+        XCTAssertEqual(model.value(EditorModel.meteringPath), .string(EditorModel.autoMetering))
+        XCTAssertFalse(model.matchesBrightness)
+        model.labAuto(whiteBalance: false, exposure: .asShot, to: [open])
+        try await waitUntil { model.value(EditorModel.autoExposurePath) == .bool(false) }
+        XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 0)
     }
 
     func testEachPhotographKeepsItsOwnEdits() async throws {
@@ -458,6 +578,61 @@ final class SidecarFormatTests: XCTestCase {
         model.undoManager = nil
     }
 
+    /// The film card's recipe can be taken off: Recipe › None develops the photograph as a new one (its framing
+    /// kept), Reset Edits forgets the recipe with the edits, and undo brings the recipe back each time.
+    func testRemovingOrResettingARecipeForgetsItAndUndoBringsItBack() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = try fixture(in: dir, "photo.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(photo)
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+        defer { model.undoManager = nil }
+        let recipe = dir.appendingPathComponent("Portra.qrecipe")
+        func step(_ change: () -> Void) { undo.beginUndoGrouping(); change(); undo.endUndoGrouping() }
+        func expectStoredRecipe(_ expected: JSONValue, line: UInt = #line) async throws {
+            await store.flush()
+            let stored = try XCTUnwrap(store.read(photo: photo)).raw["variants"].array.first?["recipe"] ?? .null
+            XCTAssertEqual(stored, expected, line: line)
+        }
+
+        // A recipe's look, noted as a recipe applied is, and a rotation of the photograph's own.
+        step {
+            model.chooseFilm("kodak_portra_400")
+            model.set("prep.contrast", .number(25))
+            model.set("io.rotate_cw", .number(1))
+            model.notePresetApplied(recipe)
+        }
+        XCTAssertEqual(model.appliedPreset, recipe)
+        await model.flushSidecars()
+        try await expectStoredRecipe(.string("Portra"))
+
+        // None: the lab's own development, the rotation kept, no recipe named.
+        step { model.removeRecipe() }
+        XCTAssertNil(model.appliedPreset)
+        XCTAssertEqual(model.film, model.newPhotoFilm)
+        XCTAssertEqual(model.value("prep.contrast"), model.defaultValue("prep.contrast"))
+        XCTAssertEqual(model.value("io.rotate_cw"), .number(1))
+        try await expectStoredRecipe(.null)
+        undo.undo()
+        XCTAssertEqual(model.appliedPreset, recipe)
+        XCTAssertEqual(model.film, "kodak_portra_400")
+        XCTAssertEqual(model.value("prep.contrast"), .number(25))
+        try await expectStoredRecipe(.string("Portra"))
+
+        // Reset Edits forgets it too; undo puts the file back as it was, recipe included.
+        step { model.resetEdits(of: [photo]) }
+        XCTAssertNil(model.appliedPreset)
+        await model.flushSidecars()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path), "as never edited")
+        undo.undo()
+        try await expectStoredRecipe(.string("Portra"))
+        XCTAssertEqual(model.value("prep.contrast"), .number(25))
+    }
+
     /// The automatic brightness match is no edit: opening a photograph and
     /// letting it solve writes nothing. Once the photograph has a sidecar,
     /// the solved exposure is stored, so opening it again doesn't solve.
@@ -508,6 +683,49 @@ final class SidecarFormatTests: XCTestCase {
         let edits = try XCTUnwrap(try store.read(photo: photo)?.variants.first?.edits)
         XCTAssertEqual(edits["film"], .string("dyeworks_imaginary"), "the saved film stays until another is picked")
         XCTAssertEqual(edits["params.prep.lift"], .number(6))
+    }
+
+    /// Import › Recipe: without a recipe, the film chosen at import develops the photograph (its paper with it),
+    /// and Auto Exposure applies the scene meter; nothing chosen, nothing is written. A recipe's film wins.
+    func testTheImportDevelopsWithItsFilmOrTheRecipes() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plain = try fixture(in: dir, "plain.png"), filmed = try fixture(in: dir, "filmed.png"), recipe = try fixture(in: dir, "recipe.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        let table = try SidecarDefaults.load(version: 1, data: data)
+        func state(_ photo: URL) throws -> EditState? {
+            try store.read(photo: photo)?.variants.first?.edits.map { try PhotoSidecar.decodeEdits($0, table: table).state }
+        }
+
+        XCTAssertFalse(model.labImportDevelops(plain, recipe: nil, develop: ImportDevelop()), "nothing chosen: as shot, undeveloped")
+        XCTAssertTrue(model.labWriteImported(plain, marks: ImportMarks(), recipe: nil, develop: nil))
+
+        let develop = ImportDevelop(film: "kodak_portra_400", autoExposure: true)
+        XCTAssertTrue(model.labImportDevelops(filmed, recipe: nil, develop: develop))
+        XCTAssertTrue(model.labWriteImported(filmed, marks: ImportMarks(), recipe: nil, develop: develop))
+        var given = model.plainState
+        given.film = "kodak_ektar_100"
+        XCTAssertTrue(model.labWriteImported(recipe, marks: ImportMarks(recipe: "Ektar"), recipe: given, develop: develop))
+        await store.flush()
+
+        XCTAssertNil(try state(plain))
+        let film = try XCTUnwrap(try state(filmed))
+        XCTAssertEqual(film.film, "kodak_portra_400")
+        XCTAssertEqual(film.paper, model.labImportState(film: "kodak_portra_400").paper)
+        XCTAssertEqual(film.params[EditorModel.autoExposurePath], .bool(true))
+        XCTAssertEqual(film.params[EditorModel.meteringPath], .string(EditorModel.autoMetering))
+        XCTAssertEqual(film.params[EditorModel.asShotExposurePath], .bool(true))
+        let recipes = try XCTUnwrap(try state(recipe))
+        XCTAssertEqual(recipes.film, "kodak_ektar_100", "the recipe's film wins")
+        XCTAssertEqual(recipes.params[EditorModel.autoExposurePath], .bool(true))
+        // Developed already (QLab's development beside it): kept, unless a recipe is given.
+        XCTAssertFalse(model.labImportDevelops(filmed, recipe: nil, develop: develop))
+        XCTAssertTrue(model.labImportDevelops(filmed, recipe: given, develop: develop))
+        // A film this version lacks: the film new photographs open with.
+        XCTAssertEqual(model.labImportState(film: "no_such_film").film, model.newPhotoFilm)
     }
 
     func testANewerSidecarOpensWithTheDefaultsAndIsLeftAlone() async throws {

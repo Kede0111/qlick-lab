@@ -81,7 +81,7 @@ struct ImportFrame: Identifiable, Hashable, Sendable {
     /// The time it's filed by: its own, else its file's date.
     var time: CaptureTime? { captured ?? file.modified.map { CaptureTime(file: $0) } }
     var dateFromFile: Bool { captured == nil && file.modified != nil }
-    /// Qlick Lab: the kinds of file it holds: a RAW with its JPEG is both.
+    /// The kinds of file it holds: a RAW with its JPEG is both.
     var types: Set<ImportFileType> {
         var types: Set = [ImportFileType(file)]
         if let companion { types.insert(ImportFileType(companion)) }
@@ -105,7 +105,7 @@ struct ImportFrame: Identifiable, Hashable, Sendable {
     }
 }
 
-/// Qlick Lab: the kinds of file a source holds, as the import's Type menu sorts them, in the menu's order.
+/// The kinds of file a source holds, as the import's Type menu sorts them, in the menu's order.
 enum ImportFileType: String, CaseIterable, Sendable {
     case raw, jpeg, heif, tiff, png, other
     var title: String {
@@ -175,10 +175,31 @@ enum ImportMode: String, Codable, CaseIterable, Sendable {
     }
     var help: String {
         switch self {
-        case .copy: "Copies the photographs and checks every copy. The source is left as it is."
-        case .move: "Copies and checks, then moves the source files to the Trash. Not for memory cards."
-        case .add: "Copies nothing: the photographs checked join the Archive where they lie."
+        case .copy: "Copies and checks every photograph. The source is untouched."
+        case .move: "Copies and checks, then sends the originals to the Trash. Not for memory cards."
+        case .add: "The photographs join the Archive where they are. Nothing is copied."
         }
+    }
+}
+
+extension ImportMode {
+    /// What the panel remembers for the next import: Move is never kept, so an import never sends the originals
+    /// to the Trash because of a choice made for an earlier one. Saved Settings keep it, and still ask.
+    static func remembered(_ options: ImportOptions) -> ImportOptions {
+        var options = options
+        if options.mode == .move { options.mode = .copy }
+        return options
+    }
+
+    /// The question before a Move import: the originals go to the Trash. Return is Cancel; Space never answers it.
+    static func moveConfirmation(files: Int, source: String) -> AppAlert {
+        let one = files == 1
+        return AppAlert(title: one ? "Move 1 photograph and send the original to the Trash?" : "Move \(files) photographs and send the originals to the Trash?",
+                        detail: "Each photograph is copied and checked first; then its original in “\(source)” goes to the Trash. "
+                            + "Copy leaves the originals where they are.",
+                        buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Import and Trash the Originals", role: .destructive)],
+                        defaultIndex: 0,
+                        warning: one ? "The original goes to the Trash." : "The originals go to the Trash.")
     }
 }
 
@@ -227,18 +248,27 @@ struct ImportOptions: Codable, Equatable, Sendable {
     /// The same Archive by its identity, so renaming it doesn't make a new one at the next import. Nil when the
     /// name was typed (a new Archive) or for options saved before it.
     var projectID: UUID? = nil
-    /// Each photograph's own Auto white balance and exposure under its recipe.
+    /// Auto WB: each RAW the import develops (given a recipe, or with the import's film or Auto Exposure) gets its
+    /// own white balance, as Auto White Balance gives it. The key keeps its first name, so saved settings still read.
     var balanceEach = false
-    /// Qlick Lab: a Box, or a Roll of it (`boxRollID`), the imported photographs are also put in. Optional, as every
+    /// A Box, or a Roll of it (`boxRollID`), the imported photographs are also put in. Optional, as every
     /// field added since the first options, so what was saved before still reads.
     var boxID: UUID? = nil
     var boxRollID: UUID? = nil
-    /// Qlick Lab: the card of each Folder the import makes (`RollCardFile`): the film loaded, the camera, notes.
+    /// The card of each Folder the import makes (`RollCardFile`): the film loaded, the camera, notes.
     var film: String? = nil
     var camera: String? = nil
     var notes: String? = nil
-    /// Qlick Lab: each burst (frames under 2 s apart, same camera) is stacked once imported, under its first frame.
+    /// Each burst (frames under 2 s apart, same camera) is stacked once imported, under its first frame.
     var stackBursts: Bool? = nil
+    /// Apply Auto Exposure on each photograph the import develops. Off (nil): developed as shot.
+    var autoExposure: Bool? = nil
+    /// The film stock the photographs without a recipe are developed on; nil leaves them to the film new
+    /// photographs open with (Settings › Photographs), undeveloped unless something else is chosen.
+    var developFilm: String? = nil
+
+    /// What the import develops besides recipes.
+    var develop: ImportDevelop { ImportDevelop(self) }
 
     /// The Box or Roll chosen, if any.
     var holder: Holder? {

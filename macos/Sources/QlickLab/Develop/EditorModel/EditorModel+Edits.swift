@@ -89,7 +89,10 @@ extension EditorModel {
     func restoredState(_ saved: EditState, legacy: Bool, matchSolved: Bool = false) -> EditState {
         var restored = saved
         let lensCorrection = restored.params[Self.lensCorrectionPath]
+        let asShot = restored.params[Self.asShotExposurePath]
         restored.params = defaults.restoring(restored.params, nullable: Set(catalog["nullable_paths"].array.map(\.string)))
+        // Edits from before the exposure as shot keep the brightness they were made with.
+        if asShot == .null { restored.params[Self.asShotExposurePath] = .bool(false) }
         // A session from before lens correction was developed without it.
         if legacy, lensCorrection == .null { restored.params[Self.lensCorrectionPath] = .bool(false) }
         // Sessions from before Image Size may carry the old working-resolution factor.
@@ -201,7 +204,7 @@ extension EditorModel {
         return context
     }
 
-    /// Qlick Lab: the film card shows the recipe the sidecar names (by its identifier first, the same recipe in QLab
+    /// The film card shows the recipe the sidecar names (by its identifier first, the same recipe in QLab
     /// and here, then by name), when nothing was applied to the photograph in this session.
     func rememberRecipe(of restore: SidecarRestore) {
         guard let item = sourceItem, appliedPresets[item] == nil else { return }
@@ -355,7 +358,7 @@ extension EditorModel {
     /// Edits can be copied, pasted and reset: the catalog has arrived and no
     /// crop is being drawn.
     var canChangeEdits: Bool { source != nil && hasCatalog && !cropping && !closing }
-    /// Qlick Lab: other photographs' sidecars can change without one being open (a Roll's look from the Library).
+    /// Other photographs' sidecars can change without one being open (a Roll's look from the Library).
     var canChangeOthers: Bool { hasCatalog && !cropping && !closing }
 
     /// What Copy Edits copies: the grid's current photograph, or the open one.
@@ -474,10 +477,12 @@ extension EditorModel {
         changeEdits(items, action: action, note: note, reset: reset, fromUnedited: fromUnedited, each: { _, state in transform(state) })
     }
 
-    /// Qlick Lab: as above, the change made photograph by photograph (a preset with each one's own balance).
+    /// As above, the change made photograph by photograph (a preset with each one's own balance).
     func changeEdits(_ items: [URL], action: String, note: String, reset: Bool = false, fromUnedited: Set<EditGroup>? = nil,
                              each transformItem: (URL, EditState) -> EditState) {
         guard canChangeEdits, !items.isEmpty else { return }
+        // A photograph as if never edited names no recipe either (its sidecar drops it below).
+        if reset { for item in items { appliedPresets[item] = nil } }
         let open = sourceItem
         guard sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             // Nothing is saved per photograph: only the open one changes, as any edit would.
@@ -509,6 +514,7 @@ extension EditorModel {
                         // Unedited from here on: a later edit is measured from this.
                         sidecarWrite?.cancel(); sidecarWrite = nil
                         sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: .some(nil),
+                                                      recipe: reset ? .some(nil) : nil,
                                                       defaultsVersion: context.defaultsVersion, app: Self.appVersion), for: photo)
                         context.written = nil; context.editedAtOpen = false; context.opened = Self.userEdits(state)
                         photoSidecar = context
@@ -538,7 +544,8 @@ extension EditorModel {
                     }
                 }
                 sidecars.enqueue(SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
-                                              edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion), for: photo)
+                                              edits: .some(edits), recipe: reset ? .some(nil) : nil, known: known(table),
+                                              defaultsVersion: version, app: Self.appVersion), for: photo)
             } catch {
                 unsaved = unsaved ?? "Not saved: its .qlick file can’t be changed"
             }

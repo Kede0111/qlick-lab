@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-// Qlick Lab: a DNG keeps its own rating, mark and edits in its XMP, as other
+// A DNG keeps its own rating, mark and edits in its XMP, as other
 // photo apps keep theirs, so it needs no `.qlick` file beside it. The XMP holds
 // the standard fields other apps read (`xmp:Rating`, `xmpDM:pick`), a few
 // readable ones of the lab's (film, paper, white balance, exposure) and the
@@ -35,7 +35,7 @@ enum DNGMetadata {
     static let dublinCore = "http://purl.org/dc/elements/1.1/"
     static let xmlNS = "http://www.w3.org/XML/1998/namespace"
 
-    /// Qlick Lab: the words of `raw`'s first variant, for the standard fields (`xmp:Label`, `dc:subject`, `dc:title`,
+    /// The words of `raw`'s first variant, for the standard fields (`xmp:Label`, `dc:subject`, `dc:title`,
     /// `dc:description`); nil when it has none of them.
     static func words(of raw: JSONValue?) -> PhotoWords? {
         guard let fields = raw?["variants"].array.first?.object,
@@ -251,7 +251,7 @@ enum DNGMetadata {
         let about = descriptions.first?.attribute(forLocalName: "about", uri: rdf)?.stringValue ?? ""
 
         var managed: [(String, String)] = [("Rating", xmpNS), ("pick", dynamicMediaNS), ("MetadataDate", xmpNS)]
-        // Qlick Lab: the label, keywords, title and caption are the lab's to write once it has written them (or has
+        // The label, keywords, title and caption are the lab's to write once it has written them (or has
         // them now); before that, another app's stay as they are.
         let wroteWords = packet.map { Self.words(of: Self.managed(in: $0).sidecar) != nil } ?? false
         let words = Self.words(of: raw)

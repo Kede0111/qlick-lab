@@ -30,4 +30,15 @@ import XCTest
         XCTAssertEqual(StatusText.detail(Note(text: "Not Duplicated", detail: "Settings say not to", serial: 1)), "Settings say not to")
         XCTAssertEqual(StatusText.detail(Note(text: "Picked", detail: "Not saved", count: 3, serial: 1)), "3 photographs · Not saved")
     }
+
+    /// In the Lab, a photograph that a rating or flag takes out of the filter is said to be hidden by it,
+    /// and the filter the strip follows stays in sight.
+    func testAPhotographTheFilterHidesIsSaidToBe() {
+        XCTAssertNil(EditorModel.hiddenByFilter(0, of: 1))
+        XCTAssertEqual(EditorModel.hiddenByFilter(1, of: 1), "hidden by the filter")
+        XCTAssertEqual(EditorModel.hiddenByFilter(3, of: 5), "3 hidden by the filter")
+        XCTAssertEqual(StatusText.detail(EditorModel.LibraryNote(text: "Rejected", detail: EditorModel.hiddenByFilter(4, of: 4), count: 4, serial: 1)),
+                       "4 photographs · hidden by the filter")
+        XCTAssertEqual(StatusText.filtered(shown: 4, of: 12), "Filtered · 4 of 12 ×")
+    }
 }
