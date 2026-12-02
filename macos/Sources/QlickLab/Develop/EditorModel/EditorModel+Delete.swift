@@ -200,7 +200,7 @@ extension EditorModel {
     /// duplicate that's gone gives way to its photograph.
     func restoreSidecars(_ files: [URL: JSONValue?], action: String) {
         guard let sidecars, !closing else { return }
-        // Qlick Lab: a recipe still balancing would write over what's put back.
+        // A recipe still balancing would write over what's put back.
         applyTask?.cancel()
         sidecarWrite?.cancel(); sidecarWrite = nil
         var now: [URL: JSONValue?] = [:]
@@ -212,7 +212,7 @@ extension EditorModel {
             library.reload(photo)
         }
         registerSidecarUndo(now, action: action)
-        // Qlick Lab: the recipe each one names is read again from its file as it's put back (a recipe applied or
+        // The recipe each one names is read again from its file as it's put back (a recipe applied or
         // reset, undone).
         appliedPresets = appliedPresets.filter { !files.keys.contains($0.key.photoFile) }
         if let current = selection.current, let id = current.variantID, library.duplicates[current.photoFile]?.contains(id) != true {

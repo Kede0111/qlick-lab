@@ -44,7 +44,7 @@ struct BatchOptions: Codable, Equatable, Sendable {
     var custom = "{name}_{film}"
     var existing = BatchExisting.number
     var lowMemory = false
-    /// Qlick Lab: every encoding choice (HEIF's quality, resolution, sharpening, metadata), as a single export
+    /// Every encoding choice (HEIF's quality, resolution, sharpening, metadata), as a single export
     /// makes them; a journal from before has only the fields above.
     var saveSettings: SaveSettings?
 
@@ -97,7 +97,7 @@ struct BatchItem: Codable, Equatable, Identifiable, Sendable {
     var reason: String?
     /// Where it was written.
     var written: URL?
-    /// Qlick Lab: what the file says of its development (film, paper, recipe, stars, words); nil in a journal from
+    /// What the file says of its development (film, paper, recipe, stars, words); nil in a journal from
     /// before, which then writes the rating only.
     var xmp: LabXMP?
 

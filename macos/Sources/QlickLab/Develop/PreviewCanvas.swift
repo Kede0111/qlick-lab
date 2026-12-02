@@ -24,7 +24,7 @@ struct PreviewCanvas: NSViewRepresentable {
     /// slider moves or before a discrete edit's export-size render: fitted,
     /// it's shown resampled to the screen's pixels (`FitDownscale`).
     var settled = true
-    /// Qlick Lab: the part of the photograph on screen, developed at its own pixels, and where it lies in the
+    /// The part of the photograph on screen, developed at its own pixels, and where it lies in the
     /// photograph (its pixels, from the top left): drawn over the image, which has fewer (`EditorModel.detail`).
     var detail: (image: AnyObject, rect: CGRect)?
     /// A double-click on the photograph; true if it's zoomed from fitting.
@@ -36,7 +36,7 @@ struct PreviewCanvas: NSViewRepresentable {
         scroll.hasVerticalScroller = true; scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true; scroll.scrollerStyle = .overlay
         scroll.drawsBackground = false
-        // Qlick Lab: its insets are the floating panel's room, not the window's.
+        // Its insets are the floating panel's room, not the window's.
         scroll.automaticallyAdjustsContentInsets = false
         scroll.allowsMagnification = true; scroll.minMagnification = 0.005; scroll.maxMagnification = 16
         scroll.documentView = PhotographView()
@@ -48,7 +48,7 @@ struct PreviewCanvas: NSViewRepresentable {
     func updateNSView(_ scroll: ImageScrollView, context: Context) {
         scale?.view = scroll
         scroll.canvasScale = scale
-        // Qlick Lab: the floating panel's room, set before this view existed.
+        // The floating panel's room, set before this view existed.
         if let scale, scroll.contentInsets.right != scale.trailingObstruction || scroll.contentInsets.left != scale.leadingObstruction {
             scroll.contentInsets = NSEdgeInsets(top: 0, left: scale.leadingObstruction, bottom: 0, right: scale.trailingObstruction)
             DispatchQueue.main.async { if scroll.fitting { scroll.applyZoom() } }
@@ -92,19 +92,19 @@ struct PreviewCanvas: NSViewRepresentable {
 /// zoom. A render this much smaller than the photograph looks the same on screen.
 @MainActor final class CanvasScale {
     fileprivate(set) weak var view: ImageScrollView?
-    /// Qlick Lab: the zoom changed (a pinch, a command, the window's size).
+    /// The zoom changed (a pinch, a command, the window's size).
     var changed: (() -> Void)?
-    /// Qlick Lab: the canvas scrolled or zoomed: another part of the photograph is on screen.
+    /// The canvas scrolled or zoomed: another part of the photograph is on screen.
     var moved: (() -> Void)?
     /// The part of the whole photograph on screen, as fractions of its width and height from its top left,
     /// before the crop and the turns; nil with no canvas, or with none of it on screen.
     var visiblePhotoRect: CGRect? { fixedVisible ?? (view?.documentView as? PhotographView)?.visiblePhotoRect() }
     /// Stands in for the canvas in tests, as `fixed`.
     var fixedVisible: CGRect?
-    /// Qlick Lab: the floating panel's width over the canvas's right edge. A fitted photograph keeps clear of it; a
+    /// The floating panel's width over the canvas's right edge. A fitted photograph keeps clear of it; a
     /// zoomed one runs under it and scrolls out from under it.
     var trailingObstruction: CGFloat = 0 { didSet { if trailingObstruction != oldValue { applyObstructions() } } }
-    /// Qlick Lab: the same at the left edge, for the information panel.
+    /// The same at the left edge, for the information panel.
     var leadingObstruction: CGFloat = 0 { didSet { if leadingObstruction != oldValue { applyObstructions() } } }
     private func applyObstructions() {
         guard let view else { return }
@@ -112,13 +112,13 @@ struct PreviewCanvas: NSViewRepresentable {
         view.contentView.bounds = view.contentView.constrainBoundsRect(view.contentView.bounds)
         if view.fitting { view.applyZoom() } else { view.reflectScrolledClipView(view.contentView) }
     }
-    /// Qlick Lab: the zoom tool. A click on the photograph zooms in a step there, ⌥-click out a step.
+    /// The zoom tool. A click on the photograph zooms in a step there, ⌥-click out a step.
     var loupe = false { didSet { if loupe != oldValue { refreshCursor() } } }
-    /// Qlick Lab: the white balance eyedropper: a click on the photograph balances it there.
+    /// The white balance eyedropper: a click on the photograph balances it there.
     var picking = false { didSet { if picking != oldValue { refreshCursor() } } }
     /// The eyedropper's click, as fractions of the whole photograph from its top left, before crop and turns.
     var picked: ((CGPoint) -> Void)?
-    /// Qlick Lab: the photograph's right-click menu, for a click at `point` (the document's).
+    /// The photograph's right-click menu, for a click at `point` (the document's).
     var contextMenu: ((_ point: CGPoint) -> NSMenu?)?
     /// A room covers the canvas: its pointer isn't the photograph's.
     var covered = false { didSet { if covered != oldValue { refreshCursor() } } }
@@ -179,7 +179,7 @@ struct PreviewCanvas: NSViewRepresentable {
         guard let view else { return "no view" }
         return "frame=\(view.contentView.frame) bounds=\(view.contentView.bounds) doc=\(view.documentView?.frame ?? .zero) insets=\(view.contentInsets.right) obstruction=\(trailingObstruction) mag=\(view.magnification) content=\(view.contentSize)"
     }
-    /// Qlick Lab: the scale a photograph of this size is fitted at, before it's laid out.
+    /// The scale a photograph of this size is fitted at, before it's laid out.
     func fitScale(for photo: CGSize) -> CGFloat? {
         guard let view, let window = view.window, photo.width > 0, photo.height > 0 else { return nil }
         let backing = window.backingScaleFactor
@@ -196,7 +196,7 @@ final class CenteringClipView: NSClipView {
     override func constrainBoundsRect(_ proposedBounds: NSRect) -> NSRect {
         var bounds = super.constrainBoundsRect(proposedBounds)
         guard let documentView else { return bounds }
-        // Qlick Lab: centred in the part the floating panel leaves.
+        // Centred in the part the floating panel leaves.
         let insets = enclosingScrollView?.contentInsets ?? NSEdgeInsets()
         let scale = bounds.width / max(frame.width, 1)
         let right = insets.right * scale, left = insets.left * scale
@@ -335,17 +335,17 @@ final class ImageScrollView: NSScrollView {
         reflectScrolledClipView(contentView)
     }
     override func magnify(with event: NSEvent) { fitting = false; super.magnify(with: event) }
-    /// Qlick Lab: a right-click on the photograph or beside it opens Develop's menu.
+    /// A right-click on the photograph or beside it opens Develop's menu.
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let canvasScale, !canvasScale.covered, let documentView else { return super.menu(for: event) }
         return canvasScale.contextMenu?(documentView.convert(event.locationInWindow, from: nil)) ?? super.menu(for: event)
     }
-    /// Qlick Lab: the zoom tool's click at `point` (the document's): a step in, or out with ⌥.
+    /// The zoom tool's click at `point` (the document's): a step in, or out with ⌥.
     func loupeClick(at point: CGPoint, out: Bool) {
         canvasScale?.step(in: !out, at: point)
         reportGeometry()
     }
-    /// Qlick Lab: to `ratio` screen pixels per photograph pixel about `point` (the document's; else the middle of
+    /// To `ratio` screen pixels per photograph pixel about `point` (the document's; else the middle of
     /// what's shown), or fitted when nil.
     func zoom(to ratio: CGFloat?, at point: CGPoint? = nil) {
         guard let ratio else { fitting = true; applyZoom(); return }
@@ -355,7 +355,7 @@ final class ImageScrollView: NSScrollView {
         setMagnification(min(max(ratio / backing, minMagnification), maxMagnification), centeredAt: point ?? CGPoint(x: visible.midX, y: visible.midY))
         reportGeometry()
     }
-    /// Qlick Lab: a zoom to `target` (the scroll view's magnification) that keeps `point` (the document's) where it
+    /// A zoom to `target` (the scroll view's magnification) that keeps `point` (the document's) where it
     /// is on screen; down to fitting, which it then is. Shift-drag and the wheel zoom this way.
     func zoomKeeping(_ point: CGPoint, at target: CGFloat) {
         let fit = Self.magnification(fitting: true, document: documentView?.frame.size ?? .zero, viewport: fitViewport, backingScale: window?.backingScaleFactor ?? 2)
@@ -369,7 +369,7 @@ final class ImageScrollView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
-        // Qlick Lab: scrolling zooms about the pointer (Settings › Photographs › Viewer): a mouse's wheel, with or without smooth
+        // Scrolling zooms about the pointer (Settings › Photographs › Viewer): a mouse's wheel, with or without smooth
         // scrolling, or every scroll; ⌥ always does. Its momentum is let go, so the zoom stops with the fingers.
         let mode = CanvasScale.scrollZoom
         let wheel = !event.hasPreciseScrollingDeltas && event.phase == [] && event.momentumPhase == []
@@ -412,7 +412,7 @@ final class PhotographView: NSView {
     /// resampled to the physical pixels it covers, drawn 1:1 on the pixel
     /// grid (`FitDownscale`). Hidden whenever it doesn't match the canvas.
     let sharp = CALayer()
-    /// Qlick Lab: over `photo`, the part of it on screen at its own pixels (`showDetail`), in the photograph's
+    /// Over `photo`, the part of it on screen at its own pixels (`showDetail`), in the photograph's
     /// own layer, so the crop, the straightening and the turns carry it.
     private let detail = CALayer()
     private var detailRect = CGRect.zero
@@ -476,7 +476,7 @@ final class PhotographView: NSView {
         refreshSharp()
     }
 
-    /// Qlick Lab: shows `image` over the photograph's `rect` (its pixels, from the top left), or nothing.
+    /// Shows `image` over the photograph's `rect` (its pixels, from the top left), or nothing.
     func showDetail(_ image: AnyObject?, rect: CGRect) {
         guard image !== detail.contents as AnyObject? || rect != detailRect || (image == nil) != detail.isHidden else { return }
         CATransaction.begin(); CATransaction.setDisableActions(true)
@@ -490,7 +490,7 @@ final class PhotographView: NSView {
     private func placeDetail() {
         detail.frame = CGRect(x: detailRect.minX, y: size.height - detailRect.maxY, width: detailRect.width, height: detailRect.height)
     }
-    /// Qlick Lab: the part of the whole photograph on screen, as fractions of its width and height from its top
+    /// The part of the whole photograph on screen, as fractions of its width and height from its top
     /// left, before the crop and the turns: the box around the canvas's corners, as the photograph's layer sees them.
     func visiblePhotoRect() -> CGRect? {
         guard let layer, size.width > 0, size.height > 0, let clipView = enclosingScrollView?.contentView else { return nil }
@@ -714,7 +714,7 @@ final class PhotographView: NSView {
         if #available(macOS 15.0, *) { return NSEvent.modifierFlags.contains(.option) ? .zoomOut : .zoomIn }
         return .crosshair
     }
-    /// Qlick Lab: the white balance picker's pointer, an eyedropper whose tip (bottom left) is the point sampled:
+    /// The white balance picker's pointer, an eyedropper whose tip (bottom left) is the point sampled:
     /// white with a dark edge, so it shows on any photograph.
     static let eyedropper: NSCursor = {
         let size = NSSize(width: 24, height: 24)
@@ -748,7 +748,7 @@ final class PhotographView: NSView {
         return scale.picking && !scale.spaceHeld
     }
 
-    /// Qlick Lab: where `point` (the view's) falls on the whole photograph, as fractions of its width and height
+    /// Where `point` (the view's) falls on the whole photograph, as fractions of its width and height
     /// from its top left, before the crop and the turns; nil off it.
     func photoFraction(at point: CGPoint) -> CGPoint? {
         guard let layer, size.width > 0, size.height > 0 else { return nil }
@@ -761,7 +761,7 @@ final class PhotographView: NSView {
         return fraction
     }
 
-    /// Qlick Lab: Shift-drag zooms, right in, left out, about where it began: where the press was, the zoom it
+    /// Shift-drag zooms, right in, left out, about where it began: where the press was, the zoom it
     /// started from, and the photograph's point under it.
     private var scrub: (x: CGFloat, magnification: CGFloat, point: CGPoint)?
 

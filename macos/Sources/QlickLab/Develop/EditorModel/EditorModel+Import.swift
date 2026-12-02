@@ -25,7 +25,7 @@ extension EditorModel {
             guard films.contains(where: { $0.id == film }), papers.contains(where: { $0.id == paper }) else { return nil }
             var next = base
             next.film = film; next.paper = paper; next.params = result["params"]
-            // Qlick Lab: its Develop part, with the box ticked; the import's balance and match are written after.
+            // Its Develop part, with the box ticked; the import's balance and match are written after.
             if let develop = recipeDevelop(text) { next = develop.applied(to: next, photo: base) }
             return next
         } catch {
@@ -36,7 +36,7 @@ extension EditorModel {
     /// Writes what an import decided for a photograph it just copied and checked: its rating, its mark, how it's
     /// turned and its recipe, in its sidecar (or inside a DNG, where Settings keeps them). False when nothing could
     /// be written. Queued: `labFlushSidecars` writes them.
-    /// Qlick Lab: `develop`, the import's own development (its film, Auto Exposure), when it applies to `photo`
+    /// `develop`, the import's own development (its film, Auto Exposure), when it applies to `photo`
     /// (`labImportDevelops`): on top of its recipe, or of a new photograph's state with the film chosen.
     @discardableResult func labWriteImported(_ photo: URL, marks: ImportMarks, recipe: EditState?,
                                              balance: (temperature: Double, tint: Double)? = nil, develop: ImportDevelop? = nil) -> Bool {
@@ -62,7 +62,10 @@ extension EditorModel {
                         state.params["io.raw_white_balance.tint"] = .number(balance.tint)
                     }
                 }
-                if develop?.autoExposure == true { LabExposure.auto.apply(to: &state) }
+                // A recipe applying its brightness keeps it: no auto exposure on top.
+                if develop?.autoExposure == true, recipe == nil || !recipeApplyGroups.contains(.brightness) {
+                    LabExposure.auto.apply(to: &state)
+                }
                 patch.edits = .some(PhotoSidecar.encodeEdits(state, matchSolved: false, table: table))
                 patch.known = known(table)
             } else {
@@ -73,7 +76,7 @@ extension EditorModel {
         return wrote
     }
 
-    /// Qlick Lab: a new photograph's state, developed on `film` when it's one this version has (with its paper,
+    /// A new photograph's state, developed on `film` when it's one this version has (with its paper,
     /// as choosing it in Settings › New photographs does); else on the film new photographs open with.
     func labImportState(film: String?) -> EditState {
         var state = plainState
@@ -83,7 +86,7 @@ extension EditorModel {
         return state
     }
 
-    /// Qlick Lab: whether the import develops `photo` itself: given a recipe, or with the import's own development
+    /// Whether the import develops `photo` itself: given a recipe, or with the import's own development
     /// chosen (`develop`) on a photograph that comes without one. A photograph that arrives developed (QLab's
     /// `.qsidecar`, edits already beside it) keeps its development: only a recipe given to it replaces it.
     func labImportDevelops(_ photo: URL, recipe: EditState?, develop: ImportDevelop) -> Bool {
@@ -96,7 +99,7 @@ extension EditorModel {
     @discardableResult func labFlushSidecars() async -> [URL: String] { await sidecars?.flush() ?? [:] }
 
 
-    /// Qlick Lab: keeps `savingLeft` up to date until everything is written.
+    /// Keeps `savingLeft` up to date until everything is written.
     func labWatchSaving() {
         guard savingWatch == nil, let sidecars else { return }
         savingWatch = Task { [weak self] in
@@ -128,7 +131,7 @@ extension EditorModel {
     func report(_ error: Error) { self.error = error.localizedDescription; status = "Could not complete the operation" }
 }
 
-/// Qlick Lab: what the import develops besides a recipe (Import › Recipe): the film for the photographs without one,
+/// What the import develops besides a recipe (Import › Recipe): the film for the photographs without one,
 /// and Auto Exposure and Auto WB, applied as the menus' commands apply them.
 struct ImportDevelop: Equatable, Sendable {
     /// The film stock, nil for the one new photographs open with (Settings › Photographs).

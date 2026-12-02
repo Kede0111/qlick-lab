@@ -65,9 +65,9 @@ extension EditorModel {
     /// export-size frame of a discrete edit (`quick`).
     enum RenderStep: Equatable {
         case settled, drag(CGFloat), quick(CGFloat)
-        /// Qlick Lab: a settled frame with as many pixels as the canvas shows (`fastPreview`).
+        /// A settled frame with as many pixels as the canvas shows (`fastPreview`).
         case screen(CGFloat)
-        /// Qlick Lab: the part of the photograph on screen at its own pixels, zoomed in on a large one (`detail`).
+        /// The part of the photograph on screen at its own pixels, zoomed in on a large one (`detail`).
         case detail
         var interactiveScale: CGFloat? {
             switch self { case .settled, .detail: nil; case .drag(let scale), .quick(let scale), .screen(let scale): scale }
@@ -90,27 +90,27 @@ extension EditorModel {
                                        showsFinishedFrame: Bool, quickFrameDone: Bool, reusesHelperOutput: Bool,
                                        screenPreview: Bool = false, dragBudget: Double = dragPixelBudget) -> RenderStep {
         let scale = screenScale.flatMap { $0 > 0 && $0 < 1 ? $0 : nil }
-        // Qlick Lab: zoomed in, a slider's frames are a few megapixels all the same, shown enlarged until it's let go:
+        // Zoomed in, a slider's frames are a few megapixels all the same, shown enlarged until it's let go:
         // a whole photograph per frame never keeps up with the hand (nor its white balance).
         if interacting, screenPreview, framePixels > 0 {
             let budget = CGFloat((dragBudget / framePixels).squareRoot())
             if budget < 1, (screenScale ?? 1) > budget { return .drag(budget) }
         }
         if interacting { return scale.map(RenderStep.drag) ?? .settled }
-        // Qlick Lab: fitted in the window, the settled frame is the screen's too; zoomed in, the photograph's.
+        // Fitted in the window, the settled frame is the screen's too; zoomed in, the photograph's.
         if screenPreview, let scale, scale <= screenPreviewMaximumScale { return .screen(scale) }
         guard let scale, !showsFinishedFrame, !quickFrameDone, !reusesHelperOutput,
               framePixels >= quickFrameMinimumPixels,
               Double(scale * scale) <= quickFrameMaximumPixelFraction else { return .settled }
         return .quick(scale)
     }
-    /// Qlick Lab: the most pixels a slider's frame develops (zoomed in, or under a large canvas).
+    /// The most pixels a slider's frame develops (zoomed in, or under a large canvas).
     nonisolated static let dragPixelBudget = 6_000_000.0
     /// The fewest, on the slowest Mac: about 1250 pixels wide.
     nonisolated static let dragPixelFloor = 1_000_000.0
     /// How long a slider's frame may take for the photograph to follow the hand.
     nonisolated static let dragFrameTarget = 0.1
-    /// Qlick Lab: the budgets a slider's frame can have, each about 1.4 times fewer pixels than the one before. A
+    /// The budgets a slider's frame can have, each about 1.4 times fewer pixels than the one before. A
     /// fast Mac keeps the first; a slow one goes down them until a frame takes about `dragFrameTarget`, and shows
     /// it enlarged until the slider is let go, rather than the same frame three times a second. In steps, and kept
     /// (`dragLevel`) until the rate has clearly moved: every change of size resamples the photograph once.
@@ -186,7 +186,7 @@ extension EditorModel {
             guard revision == currentRevision, generation == sourceGeneration else { return scheduleRender() }
         }
         let buffer = engine.directory.appendingPathComponent("preview.rgba")
-        // Qlick Lab: Show mask goes to this render alone, never into the edits.
+        // Show mask goes to this render alone, never into the edits.
         let masked = showsHalationMask
         var params = snapshot.params
         if masked { params["film_render.halation.show_mask"] = .bool(true) }
@@ -208,13 +208,13 @@ extension EditorModel {
         let placeholderShown = placeholderFor.map { $0.generation == generation && !$0.kept } == true
         let screenScale = !firstFrame ? canvasScale.screenPixelsPerPhotoPixel
             : canvasScale.fixed ?? (placeholderShown ? canvasScale.screenPixelsPerPhotoPixel : nil)
-                // Qlick Lab: no placeholder laid out yet: the scale the photograph will be fitted at.
+                // No placeholder laid out yet: the scale the photograph will be fitted at.
                 ?? (fastPreview && fitImage ? canvasScale.fitScale(for: decodedFor?.generation == generation && decodedFor?.size != .zero
                     ? decodedFor?.size ?? .zero : placeholderSize) : nil)
                 // Nor laid out: a screen's worth, made sharper once the canvas says (`canvasScaleChanged`).
                 ?? (fastPreview && fitImage ? Self.screenWorth(decodedFor?.generation == generation ? decodedFor?.size ?? placeholderSize : placeholderSize) : nil)
         let frameSize = !firstFrame ? imageSize : decodedFor?.generation == generation ? decodedFor?.size ?? .zero : .zero
-        // Qlick Lab: a placeholder smaller than the photograph (the camera's preview) is laid out at its own size:
+        // A placeholder smaller than the photograph (the camera's preview) is laid out at its own size:
         // the canvas's scale is then per pixel of the placeholder, not of the photograph.
         let placeholderRatio = firstFrame && fastPreview && placeholderShown && frameSize.width > 0 && placeholderSize.width > 0
             ? min(max(placeholderSize.width, placeholderSize.height) / max(frameSize.width, frameSize.height), 1) : 1
@@ -224,7 +224,7 @@ extension EditorModel {
             showsFinishedFrame: showsFinishedFrame, quickFrameDone: quickStep == frame,
             reusesHelperOutput: helperOutput.map { $0.key == reuseKey && $0.launch == engine.runningLaunch } ?? false,
             screenPreview: fastPreview, dragBudget: Self.dragBudgets[dragLevel])
-        // Qlick Lab: zoomed in on a large photograph: the part on screen at its own pixels first, then the
+        // Zoomed in on a large photograph: the part on screen at its own pixels first, then the
         // screen's frame under it (the histogram's, the grid's, and what shows around when the canvas moves).
         var region: CGRect?
         if step == .settled, fastPreview, !firstFrame, !cropping, original == nil, noDetailFor != frame,
@@ -245,7 +245,7 @@ extension EditorModel {
         }
         if let interactiveScale {
             command["interactive_scale"] = .number(Double(interactiveScale))
-            // Qlick Lab: the photograph's size is known (its kept develop, or its decode): a RAW read for the
+            // The photograph's size is known (its kept develop, or its decode): a RAW read for the
             // first time is read only as large as this frame.
             let known = frameSize != .zero ? frameSize : placeholderFor?.generation == generation && placeholderFor?.kept == true ? placeholderSize : .zero
             if known != .zero { command["read_long_side"] = .number((max(known.width, known.height) * interactiveScale).rounded(.up)) }
@@ -353,7 +353,7 @@ extension EditorModel {
                     renderID = id; previewCurrent = true; hideActivity()
                     showingCachedPreview = false
                     prepareBalanceSoon()
-                    // Qlick Lab: opened before its turn in an Auto White Balance batch: its own, now.
+                    // Opened before its turn in an Auto White Balance batch: its own, now.
                     applyPendingAutoBalance()
                     renderAtExportSize = reply.exportResolution && !masked
                     renderOnGPU = ExportEngine.ranOnGPU(backend: reply.backend)
@@ -387,7 +387,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: the eyedropper's click: the helper finds the temperature and tint that make the photograph
+    /// The eyedropper's click: the helper finds the temperature and tint that make the photograph
     /// neutral there, and the balance becomes Custom at them, as one undoable step.
     func pickWhiteBalance(at point: CGPoint) {
         guard isRaw, let source, let engine, canChangeEdits else { NSSound.beep(); return }
@@ -411,7 +411,7 @@ extension EditorModel {
     }
 
 
-    /// Qlick Lab: once a RAW's first frame is in, the helper reads it again in Daylight, reduced, and fits As Shot
+    /// Once a RAW's first frame is in, the helper reads it again in Daylight, reduced, and fits As Shot
     /// as a matrix (`prepare_balance`): from then on every canvas-size frame takes its white balance from a matrix,
     /// so no slider waits for the RAW. Its answer is As Shot's and Auto's temperature and tint in the engine's own
     /// terms, so the sliders start where the photograph is and Auto lands where it says.
@@ -452,7 +452,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: the canvas shows more pixels than the settled frame has (zoomed in, or a larger window):
+    /// The canvas shows more pixels than the settled frame has (zoomed in, or a larger window):
     /// develops it again at that size, or whole past `screenPreviewMaximumScale`.
     func canvasScaleChanged() {
         if holdingOriginal { loadOriginalDetail(after: .milliseconds(160)) }
@@ -473,7 +473,7 @@ extension EditorModel {
         }
     }
 
-    /// Qlick Lab: the canvas scrolled while a detail shows: once it has stopped, the part now on screen is
+    /// The canvas scrolled while a detail shows: once it has stopped, the part now on screen is
     /// developed if the detail hasn't all of it. Until then the image shows there, with fewer pixels.
     func canvasMoved() {
         if holdingOriginal { loadOriginalDetail(after: .milliseconds(120)) }
@@ -491,7 +491,7 @@ extension EditorModel {
     }
 
 
-    /// Qlick Lab: the frame came at once from a smaller source than the canvas shows (a photograph's proxy under a
+    /// The frame came at once from a smaller source than the canvas shows (a photograph's proxy under a
     /// large canvas, or zoomed in) while the helper reads a larger one on a thread of its own (`refining`). Asks
     /// for the frame again in a moment: the same one for almost nothing while the read goes on, the sharper one
     /// once it's in. An edit or a drag meanwhile develops by itself, and its frame says whether to ask again.

@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import SwiftUI
 
-/// Qlick Lab: the Recipes room's "iPhone · QLab" section, while an iPhone with QLab is plugged in: its recipes beside
+/// The Recipes room's "iPhone · QLab" section, while an iPhone with QLab is plugged in: its recipes beside
 /// the lab's, how each stands, and what can be done with it, one recipe at a time (`PhoneRecipes`).
 struct PhoneRecipesPanel: View {
     let model: EditorModel
@@ -39,7 +39,7 @@ struct PhoneRecipesPanel: View {
                     recipes.refresh(device, model: model)
                 }
                 .buttonStyle(QPillButtonStyle()).disabled(recipes.busy != nil)
-                .help("Reads the iPhone’s recipes again. Drag a recipe here to send it to the iPhone; drag one of the iPhone’s among the lab’s to bring it to the Mac")
+                .help("Read the iPhone’s recipes again. Drag recipes between the lists to send them")
             }
             .padding(.horizontal, 16).frame(height: 36)
             if open, !recipes.rows.isEmpty {
@@ -121,24 +121,24 @@ private struct PhoneRecipeLine: View {
         switch row.status {
         case .onlyPhone:
             Button("Bring to the Mac") { recipes.bringToMac(row, model: model) }.buttonStyle(QPillButtonStyle(active: true))
-                .help("Adds it to the lab’s recipes, as the same recipe (its identifier)")
+                .help("Add it to the lab’s recipes")
             more { delete }
         case .onlyMac:
             Button("Send to the iPhone") { recipes.sendToPhone(row, model: model) }.buttonStyle(QPillButtonStyle())
-                .help("Puts it in QLab’s recipes; QLab shows it when it next comes to the front")
+                .help("Send it to QLab")
         case .same:
             more { delete }
         case .changedOnPhone:
             Button("Update the Mac") { recipes.bringToMac(row, model: model) }.buttonStyle(QPillButtonStyle(active: true))
-                .help("The Mac’s recipe becomes the iPhone’s, its name included")
+                .help("Replace the iPhone’s with the Mac’s")
             more { sendInstead; keepBoth; Divider(); delete }
         case .changedOnMac:
             Button("Update the iPhone") { recipes.sendToPhone(row, model: model) }.buttonStyle(QPillButtonStyle(active: true))
-                .help("The iPhone’s recipe becomes the Mac’s, its name included")
+                .help("Replace the Mac’s with the iPhone’s")
             more { bringInstead; keepBoth; Divider(); delete }
         case .changedOnBoth, .different:
             Button("Keep Both") { recipes.keepBoth(row, model: model) }.buttonStyle(QPillButtonStyle())
-                .help("Brings the iPhone’s to the Mac as a recipe of its own, “(iPhone)” after its name")
+                .help("Keep both: the iPhone’s arrives as “(iPhone)”")
             more { bringInstead; sendInstead; Divider(); delete }
         }
     }

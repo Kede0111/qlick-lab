@@ -50,7 +50,7 @@ extension EditorModel {
         apply(next, action: "Change Adjustment")
     }
     func resetValue(_ path: String) { set(path, defaults[path]) }
-    /// Qlick Lab: an edit of several parameters at once (`setParams`).
+    /// An edit of several parameters at once (`setParams`).
     func labApplyState(_ next: EditState) { apply(next, action: "Change Adjustment") }
     func number(_ path: String, range: ClosedRange<Double>, step: Double) -> Binding<Double> {
         Binding(get: { self.value(path).double }, set: { self.set(path, .number(Self.snap($0, to: range, step: step))) })

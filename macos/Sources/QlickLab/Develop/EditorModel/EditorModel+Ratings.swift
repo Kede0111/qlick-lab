@@ -47,7 +47,7 @@ extension EditorModel {
         changeLibrary(action: "Flag", targets: targets) { $0.flag = flag } note: { Self.flagText($0.flag) }
     }
 
-    /// Qlick Lab: the colour label of what rating commands act on; nil takes it off.
+    /// The colour label of what rating commands act on; nil takes it off.
     func setLabel(_ label: ColorLabel?, targets: [URL]? = nil) {
         changeLibrary(action: "Colour Label", targets: targets) { $0.label = label } note: { summary in
             summary.label.map { LabelNames.name($0) } ?? "No Label"
@@ -120,7 +120,7 @@ extension EditorModel {
         }
         if queued { flushLibraryChanges() }
         let text = targets.count == 1 ? note(last) : many ?? note(last)
-        // Qlick Lab: a photograph the filter now leaves out leaves the strip and the grid; the note says why, so it
+        // A photograph the filter now leaves out leaves the strip and the grid; the note says why, so it
         // doesn't seem to have vanished (the filter is the app's, for every Archive and Box).
         let hidden = library.filter.active ? targets.filter { !library.filter.includes(library.summary(for: $0)) }.count : 0
         libraryNote = LibraryNote(text: text, detail: unsaved ?? Self.hiddenByFilter(hidden, of: targets.count), count: targets.count,
@@ -129,7 +129,7 @@ extension EditorModel {
         registerLibraryUndo(befores, from: libraryView, to: view, action: action)
     }
 
-    /// Qlick Lab: the note's reason when a rating or flag takes photographs out of the filter: "hidden by the filter",
+    /// The note's reason when a rating or flag takes photographs out of the filter: "hidden by the filter",
     /// or "3 hidden by the filter" when only some of those changed are. Nil when none is.
     static func hiddenByFilter(_ hidden: Int, of count: Int) -> String? {
         guard hidden > 0 else { return nil }

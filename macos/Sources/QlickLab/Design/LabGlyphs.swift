@@ -185,7 +185,7 @@ enum LabGlyph: String, CaseIterable, Sendable {
             }
 
         case .dropCanister:
-            // Qlick Lab: the place Rolls are dropped ("Drop Rolls here"): the lab's own cartridge, traced from a drawing (800 × 560, scaled onto the grid):
+            // The place Rolls are dropped ("Drop Rolls here"): the lab's own cartridge, traced from a drawing (800 × 560, scaled onto the grid):
             // the spool's knob on top only, two flanged caps, the seam, the film out at the right with its perforations,
             // the leader's lower half cut away in an S.
             let k: CGFloat = 22 / 715
@@ -376,7 +376,7 @@ enum LabGlyph: String, CaseIterable, Sendable {
     private func cartridge(_ g: Grid, line: ((inout Path) -> Void) -> Void, x: CGFloat) {
         line { p in
             p.addRoundedRect(in: g.r(x + 2.8, 2.5, 2.8, 2), cornerSize: CGSize(width: g.s * 0.5, height: g.s * 0.5))
-            // Qlick Lab: one spool end only, on top, as a real 135 cartridge; the bottom is its flat cap.
+            // One spool end only, on top, as a real 135 cartridge; the bottom is its flat cap.
             p.addRoundedRect(in: g.r(x + 0.5, 4.5, 7.6, 17), cornerSize: CGSize(width: g.s * 1.2, height: g.s * 1.2))
             p.move(to: g.p(x + 0.5, 7)); p.addLine(to: g.p(x + 8.1, 7))
             p.move(to: g.p(x + 0.5, 19)); p.addLine(to: g.p(x + 8.1, 19))

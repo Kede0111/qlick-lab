@@ -35,14 +35,14 @@ extension URL {
 /// What the film strip shows of a photograph or duplicate: its variant's
 /// rating and flag, and whether it has edits.
 struct LibrarySummary: Equatable, Sendable {
-    /// Qlick Lab: as drawn with the pencil's marks hidden (View › Pencil Marks): no ring, no cross.
+    /// As drawn with the pencil's marks hidden (View › Pencil Marks): no ring, no cross.
     var unmarked: LibrarySummary { var summary = self; summary.flag = nil; return summary }
     var rating = 0
     var flag: PhotoSidecar.Flag?
     var edited = false
     /// Why its sidecar isn't used (unreadable, from a newer version).
     var problem: String?
-    /// Qlick Lab: its colour label, keywords, title and caption.
+    /// Its colour label, keywords, title and caption.
     var words = PhotoWords()
     var label: ColorLabel? {
         get { words.label }
@@ -92,7 +92,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         /// At least this many stars, 1 to 5.
         case atLeast(Int)
         case unrated
-        /// Qlick Lab: at most this many stars (≤); and exactly this many.
+        /// At most this many stars (≤); and exactly this many.
         case atMost(Int)
         case exactly(Int)
     }
@@ -102,16 +102,16 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     /// The flags shown; empty shows every one.
     var flags: Set<Flag> = []
     var editedOnly = false
-    /// Qlick Lab: the colour labels shown (and those without one, with `unlabelled`); none chosen shows every one.
+    /// The colour labels shown (and those without one, with `unlabelled`); none chosen shows every one.
     var labels: Set<ColorLabel> = []
     var unlabelled = false
-    /// Qlick Lab: only the photographs with this keyword.
+    /// Only the photographs with this keyword.
     var keyword: String?
-    /// Qlick Lab: the search over the sheet (`PhotoQuery`: words and fields such as `iso:>800`).
+    /// The search over the sheet (`PhotoQuery`: words and fields such as `iso:>800`).
     var search = ""
-    /// Qlick Lab: the period they were taken in: `2026`, `2026-09`, `2026-09-19`, or `last:30` (days).
+    /// The period they were taken in: `2026`, `2026-09`, `2026-09-19`, or `last:30` (days).
     var period: String?
-    /// Qlick Lab: only the photographs of this film (loaded or developed on), camera or lens, as their files and cards
+    /// Only the photographs of this film (loaded or developed on), camera or lens, as their files and cards
     /// name them.
     var film: String?
     var camera: String?
@@ -144,7 +144,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         lens = try container.decodeIfPresent(String.self, forKey: .lens)
     }
 
-    /// Qlick Lab: what the filter asks of more than the marks (the search, the period, film, camera, lens), as rules
+    /// What the filter asks of more than the marks (the search, the period, film, camera, lens), as rules
     /// over each photograph's record (`PhotoRecord`); empty when it asks nothing of them.
     var recordRules: RuleGroup {
         var group = PhotoQuery.parse(search, label: LabState.labelWord)
@@ -158,7 +158,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         return group
     }
 
-    /// Qlick Lab: the filter as a Smart Roll's rules: the marks, then the rest (`recordRules`).
+    /// The filter as a Smart Roll's rules: the marks, then the rest (`recordRules`).
     var asRules: RuleGroup {
         var group = recordRules
         var marks: [SmartRule] = []
@@ -295,7 +295,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
 
     /// Reads `photo`'s sidecar again now, pending writes included: after the
     /// app changed it in ways the summaries can't follow (duplicates, edits).
-    /// Qlick Lab: the photographs' sidecars as they now are, already read (by whoever changed them): one change
+    /// The photographs' sidecars as they now are, already read (by whoever changed them): one change
     /// for all of them, without reading the disk here.
     func update(_ reads: [URL: [LibraryItemRead]]) {
         guard !reads.isEmpty else { return }
@@ -309,7 +309,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         if looks != before { looksChanged?() }
     }
 
-    /// Qlick Lab: `reload` for several photographs, with one change at the end: a preset on thousands of frames
+    /// `reload` for several photographs, with one change at the end: a preset on thousands of frames
     /// doesn't recount the whole folder for each one.
     func reload(_ photos: [URL]) {
         let callback = looksChanged
@@ -386,7 +386,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     func shown(current: URL?) -> [PhotoFile] {
         let items = items
         guard filter.active else { return items }
-        // Qlick Lab: the search, the period, film, camera and lens ask the photograph's record (`LabState.record`).
+        // The search, the period, film, camera and lens ask the photograph's record (`LabState.record`).
         let rules = filter.recordRules
         let records = rules.isEmpty ? nil : recordFilter
         return items.filter { item in
@@ -394,13 +394,13 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         }
     }
 
-    /// Qlick Lab: whether a photograph meets rules over its record (its file's facts, its folder's card…).
+    /// Whether a photograph meets rules over its record (its file's facts, its folder's card…).
     @ObservationIgnored var recordFilter: ((URL, RuleGroup) -> Bool)?
 
     /// An active filter is waiting for sidecars still being read.
     var filtering: Bool { filter.active && (loading || !summariesLoaded) }
 
-    /// Qlick Lab: no folder open any more (its project was removed from the catalogue).
+    /// No folder open any more (its project was removed from the catalogue).
     func close() {
         directory = nil
         files = []; sidecarFiles = [:]; duplicates = [:]; summaries = [:]; looks = [:]
@@ -428,8 +428,8 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         let (requests, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         rescans[id] = continuation
         // Armed before the first listing, so arrivals during it aren't missed.
-        // Qlick Lab: a list (a whole project, a selection) follows each of its folders.
-        // Qlick Lab: a folder on a disk that doesn't answer isn't followed (`VolumeReach`).
+        // A list (a whole project, a selection) follows each of its folders.
+        // A folder on a disk that doesn't answer isn't followed (`VolumeReach`).
         // Made off the main thread: a stream asks the disk for each folder's real path.
         let folders = PhotoFolder.folders(of: directory)
         let watchers = await Task.detached(priority: .userInitiated) {

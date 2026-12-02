@@ -11,7 +11,7 @@ struct PhotoFacts: Equatable, Sendable {
     var aperture: Double?
     /// Millimetres.
     var focalLength: Double?
-    // Qlick Lab: what the caption can also show (View › Caption).
+    // What the caption can also show (View › Caption).
     var lens: String?
     var date: Date?
     /// As the photograph stands, turned as its orientation says.
@@ -82,7 +82,7 @@ struct PhotoFacts: Equatable, Sendable {
     /// The caption's items, in order.
     var items: [String] { items(CaptionOptions.standard) }
 
-    /// Qlick Lab: the items chosen in View › Caption, in the caption's order. The file name isn't one: it has its
+    /// The items chosen in View › Caption, in the caption's order. The file name isn't one: it has its
     /// own place at the right.
     func items(_ fields: Set<CaptionField>) -> [String] {
         var items: [String] = []
@@ -112,7 +112,7 @@ struct PhotoCaption: View {
     let facts: PhotoFacts?
     let fileName: String
     let portrait: Bool
-    /// Qlick Lab: what it shows, and whether it shows at all (View › Caption).
+    /// What it shows, and whether it shows at all (View › Caption).
     var options = CaptionOptions()
     @Environment(\.sheetInk) private var ink
 

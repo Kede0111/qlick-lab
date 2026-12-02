@@ -34,7 +34,7 @@ extension LabState {
                 // Undone, it can be done again.
                 self.registerUndo(name, from: before, to: after)
                 self.libraryChanged()
-                // Qlick Lab: the status line says which of the catalogue's gestures was undone: in the Lab, ⌘Z comes
+                // The status line says which of the catalogue's gestures was undone: in the Lab, ⌘Z comes
                 // to it once the photograph's own steps are spent.
                 self.note(undoing ? "Undone" : "Redone", name)
             }
@@ -89,7 +89,7 @@ extension LabState {
             if !urls.isEmpty { importFolders(urls, into: archive) }
             return
         }
-        // Qlick Lab: folders from the Finder on the Archives' heading: an Archive of them, the photographs where they are.
+        // Folders from the Finder on the Archives' heading: an Archive of them, the photographs where they are.
         if case .newArchive(let folders, let from) = action, folders.isEmpty {
             let dirs = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }.map(\.path)
             guard !dirs.isEmpty else { return }
@@ -198,7 +198,7 @@ extension LabState {
         guard !new.isEmpty else { return note("Already There", "in “\(projects.shortName(holder) ?? "")”") }
         if undoable("Add \(Self.title(new.count)) to Box", { projects.addFrames(new, to: holder); return true }) {
             note("Added", "\(photographs(new.count)) to “\(projects.shortName(holder) ?? "")”")
-            // Qlick Lab: with "One film stock per Roll", what goes into a Roll takes its look.
+            // With "One film stock per Roll", what goes into a Roll takes its look.
             if Self.oneStockPerRoll, case .roll(let id, let box) = holder, let look = projects.boxRoll(id, in: box)?.roll.look {
                 model.labApplyLook(look, to: new)
             }

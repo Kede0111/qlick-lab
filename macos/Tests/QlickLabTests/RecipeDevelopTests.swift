@@ -1,7 +1,7 @@
 import XCTest
 @testable import QlickLab
 
-/// Qlick Lab: a recipe's Develop part, saved beside spektrafilm's settings and applied with the box ticked.
+/// A recipe's Develop part, saved beside spektrafilm's settings and applied with the box ticked.
 @MainActor final class RecipeDevelopTests: XCTestCase {
     private func state(highlights: Double, exposure: Double, match: Bool, temperature: Double) -> EditState {
         var state = EditState()

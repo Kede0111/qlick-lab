@@ -82,7 +82,7 @@ struct ImportLoupe: View {
                 if developing { ProgressView().controlSize(.mini) }
                 else if developed == nil { Text("couldn’t be developed").font(.system(size: 11)).foregroundStyle(Theme.warn).lineLimit(1) }
                 Button(session.splitBefore ? "Recipe Only" : "Camera | Recipe") { session.splitBefore.toggle() }.buttonStyle(QPillButtonStyle())
-                    .help("The camera’s rendering beside the recipe’s, or the recipe’s alone (\\)")
+                    .help("The camera’s rendering beside the recipe’s, or alone (\\)")
             } else if let development {
                 Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
                 Label(development.recipe ?? development.name ?? "Developed in QLab", systemImage: development.recipe == nil ? "iphone" : "flask")
@@ -91,11 +91,11 @@ struct ImportLoupe: View {
                 if developing { ProgressView().controlSize(.mini) }
                 else if developed == nil { Text("couldn’t be developed").font(.system(size: 11)).foregroundStyle(Theme.warn).lineLimit(1) }
                 Button(session.splitBefore ? "QLab Only" : "Camera | QLab") { session.splitBefore.toggle() }.buttonStyle(QPillButtonStyle())
-                    .help("The camera’s rendering beside QLab’s development, or QLab’s alone (\\)")
+                    .help("The camera’s rendering beside QLab’s, or alone (\\)")
             } else {
                 Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
                 Text("Camera’s rendering").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                    .help("The preview the camera wrote into the file. Give the frame a recipe to see it developed.")
+                    .help("The camera’s preview. Give the frame a recipe to see it developed.")
             }
             Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
             Button(session.included(frame.id) ? "Imported" : "Left Out") { session.clickCheck(frame.id) }

@@ -31,7 +31,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
 
     /// The group of a parameter: `io` keys one by one (any not listed is
     /// the file's own), `prep` is Prep, and every other section is Lab.
-    /// Qlick Lab: how the exposure is set (the meter, the exposure as shot)
+    /// How the exposure is set (the meter, the exposure as shot)
     /// goes with Prep's exposure.
     static func of(section: String, key: String) -> EditGroup {
         switch section {

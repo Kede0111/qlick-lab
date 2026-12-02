@@ -52,7 +52,7 @@ import XCTest
         XCTAssertEqual(clicks, [false, true])
     }
 
-    /// Qlick Lab: a double-click on the fitted photograph zooms to 1:1 where it was, and a second fits it again.
+    /// A double-click on the fitted photograph zooms to 1:1 where it was, and a second fits it again.
     func testADoubleClickZoomsToOneToOneWhereItWas() {
         let scroll = ImageScrollView(frame: NSRect(origin: .zero, size: viewport))
         scroll.allowsMagnification = true; scroll.minMagnification = 0.005; scroll.maxMagnification = 16

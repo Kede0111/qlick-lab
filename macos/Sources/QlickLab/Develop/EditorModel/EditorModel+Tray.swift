@@ -122,7 +122,7 @@ extension EditorModel {
         next.params["io.scan_film"] = .bool(films.first(where: { $0.id == next.film })?.positive ?? false)
         customFilmFormat = false
         apply(next, action: "Reset Adjustments")
-        // Qlick Lab: what's left is no longer the recipe: the film card stops naming it (undo brings it back).
+        // What's left is no longer the recipe: the film card stops naming it (undo brings it back).
         if let item = sourceItem, let applied = appliedPreset {
             forgetRecipe(of: [item])
             registerRecipeUndo(item, previous: applied)

@@ -497,7 +497,7 @@ struct InkRule: View {
     var body: some View { Rectangle().fill(Theme.line).frame(height: 1).accessibilityHidden(true) }
 }
 
-/// Qlick Lab: the panels whose sections fold (Develop, Print), by name: a section's head then folds and opens it,
+/// The panels whose sections fold (Develop, Print), by name: a section's head then folds and opens it,
 /// ⌥-click opens it alone, and its menu opens or folds them all. Which are folded is remembered.
 @MainActor @Observable final class InkFolds {
     static let shared = InkFolds()
@@ -543,7 +543,7 @@ struct InkSection<Content: View>: View {
     var edited = false
     /// Struck through in pencil with "— skipped" after it (scanning the film).
     var skipped: String? = nil
-    /// Qlick Lab: the section's on/off switch, if it has one: off, its rows fade and keep their settings.
+    /// The section's on/off switch, if it has one: off, its rows fade and keep their settings.
     var enabled: Binding<Bool>? = nil
     @ViewBuilder let content: Content
     @Environment(\.inkFoldPanel) private var panel
@@ -574,7 +574,7 @@ struct InkSection<Content: View>: View {
                         TickBox(on: enabled.wrappedValue)
                             .contentShape(Rectangle().inset(by: -8))
                             .onTapGesture { enabled.wrappedValue.toggle() }
-                            .help("Turns \(title) on or off, keeping its settings.")
+                            .help("Turns \(title) on or off")
                             .accessibilityRepresentation { Toggle("\(title) on", isOn: enabled) }
                     }
                 }
@@ -594,7 +594,7 @@ struct InkSection<Content: View>: View {
                         Button("Fold All Sections") { withAnimation(.snappy(duration: 0.2)) { InkFolds.shared.setAll(panel, open: false) } }
                     }
                 }
-                .help(folds ? "Click to fold or open; ⌥-click to open this one alone" : "")
+                .help(folds ? "⌥-click to open this one alone" : "")
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(folds ? [.isHeader, .isButton] : .isHeader)
                 .accessibilityValue([edited ? "Edited" : nil, folds ? (open ? "Open" : "Folded") : nil].compactMap { $0 }.joined(separator: ", "))
@@ -679,7 +679,7 @@ struct InkModule<Content: View>: View {
                         .contentShape(Rectangle().inset(by: -8))
                         .onTapGesture { enabled.wrappedValue.toggle() }
                         .opacity(skipped ? 0.4 : 1)
-                        .help("Turns \(title) on or off, keeping its settings.")
+                        .help("Turns \(title) on or off")
                         .accessibilityRepresentation { Toggle("\(title) on", isOn: enabled) }
                 }
             }
@@ -711,9 +711,9 @@ struct MoreLine: View {
     let text: String
     /// "…" for a line that shows more; a line that hides them goes without.
     var ellipsis = true
-    var help = "Shows them here. View › Show All Controls shows every control."
+    var help = "Shows the other controls."
     let action: () -> Void
-    static let hideHelp = "Folds them away again. A setting that you or a recipe changed always shows."
+    static let hideHelp = "Hides them again. Changed settings always show."
     @State private var hovered = false
 
     var body: some View {

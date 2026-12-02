@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import AppKit
 
-/// Qlick Lab: Locate Folder. A Folder of an Archive that's offline (its disk taken out) or not found (moved, renamed)
+/// Locate Folder. A Folder of an Archive that's offline (its disk taken out) or not found (moved, renamed)
 /// is pointed at where its photographs are now: another disk holding the same copy, the disk under another name, the
 /// folder moved in the Finder. The lab checks that the folder chosen holds the photographs it knows there (by their
 /// names, the folders under it included), says how many it found, and moves every path it keeps there (`relocate`);

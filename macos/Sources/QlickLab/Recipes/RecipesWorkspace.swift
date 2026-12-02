@@ -18,7 +18,7 @@ struct RecipesWorkspace: View {
     /// The recipe being dragged to another place (Custom Order).
     @State private var dragged: URL?
     @State private var name = ""
-    /// Qlick Lab: an iPhone's QLab recipes, while one is plugged in.
+    /// An iPhone's QLab recipes, while one is plugged in.
     private var phoneRecipes: PhoneRecipes { model.lab.importer.phones.recipes }
 
     private var lab: LabState { model.lab }
@@ -45,15 +45,15 @@ struct RecipesWorkspace: View {
                     Text("Previews developed on \(model.library.name(of: item))").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
                 }
                 Button { model.importPresetsPanel() } label: { Label("Import…", systemImage: "square.and.arrow.down") }.buttonStyle(QPillButtonStyle())
-                    .help("Recipes from Qlick Lab (one, or a bundle of them) or from spektrafilm; or drop them here")
+                    .help("Import recipes, or drop them here")
                 let exporting = chosen.count > 1 ? presets.filter { chosen.contains($0.url) } : presets
                 Button { model.exportRecipesPanel(exporting) } label: { Label(exporting.count > 1 ? "Export \(exporting.count)…" : "Export…", systemImage: "square.and.arrow.up") }
                     .buttonStyle(QPillButtonStyle()).disabled(exporting.isEmpty)
-                    .help(chosen.count > 1 ? "The recipes chosen (⌘-click), as one bundle" : "The recipes shown, as one bundle. ⌘-click recipes to choose some")
-                    .help("Recipes from Qlick Lab or spektrafilm (its interface's state files)")
+                    .help(chosen.count > 1 ? "The recipes chosen, as one bundle" : "The recipes shown, as one bundle (⌘-click to choose)")
+                    .help("Recipes from Qlick Lab or spektrafilm")
                 Button { model.newPreset() } label: { Label("Save the Development", systemImage: "plus") }
                     .buttonStyle(QPrimaryButtonStyle()).disabled(model.source == nil || !model.canChangePresets)
-                    .help("Saves the open photograph's film, paper and settings as a new recipe")
+                    .help("Save the open photograph’s development as a recipe")
             }
             .padding(.horizontal, 16).frame(height: 44)
             .background(Color(white: 0.04))
@@ -118,7 +118,7 @@ struct RecipesWorkspace: View {
         }
         .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
             LabDrop.load(providers) { urls in
-                // Qlick Lab: one of the iPhone's recipes, dragged from its section, is brought to the Mac by its rules.
+                // One of the iPhone's recipes, dragged from its section, is brought to the Mac by its rules.
                 let phone = urls.filter(phoneRecipes.isPhoneCopy)
                 for url in phone { phoneRecipes.dropOnMac(url, model: model) }
                 let others = urls.filter { !phoneRecipes.isPhoneCopy($0) }
@@ -249,7 +249,7 @@ private struct RecipeDetail: View {
                         fact("Film", model.films.first { $0.id == film }?.name ?? film)
                         fact("Print", scan ? "Film scanned directly" : (model.papers.first { $0.id == paper }?.name ?? paper))
                         fact("Carries", "Film, paper, grain, halation, couplers, print, scan")
-                        // Qlick Lab: the Develop settings saved with it, applied with the box ticked.
+                        // The Develop settings saved with it, applied with the box ticked.
                         let develop = model.labPresetText(preset).flatMap(RecipeDevelop.read)
                         fact("Develop", develop.map { $0.summary.prefix(1).uppercased() + $0.summary.dropFirst() } ?? "Not saved")
                         fact("Kept", "Each photograph's crop, lens corrections and size")
@@ -258,7 +258,7 @@ private struct RecipeDetail: View {
                     Text(reason).font(.system(size: 12)).foregroundStyle(Theme.warn).fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 8) {
-                    // Qlick Lab: the parts of its Develop settings it applies, group by group (a recipe without its white balance…).
+                    // The parts of its Develop settings it applies, group by group (a recipe without its white balance…).
                     VStack(alignment: .leading, spacing: 6) {
                         CapsLabel("Also apply from Develop", size: 9.5)
                         RecipePartChips(model: model, carried: model.labPresetText(preset).flatMap(RecipeDevelop.read)?.groups ?? [])
@@ -272,7 +272,7 @@ private struct RecipeDetail: View {
                     .help("One undo puts every photograph back as it was")
                     Button("With Auto White Balance and Exposure") { model.labApply(preset, to: targets, adapting: true) }
                         .buttonStyle(QPillButtonStyle()).disabled(targets.isEmpty || !model.canChangePresets)
-                        .help("The recipe's look, with each photograph's own white balance and exposure, for photographs taken in different light")
+                        .help("The recipe’s look; each photograph keeps its own white balance and exposure")
                     Button("Compare with Other Recipes") {
                         var recipes = [preset.url]
                         for other in model.listedPresets where recipes.count < 3 && other.url != preset.url { recipes.append(other.url) }
@@ -282,19 +282,19 @@ private struct RecipeDetail: View {
                     .buttonStyle(QPillButtonStyle()).disabled(model.source == nil || model.presets.count < 2)
                     HStack(spacing: 8) {
                         Button("Rename", action: rename).buttonStyle(QPillButtonStyle())
-                        Button("Duplicate") { model.labDuplicate(preset) }.buttonStyle(QPillButtonStyle()).help("A new version of the recipe, to change without losing this one")
+                        Button("Duplicate") { model.labDuplicate(preset) }.buttonStyle(QPillButtonStyle()).help("A copy of the recipe, to change without losing this one")
                         Button("Export…") { model.exportPresetPanel(preset) }.buttonStyle(QPillButtonStyle())
                     }
                     HStack(spacing: 8) {
                         Button("Edit…", action: edit).buttonStyle(QPillButtonStyle()).disabled(!model.canChangePresets)
-                            .help("Its name, its look and the Develop settings it carries, changed in place")
+                            .help("Edit the recipe")
                         Button(lab.isHidden(recipe: preset) ? "Show in the Lists" : "Hide from the Lists") { lab.setHidden(recipe: preset, !lab.isHidden(recipe: preset)) }
                             .buttonStyle(QPillButtonStyle())
-                            .help("A hidden recipe leaves Develop's recipes, the menus, Compare and Import; it stays here, under Hidden")
+                            .help("Hidden recipes stay here, under Hidden")
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("spektrafilm format: the recipe opens in spektrafilm too. Edit changes it in place; Duplicate first to keep this version.")
+                Text("spektrafilm format: it opens in spektrafilm too.")
                     .font(.system(size: 10.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
             .padding(18)

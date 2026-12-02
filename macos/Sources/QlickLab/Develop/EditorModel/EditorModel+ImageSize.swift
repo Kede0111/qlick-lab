@@ -62,7 +62,7 @@ extension EditorModel {
         return session
     }
 
-    /// Qlick Lab: whether the session's photograph is reopened in the catalogue open now: saved in this one, or,
+    /// Whether the session's photograph is reopened in the catalogue open now: saved in this one, or,
     /// saved before sessions named theirs, one of its own photographs. Never with no catalogue open.
     func restores(_ session: EditorSession) -> Bool {
         let projects = lab.projects

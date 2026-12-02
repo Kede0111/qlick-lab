@@ -103,7 +103,7 @@ extension EditorModel {
             case nil: "Saves the preview as shown.\(extras)"
             }
         }
-        // Qlick Lab: the message ends with the file's estimated weight.
+        // The message ends with the file's estimated weight.
         picker.photograph = photograph
         picker.refreshMessage()
         panel.nameFieldStringValue = "\(source.deletingPathExtension().lastPathComponent)_\(state.film).\(picker.format.type.preferredFilenameExtension ?? "png")"
@@ -191,7 +191,7 @@ extension EditorModel {
         saving = true
         defer { saving = false }
         do {
-            // Qlick Lab: written in the scratch folder, then finished and placed beside the destination once.
+            // Written in the scratch folder, then finished and placed beside the destination once.
             let written = ExportFinisher.engineFile(for: url, in: engine.scratch.directory)
             defer { try? FileManager.default.removeItem(at: written) }
             _ = try await engine.request(saveCommand(to: written, size: size, save: save))
@@ -210,7 +210,7 @@ extension EditorModel {
         guard canSave, renderAtExportSize, save.spaceName == renderSpace, let engine else { return false }
         saving = true
         defer { saving = false }
-        // Qlick Lab: the preview's file in the scratch folder, then finished (HEIF, sharpening, metadata) and placed.
+        // The preview's file in the scratch folder, then finished (HEIF, sharpening, metadata) and placed.
         let written = ExportFinisher.engineFile(for: url, in: engine.scratch.directory)
         defer { try? FileManager.default.removeItem(at: written) }
         guard (try? await engine.request(saveCommand(to: written, size: size, save: save))) != nil else { return false }

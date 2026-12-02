@@ -61,7 +61,7 @@ extension EditorModel {
         if on {
             next.brightnessMatch = BrightnessMatch()
             next.params["prep.exposure_ev"] = .number(0)
-            // Qlick Lab: matched from the exposure as shot, never from the meter.
+            // Matched from the exposure as shot, never from the meter.
             Self.developAsShot(&next)
         } else {
             next.brightnessMatch = nil
@@ -69,7 +69,7 @@ extension EditorModel {
         apply(next, action: on ? "Match Camera Brightness" : "Stop Matching Camera Brightness")
     }
 
-    /// Qlick Lab: `state` exposed as shot: the meter off, the camera's own brightness.
+    /// `state` exposed as shot: the meter off, the camera's own brightness.
     nonisolated static func developAsShot(_ state: inout EditState) {
         state.params[autoExposurePath] = .bool(false)
         state.params[asShotExposurePath] = .bool(true)
@@ -104,7 +104,7 @@ extension EditorModel {
                      "settings.serial_grain"] {
             params[path] = .null
         }
-        // Qlick Lab: the white balance doesn't move the match. Solving it again reads the whole RAW with the new
+        // The white balance doesn't move the match. Solving it again reads the whole RAW with the new
         // balance, seconds for a 60 MP file, to shift the exposure by what the balance changed: the photographer
         // sets the balance, then the exposure, as in any RAW developer. (The older tests keep the first behaviour.)
         if Self.matchIgnoresWhiteBalance { params["io.raw_white_balance"] = .null }
@@ -211,7 +211,7 @@ extension EditorModel {
         [
             "command": EngineCommand.thumbnail.json, "input": .string(source.path), "source_generation": .number(Double(generation)),
             "film": .string(state.film), "paper": .string(state.paper), "params": state.params,
-            // Qlick Lab: with screen-sized previews, no more than the photograph's proxy holds (2560 pixels): its
+            // With screen-sized previews, no more than the photograph's proxy holds (2560 pixels): its
             // proxy if it has one, else a reduced read, never the whole RAW before the first frame.
             "long_side": .number(fastPreview ? 2560 : 16), "preview_path": .string(engine.directory.appendingPathComponent("decode-only.rgba").path),
             "reduced_decode": .bool(fastPreview), "decode_only": .bool(true)

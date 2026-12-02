@@ -7,7 +7,7 @@ import SwiftUI
 /// (the upstream note native-macos-ui.md (docs/README.md), Startup).
 @main enum QlickLabMain {
     static func main() {
-        // Qlick Lab: `--qlick-icon <folder>` draws the app's icon set and quits (scripts/make_icon.sh).
+        // `--qlick-icon <folder>` draws the app's icon set and quits (scripts/make_icon.sh).
         if let flag = CommandLine.arguments.firstIndex(of: "--qlick-icon"), CommandLine.arguments.indices.contains(flag + 1) {
             let artwork = CommandLine.arguments.indices.contains(flag + 2) ? URL(fileURLWithPath: CommandLine.arguments[flag + 2]) : nil
             do { try LabIcon.write(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]), artwork: artwork) } catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
@@ -31,7 +31,7 @@ import SwiftUI
     private var terminating = false
     /// The quit questions are open in the alert sheet.
     private var askingToQuit = false
-    /// Qlick Lab: the questions are answered and the last writes made (or given up): the next quit goes through.
+    /// The questions are answered and the last writes made (or given up): the next quit goes through.
     private var quitApproved = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -132,9 +132,9 @@ import SwiftUI
         CommandLine.arguments.dropFirst().first { !$0.hasPrefix("-") && FileManager.default.fileExists(atPath: $0) }
     }
     func application(_ application: NSApplication, open urls: [URL]) {
-        // Qlick Lab: a catalog opens as one.
+        // A catalog opens as one.
         if let catalog = urls.first(where: { $0.pathExtension.lowercased() == CatalogList.fileExtension }) { return model.lab.openCatalog(catalog) }
-        // Qlick Lab: recipes (a bundle opened from the Finder) go onto the Lab's shelf, once the engine is up.
+        // Recipes (a bundle opened from the Finder) go onto the Lab's shelf, once the engine is up.
         let recipes = urls.filter { $0.pathExtension.lowercased() == RecipeBundle.fileExtension }
         if !recipes.isEmpty {
             Task { @MainActor [model] in
@@ -148,7 +148,7 @@ import SwiftUI
     }
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // Qlick Lab: what had to be asked and saved is done; this is the quit that follows.
+        // What had to be asked and saved is done; this is the quit that follows.
         if quitApproved { return .terminateNow }
         // Saving already: Quit again shows what it waits for.
         if terminating { showSavingWait(now: true); return .terminateCancel }
@@ -157,7 +157,7 @@ import SwiftUI
         if model.alerts.shown != nil { NSSound.beep(); return .terminateCancel }
         let questions = quitQuestions()
         if questions.isEmpty, !needsSaving { return .terminateNow }
-        // Qlick Lab: the questions and the last writes happen with the lab running as usual, and the lab quits by
+        // The questions and the last writes happen with the lab running as usual, and the lab quits by
         // itself once they're done. Never `.terminateLater`: AppKit then waits in a loop of its own, and when the
         // quit began on the main queue the work it waits for could never run (Quit greyed, the lab frozen).
         askingToQuit = true
@@ -188,7 +188,7 @@ import SwiftUI
                 detail: "Quitting stops the export. Files already exported stay; Qlick Lab offers to export the rest when it opens again.",
                 buttons: [.init(title: "Quit"), .init(title: "Cancel", role: .cancel)]), 0))
         }
-        // Qlick Lab: an import under way is kept in its journal.
+        // An import under way is kept in its journal.
         if let run = model.lab.importer.run, !run.finished, run.adding {
             let left = run.total - run.done
             questions.append((AppAlert(
@@ -218,7 +218,7 @@ import SwiftUI
     private func saveThenQuit() async {
         guard let session = model.session, needsSaving else { return quit() }
         terminating = true
-        // Qlick Lab: what works in the background stops first, so the last writes have the disks to themselves.
+        // What works in the background stops first, so the last writes have the disks to themselves.
         model.lab.previewBuilder.cancel()
         model.lab.proxyMaker.cancel()
         model.lab.importer.stop()
@@ -277,14 +277,14 @@ struct EditorCanvas: View {
     var body: some View {
         let grid = model.mode == .grid
         VStack(spacing: 0) {
-            // Qlick Lab: Develop's tools (View › Show Toolbar).
+            // Develop's tools (View › Show Toolbar).
             if model.lab.toolbarVisible, !grid, !model.imageOnly, model.lab.workspace != .print { DevelopToolbar(model: model) }
             // The grid's sheet covers it (`GridSheet`), so coming back to
             // the same photograph is instant and keeps its zoom.
             CanvasArea(model: model, dropping: dropTargeted)
-                // Qlick Lab: the adjustments floating over the photograph on Liquid Glass (View › Floating Panel).
+                // The adjustments floating over the photograph on Liquid Glass (View › Floating Panel).
                 .overlay(alignment: .topTrailing) { FloatingInspector(model: model, grid: grid) }
-                // Qlick Lab: the photograph's metadata, on glass at the other corner (View › Photograph Information).
+                // The photograph's metadata, on glass at the other corner (View › Photograph Information).
                 .overlay(alignment: .topLeading) { PhotoInfoPanel(model: model, grid: grid) }
             // The tray takes the strip's and the status line's place (§4.5),
             // in Image Only too, which comes back when it closes.
@@ -344,7 +344,7 @@ struct InspectorPanel: View {
     let model: EditorModel
     /// False until the window is on screen; see EditorWindowController.
     var built = true
-    /// Qlick Lab: floating over the canvas, on glass.
+    /// Floating over the canvas, on glass.
     var floating = false
 
     var body: some View {
@@ -352,7 +352,7 @@ struct InspectorPanel: View {
             if floating { Color.black.opacity(0.28) } else { Theme.panel }
             if !built { Color.clear }
             else if let session = model.cropSession { CropInspector(model: model, session: session) }
-            // Qlick Lab: in Print, the print's own panel.
+            // In Print, the print's own panel.
             else if model.lab.workspace == .print { PrintPanel(model: model) }
             else {
                 VStack(spacing: 0) {
@@ -397,7 +397,7 @@ struct CanvasArea: View {
     @State private var overPrint = false
     /// Settings › Photographs › Viewer.
     @AppStorage(ViewerSheet.key) private var chosenSheet = ViewerSheet.darkroom
-    /// Qlick Lab: the light table (⌥⇧⌘L) works in Develop too: the photograph on white; off, the sheet chosen in Settings.
+    /// The light table (⌥⇧⌘L) works in Develop too: the photograph on white; off, the sheet chosen in Settings.
     private var sheet: ViewerSheet { model.lab.sheet.lightTable ? .paper : chosenSheet }
 
     /// Above the photograph, for the caption; below it, for the label's two rows (§2.3).
@@ -476,7 +476,7 @@ struct CanvasArea: View {
 
     /// Developing or Updating, at the top centre of the photograph's visible part.
     @ViewBuilder private var developTag: some View {
-        // Qlick Lab: a photograph's kept develop is a developed picture already: no big tag over it.
+        // A photograph's kept develop is a developed picture already: no big tag over it.
         let title = DevelopTagTitle.title(source: model.source != nil, failed: model.renderFailed,
                                           developed: model.image != nil || model.showsKeptRender, slow: model.showsActivity)
         ZStack {
@@ -485,7 +485,7 @@ struct CanvasArea: View {
                     let canvas = CGRect(origin: .zero, size: proxy.size)
                     let visible = shownPrint.map { $0.intersection(canvas) } ?? CGRect(x: 0, y: Self.captionBand, width: proxy.size.width, height: 0)
                     if title == "Updating" {
-                        // Qlick Lab: an edit's develop is said small, at the photograph's corner, not across it.
+                        // An edit's develop is said small, at the photograph's corner, not across it.
                         UpdatingMark()
                             .frame(width: max(visible.width - 20, 1), alignment: .trailing)
                             .offset(x: visible.minX + 10, y: visible.minY + 10)
@@ -539,13 +539,13 @@ struct CanvasArea: View {
                          options: model.lab.caption)
                 .frame(width: width, height: 40, alignment: .bottom)
                 .offset(x: left, y: print.minY - 10 - 40)
-            // Qlick Lab: the film and the paper are chosen in the panel (`StockPicker`), not under the photograph.
+            // The film and the paper are chosen in the panel (`StockPicker`), not under the photograph.
             // Not zoomed in: the corners are off the canvas then (§4.3).
             // Nor in Image Only, which crops nothing.
             if !geometry.zoomed, !model.imageOnly, model.image != nil, model.developFailure == nil {
                 CropTrimMarks(print: print, lit: overPrint, crop: model.beginCrop)
             }
-            // Qlick Lab: Print › Show out-of-gamut, over the photograph fitted (with a border, over the photograph inside it).
+            // Print › Show out-of-gamut, over the photograph fitted (with a border, over the photograph inside it).
             if model.lab.workspace == .print, model.lab.showGamut, !geometry.zoomed, let marks = model.lab.gamutCheck?.marks {
                 let photo = Self.photoRect(in: print, marks: CGSize(width: marks.width, height: marks.height), border: model.border.enabled)
                 Image(decorative: marks, scale: 1).resizable().interpolation(.none)
@@ -582,7 +582,7 @@ struct CanvasArea: View {
     }
 }
 
-/// Qlick Lab: the adjustments as a pane of Liquid Glass over the canvas, so a zoomed photograph runs on under it. It
+/// The adjustments as a pane of Liquid Glass over the canvas, so a zoomed photograph runs on under it. It
 /// stops short of the strip's leader (the small arrow at the bottom right that shows and hides the film strip). The canvas fits the photograph in the space the pane leaves (`CanvasScale.trailingObstruction`).
 struct FloatingInspector: View {
     let model: EditorModel

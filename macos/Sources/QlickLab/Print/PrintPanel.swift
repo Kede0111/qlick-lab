@@ -52,7 +52,7 @@ struct PrintPanel: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                // Qlick Lab: Print's sections fold and open by their heads, as Develop's.
+                // Print's sections fold and open by their heads, as Develop's.
                 .environment(\.inkFoldPanel, "print")
             }
             .scrollIndicators(.automatic)
@@ -72,7 +72,7 @@ struct PrintFrameSection: View {
     var body: some View {
         InkSection(title: "Border", edited: model.border.enabled) {
             TickRow(title: "Add border", isOn: model.border(\.enabled), changed: model.border.enabled,
-                    help: "Frames the photograph in a mat or a film frame. The preview always shows it; Include in export decides whether files get it.")
+                    help: "A mat or a film frame around the photograph.")
             Group {
                 let photo = model.photoSize == .zero ? nil : model.photoSize
                 BorderStylePicker(selection: model.border(\.style), photo: photo, colors: (model.border.color, model.border.lineColor))
@@ -82,9 +82,9 @@ struct PrintFrameSection: View {
                 }
                 borderControls
                 TickRow(title: "Extend to 3:4 portrait", isOn: model.border(\.instagram), changed: model.border.instagram != BorderSettings().instagram,
-                        help: "Adds white above and below, or at the sides, so the whole photograph fits a 3:4 portrait frame.")
+                        help: "Adds white so the photograph fits a 3:4 portrait frame.")
                 TickRow(title: "Include in export", isOn: model.border(\.export), changed: model.border.export != BorderSettings().export,
-                        help: "Adds the border to exported photographs and saved previews.")
+                        help: "Adds the border to exported files.")
             }
             .inkDisabled(!model.border.enabled)
         }
@@ -96,12 +96,12 @@ struct PrintFrameSection: View {
         switch model.border.style {
         case .solid, .keyline:
             let keyline = model.border.style == .keyline
-            borderSlider("Width", \.width, 0...15, step: 0.1, help: "The mat’s width, in percent of the photograph’s long edge.")
-            if keyline { borderSlider("Line width", \.line, 0.05...2, step: 0.05, help: "The line’s width, in percent of the photograph’s long edge.") }
+            borderSlider("Width", \.width, 0...15, step: 0.1, help: "The mat’s width, in % of the long edge.")
+            if keyline { borderSlider("Line width", \.line, 0.05...2, step: 0.05, help: "The line’s width, in % of the long edge.") }
             ColourWellRow(title: "Color", color: model.borderColor(\.color), help: "The mat’s colour.")
             if keyline { ColourWellRow(title: "Line color", color: model.borderColor(\.lineColor), help: "The line’s colour.") }
         case .film:
-            borderSlider("Width", \.filmWidth, 0...15, step: 0.1, help: "Adds black around the film frame, in percent of the photograph’s long edge.")
+            borderSlider("Width", \.filmWidth, 0...15, step: 0.1, help: "Black around the film frame, in % of the long edge.")
         case .film35:
             EmptyView()
         }
@@ -139,17 +139,17 @@ struct PrintColourSection: View {
         InkSection(title: "Colour", edited: InspectorEdits.outputCount(model) > 0) {
             ChoiceRow(title: "Colour space", items: SaveSettings.colorSpaces.map { .option($0, tag: $0) }, selection: space,
                       changed: space != SaveSettings.colorSpaces[0],
-                      help: "The space the print is made in, with its ICC profile. The preview develops in it.",
+                      help: "The print’s colour space and ICC profile.",
                       choose: model.choosePreviewSpace)
             TickRow(title: "Encode with the colour space’s curve", isOn: model.toggle("io.output_cctf_encoding"),
                     changed: model.isModified("io.output_cctf_encoding"), help: "Off writes linear values, for further processing.")
             TickRow(title: "Proof", isOn: Binding(get: { model.proofing }, set: { model.proofing = $0 }), changed: !model.proofing,
-                    help: "The preview develops in the output colour space itself, so it shows only what a print in it holds.")
+                    help: "The preview shows only what the output colour space holds.")
             HintText(model.proofing
                      ? "The preview is the print in \(space): every colour shown is one the file holds."
                      : "The preview develops in ProPhoto RGB, as wide as the screen shows: not what a print in \(space) holds.")
             TickRow(title: "Show out-of-gamut", isOn: Binding(get: { lab.showGamut }, set: { lab.showGamut = $0 }), changed: lab.showGamut,
-                    help: "Marks in cyan the colours \(space) can't hold, which the print's gamut compression brings inside it.")
+                    help: "Marks in cyan the colours \(space) can’t hold.")
             if lab.showGamut {
                 if let check = lab.gamutCheck {
                     HintText(check.fraction < 0.0005 ? "Every colour fits in \(space)."
@@ -214,7 +214,7 @@ struct PrintFileSection: View {
         let order = LabOrder.current(space: model.previewSpace)
         InkSection(title: "File") {
             ChoiceRow(title: "Order", items: LabOrder.allCases.map { .option($0.title, tag: $0.rawValue) }, selection: order?.rawValue ?? "Your own",
-                      help: "What the lab hands back: a proof for a screen, the scan to keep, the file for paper. Sets the choices below; each can still change.") { tag in
+                      help: "For a screen, to keep, or for paper. Sets the choices below.") { tag in
                 guard let next = LabOrder(rawValue: tag) else { return }
                 next.remember()
                 if model.previewSpace != next.colorSpace { model.choosePreviewSpace(next.colorSpace) }
@@ -228,22 +228,22 @@ struct PrintFileSection: View {
             }
             if format == .png || format == .tiff {
                 ChoiceRow(title: "Bit depth", items: [.option("8 bits", tag: "8"), .option("16 bits", tag: "16")], selection: "\(depth)",
-                          help: "8 bits are what a lab prints from. 16 bits keep the finest tones for retouching elsewhere, in a file about three times larger.") { tag in
+                          help: "8 bits to print; 16 bits for retouching, in a larger file.") { tag in
                     let next = Int(tag) ?? 8
                     SaveSettings.setBitDepth(next, for: format); revision += 1
                 }
             } else {
                 let choices = format == .heif ? SaveSettings.heifQualities : SaveSettings.jpegQualities
                 ChoiceRow(title: "Quality", items: choices.map { .option("\($0)", tag: "\($0)") }, selection: "\(quality)",
-                          help: format == .heif ? "Higher keeps more detail, in a larger file. HEIF stops at 95: above it the file doubles for nothing the eye sees."
-                                                : "Higher keeps more detail, in a larger file. Above 95 the file grows a lot for little the eye sees.") { tag in
+                          help: format == .heif ? "Higher keeps more detail, in a larger file."
+                                                : "Higher keeps more detail, in a larger file.") { tag in
                     let next = Int(tag) ?? SaveSettings.defaultJPEGQuality
                     SaveSettings.setQuality(next, for: format); revision += 1
                 }
             }
             ChoiceRow(title: "Sharpen for", items: OutputSharpening.allCases.map { .option($0.title, tag: $0.rawValue) }, selection: sharpening.rawValue,
                       changed: sharpening != .none,
-                      help: "Sharpens the finished file for where it’s shown, after it’s sized: lightly for a screen, more for paper.") { tag in
+                      help: "Sharpens the file for screen or paper.") { tag in
                 guard let next = OutputSharpening(rawValue: tag) else { return }
                 OutputSharpening.remembered = next; revision += 1
             }

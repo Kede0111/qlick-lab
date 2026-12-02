@@ -26,7 +26,7 @@ enum BorderStyle: String, Codable, Sendable, CaseIterable, Identifiable {
         case .solid: "A plain mat around the photograph."
         case .film: "A scanned 120 film frame with an irregular black edge."
         case .keyline: "A mat with a thin line around the photograph."
-        case .film35: "A 35mm negative strip with the film’s edge print. Needs a 3:2 or 3:4 photograph."
+        case .film35: "A 35mm negative strip. Needs a 3:2 or 3:4 photograph."
         }
     }
 

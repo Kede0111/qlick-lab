@@ -122,7 +122,7 @@ import AppKit
     @objc private func loupe() { if let current = model.selection.current { lab.loupe = lab.loupe == nil ? current : nil } }
     @objc private func togglePencil() { lab.sheet.tool = lab.sheet.tool == .pencil ? .pointer : .pencil }
     @objc private func toggleLightTable() { lab.sheet.lightTable.toggle() }
-    /// Qlick Lab: the large previews of the photographs selected, built now (whatever Settings › Upkeep says).
+    /// The large previews of the photographs selected, built now (whatever Settings › Upkeep says).
     @objc private func buildPreviews() { lab.previewBuilder.build(lab.selectionTargets) }
     @objc private func toggleInfo() { lab.sheet.showInfo.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }

@@ -33,7 +33,7 @@ struct DevelopBar: View {
                     .foregroundStyle(Theme.label).padding(.horizontal, 6).frame(height: 22).contentShape(Rectangle())
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("This photograph's versions: each keeps its own development (⌘D makes one)")
+                .help("This photograph’s versions (⌘D makes one)")
                 divider
                 tool("square.split.2x1", "Before and after, side by side") { compare(.beforeAfter, item) }
                 tool("film.stack", "Compare films on this photograph") { compare(.films, item) }
@@ -51,7 +51,7 @@ struct DevelopBar: View {
                     .padding(.horizontal, 4)
                 if ColorLabel.inInterface { LabelMenu(model: model, item: item, label: summary.label) }
                 divider
-                tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Loupe: click the photograph to see its pixels there, click again to fit (Z)", on: lab.developLoupe) {
+                tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Loupe: click to look closer, again to fit (Z)", on: lab.developLoupe) {
                     lab.developLoupe.toggle()
                 }
                 divider

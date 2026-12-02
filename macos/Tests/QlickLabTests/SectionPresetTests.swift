@@ -1,7 +1,7 @@
 import XCTest
 @testable import QlickLab
 
-/// Qlick Lab: the user's own Grain and Halation presets, colourless grain, Show mask and no film.
+/// The user's own Grain and Halation presets, colourless grain, Show mask and no film.
 @MainActor final class SectionPresetTests: XCTestCase {
     private var file: URL!
 

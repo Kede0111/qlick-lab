@@ -311,7 +311,7 @@ import XCTest
         XCTAssertEqual(InspectorEdits.count(.film, model), film)
 
         model.border(\.enabled).wrappedValue = true
-        // Qlick Lab: Effects is the third tab, Output the fourth.
+        // Effects is the third tab, Output the fourth.
         XCTAssertEqual(InspectorEdits.count(.output, model), baseline[3] + 1)
 
         model.resetValue("enlarger.m_filter_shift")

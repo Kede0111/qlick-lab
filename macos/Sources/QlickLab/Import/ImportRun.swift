@@ -34,9 +34,11 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
     var ejected = false
     /// What couldn't be written of marks, recipes or metadata.
     var notes: [String] = []
-    /// Qlick Lab: the photographs the import develops itself (a recipe, or its film or Auto Exposure), which get
+    /// The photographs the import develops itself (a recipe, or its film or Auto Exposure), which get
     /// their own white balance afterwards with Auto WB.
     @ObservationIgnored var developed: [URL] = []
+    /// Those whose recipe applies its white balance: Auto WB leaves them alone.
+    @ObservationIgnored var recipeBalanced: Set<URL> = []
 
     @ObservationIgnored private var samples: [(time: Date, bytes: Int)] = []
 
@@ -314,6 +316,7 @@ extension ImportSession {
             let recipe = item.marks.recipe.flatMap { recipes[$0] }
             let develops = model.labImportDevelops(photo, recipe: recipe, develop: options.develop)
             if develops { run.developed.append(photo) }
+            if recipe != nil, model.recipeApplyGroups.contains(.whiteBalance) { run.recipeBalanced.insert(photo) }
             if !model.labWriteImported(photo, marks: item.marks, recipe: recipe, develop: develops ? options.develop : nil), run.notes.count < 20 {
                 run.notes.append("\(photo.lastPathComponent): its marks or recipe couldn’t be saved.")
             }
@@ -331,7 +334,7 @@ extension ImportSession {
         for (photo, reason) in failures where run.notes.count < 20 { run.notes.append("\(photo.lastPathComponent): \(reason)") }
     }
 
-    /// Qlick Lab: the marks and recipes written in the background (into a DNG, a fraction of a second each), the
+    /// The marks and recipes written in the background (into a DNG, a fraction of a second each), the
     /// photographs already there to work on: what's queued is what the lab shows. The progress shows in the sidebar.
     private func flushMarksLater(_ run: ImportRun) {
         Task { [weak self] in await self?.flushMarks(run) }
@@ -419,14 +422,14 @@ extension ImportSession {
             }
         }
         if journal.remaining > 0 { setUnfinished(journal) } else { ImportJournal.remove() }
-        // Qlick Lab: an iPhone's transit folder goes once everything it held is imported and checked (what was left
+        // An iPhone's transit folder goes once everything it held is imported and checked (what was left
         // out with it): the next time, only what the ledger doesn't know comes over again.
         if !stopped, journal.remaining == 0, journal.items.allSatisfy(\.done), let source, source.kind == .phone {
             close()
             // The deletion asked for (only what was copied and checked), then the transit folder emptied.
             phones.finished(journal, udid: source.uuid, transit: source.root)
         }
-        // Qlick Lab: their proxies straight away, so their thumbnails develop in milliseconds.
+        // Their proxies straight away, so their thumbnails develop in milliseconds.
         let arrived = journal.items.filter(\.done)
         fileInHolder(arrived.compactMap(\.photo), options: journal.options)
         if journal.options.stackBursts == true {
@@ -435,7 +438,7 @@ extension ImportSession {
         model.lab.noteImported(arrived.compactMap(\.photo))
         model.lab.proxyMaker.make(arrived.compactMap(\.photo), first: true)
         // Then each one's own white balance, from its proxy as it's made.
-        if journal.options.balanceEach { model.labBalanceImported(run.developed) }
+        if journal.options.balanceEach { model.labBalanceImported(run.developed.filter { !run.recipeBalanced.contains($0) }) }
         // The folder open meanwhile shows what arrived; the previews follow by themselves.
         model.library.refreshNow()
         model.lab.projects.countAll()
@@ -464,7 +467,7 @@ extension ImportSession {
         let options = options
         // The Folder is the folder the photographs are taken from, with its tree (a sub-folder at any depth shows).
         let root = Self.placeRoot(of: frames.map(\.id), source: source?.root ?? URL(fileURLWithPath: "/"), sourceIsFolder: source?.kind == .folder)
-        // Qlick Lab: only what's checked joins the lab. The Folder is the disk's folder, so the photographs left
+        // Only what's checked joins the lab. The Folder is the disk's folder, so the photographs left
         // unchecked in it are kept out of every listing (as Remove from Qlick Lab does; Restore Removed Photos brings
         // them back). Those the lab showed before stay as they were; those checked now come in, even if removed once.
         let projects = model.lab.projects
@@ -504,6 +507,7 @@ extension ImportSession {
                     let recipe = mark.recipe.flatMap { recipes[$0] }
                     let develops = model.labImportDevelops(frame.id, recipe: recipe, develop: options.develop)
                     if develops { run.developed.append(frame.id) }
+                    if recipe != nil, model.recipeApplyGroups.contains(.whiteBalance) { run.recipeBalanced.insert(frame.id) }
                     if !model.labWriteImported(frame.id, marks: mark, recipe: recipe, develop: develops ? options.develop : nil) {
                         failures[frame.id] = "its marks or recipe couldn’t be saved"
                     }
@@ -525,13 +529,14 @@ extension ImportSession {
             flushMarksLater(run)
             if let activity { ProcessInfo.processInfo.endActivity(activity); self.activity = nil }
             adding = nil
-            // Qlick Lab: their proxies straight away, so their thumbnails develop in milliseconds.
+            // Their proxies straight away, so their thumbnails develop in milliseconds.
             let added = run.order.filter { run.state(of: $0) == .verified }
             fileInHolder(added, options: options)
             if options.stackBursts == true { stackImported(added.compactMap { id in self.frame(id).map { (id, $0.captured, $0.camera) } }) }
             model.lab.noteImported(added)
             model.lab.proxyMaker.make(added, first: true)
-            if options.balanceEach { model.labBalanceImported(run.developed.filter(Set(added).contains)) }
+            let addedSet = Set(added)
+            if options.balanceEach { model.labBalanceImported(run.developed.filter { addedSet.contains($0) && !run.recipeBalanced.contains($0) }) }
             run.finish(stopped: Task.isCancelled)
             model.library.refreshNow()
             model.library.reload(added)

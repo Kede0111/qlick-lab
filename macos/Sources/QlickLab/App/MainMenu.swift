@@ -57,7 +57,7 @@ import SwiftUI
         recentItem.submenu = recent
         recent.delegate = self
         file.addItem(.separator())
-        // Qlick Lab: the catalogs, in File.
+        // The catalogs, in File.
         labMenu.addCatalogItems(to: file)
         file.addItem(.separator())
         file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -86,7 +86,7 @@ import SwiftUI
             .keyEquivalentModifierMask = [.command, .option]
 
         let view = submenu("View")
-        // Qlick Lab: the window's panels, shown or hidden.
+        // The window's panels, shown or hidden.
         labMenu.addPanelItems(to: view)
         labMenu.addInformationItems(to: view)
         view.addItem(.separator())
@@ -112,7 +112,7 @@ import SwiftUI
         // Rotate lives in cropping (§4.10); from here it starts cropping.
         command(view, "Rotate Clockwise", #selector(rotate), "r")
         command(view, "Rotate Counterclockwise", #selector(rotateLeft), "r", [.command, .option])
-        // Qlick Lab: R, as the habit is; ⌘K adds a keyword.
+        // R, as the habit is; ⌘K adds a keyword.
         command(view, "Crop", #selector(crop), "r", [])
         command(view, "Straighten Automatically", #selector(autoStraighten), "")
         view.addItem(.separator())
@@ -140,7 +140,7 @@ import SwiftUI
         command(flag, "Reject", #selector(reject), "x", [])
         command(flag, "Unflagged", #selector(unflag), "u", [])
         flagItems = Array(flag.items.suffix(3))
-        // Qlick Lab: colour labels (6 to 9 by default, purple in the menu only) and keywords.
+        // Colour labels (6 to 9 by default, purple in the menu only) and keywords.
         let labels = NSMenu(title: "Colour Label")
         if ColorLabel.inInterface { photo.addItem(withTitle: "Colour Label", action: nil, keyEquivalent: "").submenu = labels }
         for (index, label) in ColorLabel.allCases.enumerated() where ColorLabel.inInterface {
@@ -154,19 +154,19 @@ import SwiftUI
         none.tag = 0; none.target = self
         let keywords = NSMenu(title: "Keywords")
         photo.addItem(withTitle: "Keywords", action: nil, keyEquivalent: "").submenu = keywords
-        // Qlick Lab: the keywords are written in the information card (no keyword set on keys).
+        // The keywords are written in the information card (no keyword set on keys).
         command(keywords, "Add Keyword…", #selector(addKeyword), "k")
         photo.addItem(.separator())
         command(photo, "Copy Edits", #selector(copyEdits), "c", [.command, .shift])
         command(photo, "Copy Edits…", #selector(copyEditsChoosing), "c", [.command, .shift, .option])
         command(photo, "Paste Edits", #selector(pasteEdits), "v", [.command, .shift])
         command(photo, "Paste from Previous", #selector(pasteFromPrevious), "v", [.command, .shift, .option])
-        // Qlick Lab: on the photographs Paste Edits changes.
+        // On the photographs Paste Edits changes.
         command(photo, "Auto White Balance", #selector(autoWhiteBalance), "")
         command(photo, "Apply Auto Exposure", #selector(autoExposure), "")
         command(photo, "Exposure as Shot", #selector(exposureAsShot), "")
         photo.addItem(.separator())
-        // Qlick Lab: the Boxes. ⇧⌘B lists them at the pointer; the key comes before the submenu so it's the one found.
+        // The Boxes. ⇧⌘B lists them at the pointer; the key comes before the submenu so it's the one found.
         hidden(photo, #selector(chooseBox), "b", [.command, .shift])
         let boxesItem = photo.addItem(withTitle: "Add to Box", action: #selector(showBoxes), keyEquivalent: "")
         boxesItem.target = self
@@ -179,7 +179,7 @@ import SwiftUI
         command(photo, "New Box from Selection…", #selector(newBoxFromSelection), "")
         command(photo, "Remove from Box", #selector(removeFromBox), "")
         photo.addItem(.separator())
-        // Qlick Lab: stacks (a burst under its first frame).
+        // Stacks (a burst under its first frame).
         command(photo, "Stack", #selector(stackPhotos), "g")
         command(photo, "Unstack", #selector(unstackPhotos), "g", [.command, .shift])
         command(photo, "Open Stack", #selector(toggleStack), "")
@@ -188,20 +188,20 @@ import SwiftUI
         command(photo, "Duplicate", #selector(duplicate), "d")
         command(photo, "Reset Edits", #selector(resetEdits), "r", [.command, .shift])
         photo.addItem(.separator())
-        // Qlick Lab: ⌫ opens the Remove dialog; nothing is ever deleted without it (and a second question for the disk).
+        // ⌫ opens the Remove dialog; nothing is ever deleted without it (and a second question for the disk).
         command(photo, "Remove…", #selector(removePhotos), "\u{8}", [])
         command(photo, "Remove Rejected Photos…", #selector(removeRejected), "")
         photo.addItem(.separator())
-        // Qlick Lab: Auto Advance; ⇧ with a mark key does the same once (`EditorWindowController.markAndAdvance`).
+        // Auto Advance; ⇧ with a mark key does the same once (`EditorWindowController.markAndAdvance`).
         command(photo, "Auto Advance", #selector(toggleAdvance), "")
         photo.addItem(.separator())
         command(photo, "Clear Filter", #selector(clearFilter), "l", [.command, .option])
 
-        // Qlick Lab: its rooms, projects and the contact sheet's commands.
+        // Its rooms, projects and the contact sheet's commands.
         menu.addItem(withTitle: labMenu.menu.title, action: nil, keyEquivalent: "").submenu = labMenu.menu
         applyShortcuts()
         model.lab.keys.changed = { [weak self] in self?.applyShortcuts() }
-        // Qlick Lab: the photographer's own menu shortcuts, once the menu bar is whole.
+        // The photographer's own menu shortcuts, once the menu bar is whole.
         DispatchQueue.main.async { MenuShortcuts.shared.apply() }
 
         let window = submenu("Window")
@@ -368,7 +368,7 @@ import SwiftUI
     /// The same check as holding \ for the original.
     static func takesRatingKeys(_ window: NSWindow?) -> Bool {
         guard let window, window is EditorWindow else { return false }
-        // Qlick Lab: only in the rooms that show a photograph to rate or mark.
+        // Only in the rooms that show a photograph to rate or mark.
         if let controller = window.windowController as? EditorWindowController, !controller.shell.model.lab.takesPhotoKeys { return false }
         return !(window.firstResponder is NSText)
     }

@@ -23,7 +23,7 @@ enum SidebarTarget: Hashable, Sendable {
     case folder(String, archive: UUID)
     case box(UUID)
     case roll(UUID, box: UUID)
-    /// Qlick Lab: the Archives' heading: a folder dropped there becomes an Archive of its own.
+    /// The Archives' heading: a folder dropped there becomes an Archive of its own.
     case archives
     /// The Boxes' heading and the empty place under them: what's dropped there makes a new Box.
     case boxes
@@ -47,7 +47,7 @@ enum DropAction: Equatable, Sendable {
     case moveFolder(String, from: UUID, to: UUID)
     /// Folders from the Finder: Import opens on them.
     case importFinder(into: UUID?)
-    /// Qlick Lab: folders (from an Archive, `from`, or the Finder) made a new Archive, named after the first, the
+    /// Folders (from an Archive, `from`, or the Finder) made a new Archive, named after the first, the
     /// photographs where they are.
     case newArchive(folders: [String], from: UUID?)
     /// A new Box at the top, named `name`, holding `frames`, or the photographs of `folder`.
@@ -60,7 +60,7 @@ enum DropAction: Equatable, Sendable {
     case addArchive(UUID, to: Holder)
     /// A whole Archive dropped on the Boxes: a new Box named after it, holding its photographs.
     case newBoxFromArchive(UUID)
-    /// Qlick Lab: a Roll at the top of the Boxes, in no Box (`ProjectStore.looseID`): one moved out of its Box, or a
+    /// A Roll at the top of the Boxes, in no Box (`ProjectStore.looseID`): one moved out of its Box, or a
     /// new one named `name` holding `frames`, the photographs of `folder`, or those of an Archive.
     case looseRoll(UUID, from: UUID)
     case newLooseRoll(String, frames: [URL], folder: String?, archive: UUID?)
@@ -185,7 +185,7 @@ extension ProjectStore {
             }
 
         case .archive(let id):
-            // Qlick Lab: a whole Archive on a Box makes a Roll of its photographs there; on a Roll, they're added.
+            // A whole Archive on a Box makes a Roll of its photographs there; on a Roll, they're added.
             if let holder = target.holder, let source = archive(id) {
                 let name = shortName(holder) ?? ""
                 if isSmart(holder) { return .refused(Self.smartByRules(name)) }
@@ -214,7 +214,7 @@ extension ProjectStore {
     }
 
     static let diskAsItIs = "The disk is shown as it is: drop photographs on a Box or a Roll"
-    /// Qlick Lab: why nothing goes into a Smart Roll by hand.
+    /// Why nothing goes into a Smart Roll by hand.
     static func smartByRules(_ name: String) -> String { "“\(name)” is a Smart Roll: its rules fill it" }
 
     /// A Box's or a Roll's own name (not its Boxes').

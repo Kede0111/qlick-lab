@@ -35,7 +35,7 @@ import XCTest
         return (walk?.allObjects as? [String] ?? []).sorted()
     }
 
-    /// Qlick Lab: photographs dropped under the Boxes make a new Box named after their folder; a folder dropped on
+    /// Photographs dropped under the Boxes make a new Box named after their folder; a folder dropped on
     /// the Archives' heading becomes an Archive; a Roll dropped there gets a Box of its own. Nothing moves on disk.
     func testDropsOnTheHeadingsMakeBoxesAndArchives() throws {
         let a = try photos("Madrid", ["M1.DNG", "M2.DNG"])

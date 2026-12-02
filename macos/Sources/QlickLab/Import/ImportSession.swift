@@ -5,7 +5,7 @@ import Observation
 
 /// A place photographs are imported from.
 struct ImportSource: Identifiable, Hashable, Sendable {
-    /// Qlick Lab: `phone` is an iPhone's QLab folder, copied to a transit folder (`PhoneImport`).
+    /// `phone` is an iPhone's QLab folder, copied to a transit folder (`PhoneImport`).
     enum Kind: String, Sendable { case card, disk, folder, phone }
     /// Where its photographs are listed from: a card's `DCIM`, a folder itself.
     var root: URL
@@ -31,7 +31,7 @@ enum ImportVolumes {
     static func mounted() -> [ImportSource] {
         let keys: [URLResourceKey] = [.volumeNameKey, .volumeIsRemovableKey, .volumeIsEjectableKey, .volumeIsInternalKey, .volumeUUIDStringKey,
                                       .volumeIsRootFileSystemKey, .volumeIsBrowsableKey, .volumeIsLocalKey]
-        // Qlick Lab: the list without asking the disks; a disk that doesn't answer (a NAS gone away) is left out.
+        // The list without asking the disks; a disk that doesn't answer (a NAS gone away) is left out.
         let volumes = FileManager.default.mountedVolumeURLs(includingResourceValuesForKeys: nil, options: [.skipHiddenVolumes]) ?? []
         return volumes.compactMap { volume in
             guard VolumeReach.answers(volume.path), let values = try? volume.resourceValues(forKeys: Set(keys)),
@@ -39,7 +39,7 @@ enum ImportVolumes {
             let external = values.volumeIsInternal != true || values.volumeIsRemovable == true || values.volumeIsEjectable == true
             guard external else { return nil }
             let name = values.volumeName ?? volume.lastPathComponent
-            // Qlick Lab: a share on the network (a NAS) is never a camera's card, and listing it is what hangs when
+            // A share on the network (a NAS) is never a camera's card, and listing it is what hangs when
             // its server has gone; a local disk is listed with a time limit all the same.
             if values.volumeIsLocal != false, let dcim = VolumeReach.look(volume.path, { cardFolder(of: volume) }) ?? nil {
                 return ImportSource(root: dcim, volume: volume, name: name, kind: .card, uuid: values.volumeUUIDString)
@@ -113,7 +113,7 @@ enum ImportScan {
     }
 }
 
-/// Qlick Lab: a photograph QLab developed, as its `.qsidecar` (beside it) says: the active version (the first
+/// A photograph QLab developed, as its `.qsidecar` (beside it) says: the active version (the first
 /// variant) holds edits, and names the recipe it was made with, if any.
 struct ImportDevelopment: Hashable, Sendable {
     /// The recipe's name (`recipe`), nil when the development isn't a recipe's.
@@ -159,7 +159,7 @@ enum ImportFilter: String, CaseIterable, Sendable {
         case .unmarked: "Those neither ringed nor crossed out"
         case .rejects: "Those crossed out"
         case .bursts: "Those taken within two seconds of another"
-        case .twins: "Those found twice in the source: same name, size and capture time"
+        case .twins: "Those found twice in the source"
         case .unreadable: "Files that can’t be read as photographs"
         }
     }
@@ -192,7 +192,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
 
     private(set) var volumes: [ImportSource] = []
     private(set) var source: ImportSource?
-    /// Qlick Lab: the iPhones plugged in, offered as "iPhone · QLab".
+    /// The iPhones plugged in, offered as "iPhone · QLab".
     let phones = PhoneImport()
     /// Cards put in since the room was last looked at: the sidebar says so.
     var cards: [ImportSource] { volumes.filter { $0.kind == .card } }
@@ -208,17 +208,17 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     private(set) var known: Set<URL> = []
     /// Frames of a burst, with their burst's number.
     private(set) var bursts: [URL: Int] = [:]
-    /// Qlick Lab: photographs found more than once in the source (same name, size and capture time, in two folders
+    /// Photographs found more than once in the source (same name, size and capture time, in two folders
     /// of a card or a disk): each with the first of its kind. The first is imported, the others are left out while
     /// "Leave out what's already imported" is on.
     private(set) var twins: [URL: URL] = [:]
-    /// Qlick Lab: files whose header can't be read as a photograph's.
+    /// Files whose header can't be read as a photograph's.
     private(set) var unreadable: Set<URL> = []
     /// What the grid shows, in order.
     private(set) var shown: [ImportFrame] = []
-    /// Qlick Lab: frames QLab developed (their `.qsidecar` holds a development), each with what it names.
+    /// Frames QLab developed (their `.qsidecar` holds a development), each with what it names.
     private(set) var developments: [URL: ImportDevelopment] = [:]
-    /// Qlick Lab: those developed here already, with the settings of their sidecar's active version, at the grid's
+    /// Those developed here already, with the settings of their sidecar's active version, at the grid's
     /// size (`developedSide`): the grid, the Film Lab and the loupe show these instead of the camera's preview.
     private(set) var developed: [URL: CGImage] = [:]
     @ObservationIgnored private var developedOrder: [URL] = []
@@ -238,9 +238,9 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     private(set) var current: URL?
     @ObservationIgnored private var anchor: URL?
     var filter = ImportFilter.all { didSet { if filter != oldValue { refreshShown() } } }
-    /// Qlick Lab: the one kind of file the grid shows (nil: every kind), on top of `filter`.
+    /// The one kind of file the grid shows (nil: every kind), on top of `filter`.
     var fileType: ImportFileType? { didSet { if fileType != oldValue { refreshShown() } } }
-    /// Qlick Lab: the kinds of file in the source, with how many frames hold each (`ImportFileType.counts`).
+    /// The kinds of file in the source, with how many frames hold each (`ImportFileType.counts`).
     private(set) var fileTypes: [(type: ImportFileType, count: Int)] = []
     var view = ImportView.grid
     /// A section of the panel to bring into view (`import panel <section>`, automation): "recipe".
@@ -622,7 +622,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         if filter == .checked { refreshShown() }
         replan()
     }
-    /// Qlick Lab: checks every frame holding a file of `type` and unchecks the others, across the whole source. With
+    /// Checks every frame holding a file of `type` and unchecks the others, across the whole source. With
     /// RAW + JPEG pairs, RAW or JPEG also says which of the two is copied. Nil checks every frame, both of a pair.
     func importOnly(_ type: ImportFileType?) {
         for frame in frames {
