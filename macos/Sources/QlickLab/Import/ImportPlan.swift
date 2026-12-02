@@ -227,7 +227,8 @@ struct ImportOptions: Codable, Equatable, Sendable {
     /// The same Archive by its identity, so renaming it doesn't make a new one at the next import. Nil when the
     /// name was typed (a new Archive) or for options saved before it.
     var projectID: UUID? = nil
-    /// Each photograph's own Auto white balance and exposure under its recipe.
+    /// Auto WB: each RAW the import develops (given a recipe, or with the import's film or Auto Exposure) gets its
+    /// own white balance, as Auto White Balance gives it. The key keeps its first name, so saved settings still read.
     var balanceEach = false
     /// Qlick Lab: a Box, or a Roll of it (`boxRollID`), the imported photographs are also put in. Optional, as every
     /// field added since the first options, so what was saved before still reads.
@@ -239,6 +240,14 @@ struct ImportOptions: Codable, Equatable, Sendable {
     var notes: String? = nil
     /// Qlick Lab: each burst (frames under 2 s apart, same camera) is stacked once imported, under its first frame.
     var stackBursts: Bool? = nil
+    /// Qlick Lab: Apply Auto Exposure on each photograph the import develops. Off (nil): developed as shot.
+    var autoExposure: Bool? = nil
+    /// Qlick Lab: the film stock the photographs without a recipe are developed on; nil leaves them to the film new
+    /// photographs open with (Settings › Photographs), undeveloped unless something else is chosen.
+    var developFilm: String? = nil
+
+    /// What the import develops besides recipes.
+    var develop: ImportDevelop { ImportDevelop(self) }
 
     /// The Box or Roll chosen, if any.
     var holder: Holder? {

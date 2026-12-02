@@ -17,6 +17,7 @@ struct ImportPanel: View {
     var body: some View {
         @Bindable var session = model.lab.importer
         let options = session.options
+        ScrollViewReader { reader in
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
                 // The decision that matters most comes first, in three words.
@@ -41,7 +42,7 @@ struct ImportPanel: View {
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         Spacer()
                         Button("Save…") { profileName = currentProfile(session) ?? ""; naming = true }.buttonStyle(QPillButtonStyle())
-                            .help("Keeps every choice of this panel under a name (destination, folders, recipe, Archive, words), to use them again in one click. They are kept in this catalog.")
+                            .help("Keeps every choice of this panel under a name (destination, folders, recipe, film, Archive, words), to use them again in one click. They are kept in this catalog.")
                     }
                     if naming {
                         HStack(spacing: 6) {
@@ -142,7 +143,7 @@ struct ImportPanel: View {
                                                    : "Written on the card of each Folder the import makes: it travels with the folder.")
                 }
 
-                PanelSection("Recipe") { RecipeChooser(model: model) }
+                PanelSection("Recipe") { RecipeChooser(model: model) }.id("recipe")
 
                 PanelSection("Words") {
                     PanelField("Keywords, separated by commas", text: $session.options.keywords)
@@ -185,6 +186,12 @@ struct ImportPanel: View {
             .padding(.bottom, 16)
         }
         .scrollIndicators(.never)
+        .onChange(of: session.panelSection) { _, section in
+            guard let section else { return }
+            withAnimation { reader.scrollTo(section, anchor: .top) }
+            session.panelSection = nil
+        }
+        }
     }
 
     /// An optional text as a field's text: empty is nil.
@@ -547,6 +554,8 @@ private struct PlanTree: View {
 }
 
 /// The recipe the photographs are developed with once they're imported: for all that's checked, or for the selection.
+/// Qlick Lab: under it, the film for those without a recipe, and Auto Exposure and Auto WB for every photograph the
+/// import develops. Nothing ticked and no film chosen, the photographs arrive undeveloped, as shot.
 private struct RecipeChooser: View {
     let model: EditorModel
 
@@ -555,6 +564,8 @@ private struct RecipeChooser: View {
         let favourites = Set(model.listedPresets.filter(model.lab.isFavourite(recipe:)).map(\.name))
         let presets = model.listedPresets.sorted { (favourites.contains($0.name) ? 0 : 1, $0.name.lowercased()) < (favourites.contains($1.name) ? 0 : 1, $1.name.lowercased()) }
         let inUse = session.recipesInUse
+        let checked = session.includedFrames.count
+        let withRecipe = inUse.values.reduce(0, +)
         if presets.isEmpty {
             PanelHint("No recipes yet. Save a development as a recipe in Recipes, and it can be given to photographs as they’re imported.")
         } else {
@@ -563,9 +574,7 @@ private struct RecipeChooser: View {
                 recipeMenu("For the Selection", presets: presets, favourites: favourites) { session.assign(recipe: $0) }
                     .disabled(session.targets.isEmpty)
             }
-            if inUse.isEmpty {
-                PanelHint("None: the photographs arrive undeveloped, as when a folder is opened.")
-            } else {
+            if !inUse.isEmpty {
                 ForEach(inUse.keys.sorted(), id: \.self) { name in
                     HStack(spacing: 6) {
                         Image(systemName: "flask").font(.system(size: 10.5)).foregroundStyle(Theme.accent)
@@ -579,11 +588,31 @@ private struct RecipeChooser: View {
                     Text("Also apply from Develop").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
                     RecipePartChips(model: model)
                 }
-                PanelToggle("Balance each photograph", isOn: $session.options.balanceEach,
-                            help: "Each photograph also gets its own Auto white balance and its exposure matched to the camera’s: the recipe’s look on frames taken in any light. Slower.")
-                PanelHint("Open a frame in the Loupe to see it developed with its recipe, beside the camera’s own rendering. A recipe stays a setting: it can be changed after the import.")
             }
         }
+        ImportFilmRow(model: model, session: session, allHaveRecipes: checked > 0 && withRecipe >= checked)
+        HStack(spacing: 14) {
+            PanelToggle("Auto Exposure", isOn: Binding(get: { session.options.autoExposure == true },
+                                                       set: { session.options.autoExposure = $0 ? true : nil }),
+                        help: "Apply Auto Exposure on each photograph the import develops: metered in stops, without the sun and bright reflections, from its exposure as shot. Off, each keeps the camera’s own exposure.")
+            PanelToggle("Auto WB", isOn: $session.options.balanceEach,
+                        help: "Each RAW the import develops gets its own Auto white balance, found after the import from its proxy. JPEG and TIFF files keep theirs.")
+            Spacer(minLength: 0)
+        }
+        PanelHint(hint(withRecipe: withRecipe, checked: checked))
+    }
+
+    /// What the photographs become, in a line.
+    private func hint(withRecipe: Int, checked: Int) -> String {
+        let develop = model.lab.importer.options.develop
+        if withRecipe == 0 && !develop.any {
+            return "None: the photographs arrive undeveloped, as shot, on the film new photographs open with."
+        }
+        var parts: [String] = []
+        if withRecipe > 0 { parts.append("Open a frame in the Loupe to see it developed with its recipe, beside the camera’s own rendering.") }
+        if develop.any { parts.append("A photograph that arrives already developed (by QLab, or by the lab before) keeps its development, unless it’s given a recipe.") }
+        parts.append("All of it stays a setting: it can be changed after the import.")
+        return parts.joined(separator: " ")
     }
 
     private func recipeMenu(_ title: String, presets: [PresetFile], favourites: Set<String>, assign: @escaping (String?) -> Void) -> some View {
@@ -597,6 +626,39 @@ private struct RecipeChooser: View {
             }
         } label: { Label(title, systemImage: "flask").font(Theme.caps(11.5)).labelStyle(.titleAndIcon) }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+    }
+}
+
+/// Qlick Lab: the film stock the photographs without a recipe are developed on, grouped as everywhere films are
+/// chosen. Its first line is the film new photographs open with (Settings › Photographs), which leaves them as
+/// they are; a recipe's own film wins over it.
+private struct ImportFilmRow: View {
+    let model: EditorModel
+    @Bindable var session: ImportSession
+    let allHaveRecipes: Bool
+
+    var body: some View {
+        let chosen = session.options.developFilm.flatMap { id in model.films.first { $0.id == id } }
+        let standard = model.films.first { $0.id == model.newPhotoFilm }?.name ?? model.newPhotoFilm
+        HStack(spacing: 8) {
+            Text("Film").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
+            Menu {
+                Button("Default · \(standard)") { session.options.developFilm = nil }
+                Divider()
+                ForEach(StockGroup.films(model.listedFilms(keeping: [session.options.developFilm].compactMap { $0 }), papers: model.papers)) { group in
+                    Section(group.title) {
+                        ForEach(group.stocks) { stock in Button(stock.name) { session.options.developFilm = stock.id } }
+                    }
+                }
+            } label: {
+                PanelRowLabel(symbol: "film", text: chosen?.name ?? standard, placeholder: chosen == nil, trailing: chosen == nil ? "DEFAULT" : nil, quiet: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .disabled(model.films.isEmpty || allHaveRecipes)
+            .opacity(allHaveRecipes ? 0.45 : 1)
+            .help(allHaveRecipes ? "Every checked frame has a recipe: the recipe’s film wins."
+                                 : "The film the photographs without a recipe are developed on. A recipe’s own film wins over it.")
+        }
     }
 }
 

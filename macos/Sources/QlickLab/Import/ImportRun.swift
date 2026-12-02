@@ -34,6 +34,9 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
     var ejected = false
     /// What couldn't be written of marks, recipes or metadata.
     var notes: [String] = []
+    /// Qlick Lab: the photographs the import develops itself (a recipe, or its film or Auto Exposure), which get
+    /// their own white balance afterwards with Auto WB.
+    @ObservationIgnored var developed: [URL] = []
 
     @ObservationIgnored private var samples: [(time: Date, bytes: Int)] = []
 
@@ -303,7 +306,9 @@ extension ImportSession {
             if !counted { run.settled(item) }
             guard item.done, let photo = item.photo else { continue }
             let recipe = item.marks.recipe.flatMap { recipes[$0] }
-            if !model.labWriteImported(photo, marks: item.marks, recipe: recipe, matchExposure: options.balanceEach), run.notes.count < 20 {
+            let develops = model.labImportDevelops(photo, recipe: recipe, develop: options.develop)
+            if develops { run.developed.append(photo) }
+            if !model.labWriteImported(photo, marks: item.marks, recipe: recipe, develop: develops ? options.develop : nil), run.notes.count < 20 {
                 run.notes.append("\(photo.lastPathComponent): its marks or recipe couldn’t be saved.")
             }
             if let name = item.marks.recipe, recipe != nil, let preset = model.presets.first(where: { $0.name == name }) { model.notePresetApplied(preset.url, to: photo) }
@@ -424,7 +429,7 @@ extension ImportSession {
         model.lab.noteImported(arrived.compactMap(\.photo))
         model.lab.proxyMaker.make(arrived.compactMap(\.photo), first: true)
         // Then each one's own white balance, from its proxy as it's made.
-        if journal.options.balanceEach { model.labBalanceImported(arrived.filter { $0.marks.recipe != nil }.compactMap(\.photo)) }
+        if journal.options.balanceEach { model.labBalanceImported(run.developed) }
         // The folder open meanwhile shows what arrived; the previews follow by themselves.
         model.library.refreshNow()
         model.lab.projects.countAll()
@@ -484,13 +489,16 @@ extension ImportSession {
                 if let first = batch.first { run.began(first.id, name: first.file.name) }
                 var failures: [URL: String] = [:]
                 for frame in batch {
-                    guard let mark = marks[frame.id], !mark.isEmpty else { continue }
+                    let mark = marks[frame.id] ?? ImportMarks()
+                    guard !mark.isEmpty || options.develop.any else { continue }
                     guard writable[frame.file.url.deletingLastPathComponent()] != false else {
                         failures[frame.id] = "its folder can’t be written to, so its marks and recipe weren’t saved"
                         continue
                     }
                     let recipe = mark.recipe.flatMap { recipes[$0] }
-                    if !model.labWriteImported(frame.id, marks: mark, recipe: recipe, matchExposure: options.balanceEach) {
+                    let develops = model.labImportDevelops(frame.id, recipe: recipe, develop: options.develop)
+                    if develops { run.developed.append(frame.id) }
+                    if !model.labWriteImported(frame.id, marks: mark, recipe: recipe, develop: develops ? options.develop : nil) {
                         failures[frame.id] = "its marks or recipe couldn’t be saved"
                     }
                     if let name = mark.recipe, recipe != nil, let preset = model.presets.first(where: { $0.name == name }) { model.notePresetApplied(preset.url, to: frame.id) }
@@ -517,7 +525,7 @@ extension ImportSession {
             if options.stackBursts == true { stackImported(added.compactMap { id in self.frame(id).map { (id, $0.captured, $0.camera) } }) }
             model.lab.noteImported(added)
             model.lab.proxyMaker.make(added, first: true)
-            if options.balanceEach { model.labBalanceImported(added.filter { marks[$0]?.recipe != nil }) }
+            if options.balanceEach { model.labBalanceImported(run.developed.filter(Set(added).contains)) }
             run.finish(stopped: Task.isCancelled)
             model.library.refreshNow()
             model.library.reload(added)

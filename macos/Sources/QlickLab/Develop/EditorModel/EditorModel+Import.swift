@@ -36,10 +36,13 @@ extension EditorModel {
     /// Writes what an import decided for a photograph it just copied and checked: its rating, its mark, how it's
     /// turned and its recipe, in its sidecar (or inside a DNG, where Settings keeps them). False when nothing could
     /// be written. Queued: `labFlushSidecars` writes them.
+    /// Qlick Lab: `develop`, the import's own development (its film, Auto Exposure), when it applies to `photo`
+    /// (`labImportDevelops`): on top of its recipe, or of a new photograph's state with the film chosen.
     @discardableResult func labWriteImported(_ photo: URL, marks: ImportMarks, recipe: EditState?,
-                                             balance: (temperature: Double, tint: Double)? = nil, matchExposure: Bool = false) -> Bool {
+                                             balance: (temperature: Double, tint: Double)? = nil, develop: ImportDevelop? = nil) -> Bool {
         let flag = marks.flag.flatMap(PhotoSidecar.Flag.init(rawValue:))
-        let wantsEdits = recipe != nil || marks.rotation % 4 != 0
+        let develop = develop.flatMap { $0.writesEdits || recipe != nil ? $0 : nil }
+        let wantsEdits = recipe != nil || develop != nil || marks.rotation % 4 != 0
         let label = marks.label.flatMap(ColorLabel.init(word:))
         guard wantsEdits || marks.rating > 0 || flag != nil || label != nil else { return true }
         guard sidecarsEnabled, let sidecars, sidecars.writes, PhotoLibrary.canWrite(beside: photo) else { return false }
@@ -50,7 +53,7 @@ extension EditorModel {
         var wrote = true
         if wantsEdits {
             if hasCatalog, let data = engine?.paths.data, let table = try? SidecarDefaults.load(version: SidecarDefaults.latest, data: data) {
-                var state = recipe ?? plainState
+                var state = recipe ?? labImportState(film: develop?.film)
                 if marks.rotation % 4 != 0 { state.params["io.rotate_cw"] = .number(Double(((marks.rotation % 4) + 4) % 4)) }
                 if recipe != nil {
                     if let balance, Self.rawExtensions.contains(photo.pathExtension.lowercased()) {
@@ -58,11 +61,8 @@ extension EditorModel {
                         state.params["io.raw_white_balance.temperature"] = .number((balance.temperature / 10).rounded() * 10)
                         state.params["io.raw_white_balance.tint"] = .number(balance.tint)
                     }
-                    if matchExposure {
-                        state.brightnessMatch = BrightnessMatch()
-                        state.params["prep.exposure_ev"] = .number(0)
-                    }
                 }
+                if develop?.autoExposure == true { LabExposure.auto.apply(to: &state) }
                 patch.edits = .some(PhotoSidecar.encodeEdits(state, matchSolved: false, table: table))
                 patch.known = known(table)
             } else {
@@ -71,6 +71,25 @@ extension EditorModel {
         }
         sidecars.enqueue(patch, for: photo)
         return wrote
+    }
+
+    /// Qlick Lab: a new photograph's state, developed on `film` when it's one this version has (with its paper,
+    /// as choosing it in Settings › New photographs does); else on the film new photographs open with.
+    func labImportState(film: String?) -> EditState {
+        var state = plainState
+        guard let film, film != state.film, films.contains(where: { $0.id == film }) else { return state }
+        state = PreviewRules.choosing(film, paper: false, keepPaper: previews.keepPaper, in: state, stocks: stocks)
+        state.params["io.scan_film"] = .bool(films.first(where: { $0.id == state.film })?.positive ?? false)
+        return state
+    }
+
+    /// Qlick Lab: whether the import develops `photo` itself: given a recipe, or with the import's own development
+    /// chosen (`develop`) on a photograph that comes without one. A photograph that arrives developed (QLab's
+    /// `.qsidecar`, edits already beside it) keeps its development: only a recipe given to it replaces it.
+    func labImportDevelops(_ photo: URL, recipe: EditState?, develop: ImportDevelop) -> Bool {
+        if recipe != nil { return true }
+        guard develop.any else { return false }
+        return readSidecar(photo, variant: nil)?.edits == nil
     }
 
     /// Writes the queued sidecar changes; the photographs it couldn't write, with why.
@@ -108,3 +127,25 @@ extension EditorModel {
     }
     func report(_ error: Error) { self.error = error.localizedDescription; status = "Could not complete the operation" }
 }
+
+/// Qlick Lab: what the import develops besides a recipe (Import › Recipe): the film for the photographs without one,
+/// and Auto Exposure and Auto WB, applied as the menus' commands apply them.
+struct ImportDevelop: Equatable, Sendable {
+    /// The film stock, nil for the one new photographs open with (Settings › Photographs).
+    var film: String?
+    var autoExposure = false
+    var autoWhiteBalance = false
+
+    init(film: String? = nil, autoExposure: Bool = false, autoWhiteBalance: Bool = false) {
+        self.film = film; self.autoExposure = autoExposure; self.autoWhiteBalance = autoWhiteBalance
+    }
+    init(_ options: ImportOptions) {
+        self.init(film: options.developFilm, autoExposure: options.autoExposure == true, autoWhiteBalance: options.balanceEach)
+    }
+
+    /// Anything to develop on a photograph without a recipe.
+    var any: Bool { film != nil || autoExposure || autoWhiteBalance }
+    /// Edits written at once (Auto WB comes after, in the background).
+    var writesEdits: Bool { film != nil || autoExposure }
+}
+

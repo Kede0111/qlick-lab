@@ -685,6 +685,49 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertEqual(edits["params.prep.lift"], .number(6))
     }
 
+    /// Import › Recipe: without a recipe, the film chosen at import develops the photograph (its paper with it),
+    /// and Auto Exposure applies the scene meter; nothing chosen, nothing is written. A recipe's film wins.
+    func testTheImportDevelopsWithItsFilmOrTheRecipes() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plain = try fixture(in: dir, "plain.png"), filmed = try fixture(in: dir, "filmed.png"), recipe = try fixture(in: dir, "recipe.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        let table = try SidecarDefaults.load(version: 1, data: data)
+        func state(_ photo: URL) throws -> EditState? {
+            try store.read(photo: photo)?.variants.first?.edits.map { try PhotoSidecar.decodeEdits($0, table: table).state }
+        }
+
+        XCTAssertFalse(model.labImportDevelops(plain, recipe: nil, develop: ImportDevelop()), "nothing chosen: as shot, undeveloped")
+        XCTAssertTrue(model.labWriteImported(plain, marks: ImportMarks(), recipe: nil, develop: nil))
+
+        let develop = ImportDevelop(film: "kodak_portra_400", autoExposure: true)
+        XCTAssertTrue(model.labImportDevelops(filmed, recipe: nil, develop: develop))
+        XCTAssertTrue(model.labWriteImported(filmed, marks: ImportMarks(), recipe: nil, develop: develop))
+        var given = model.plainState
+        given.film = "kodak_ektar_100"
+        XCTAssertTrue(model.labWriteImported(recipe, marks: ImportMarks(recipe: "Ektar"), recipe: given, develop: develop))
+        await store.flush()
+
+        XCTAssertNil(try state(plain))
+        let film = try XCTUnwrap(try state(filmed))
+        XCTAssertEqual(film.film, "kodak_portra_400")
+        XCTAssertEqual(film.paper, model.labImportState(film: "kodak_portra_400").paper)
+        XCTAssertEqual(film.params[EditorModel.autoExposurePath], .bool(true))
+        XCTAssertEqual(film.params[EditorModel.meteringPath], .string(EditorModel.autoMetering))
+        XCTAssertEqual(film.params[EditorModel.asShotExposurePath], .bool(true))
+        let recipes = try XCTUnwrap(try state(recipe))
+        XCTAssertEqual(recipes.film, "kodak_ektar_100", "the recipe's film wins")
+        XCTAssertEqual(recipes.params[EditorModel.autoExposurePath], .bool(true))
+        // Developed already (QLab's development beside it): kept, unless a recipe is given.
+        XCTAssertFalse(model.labImportDevelops(filmed, recipe: nil, develop: develop))
+        XCTAssertTrue(model.labImportDevelops(filmed, recipe: given, develop: develop))
+        // A film this version lacks: the film new photographs open with.
+        XCTAssertEqual(model.labImportState(film: "no_such_film").film, model.newPhotoFilm)
+    }
+
     func testANewerSidecarOpensWithTheDefaultsAndIsLeftAlone() async throws {
         guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
         preferences(match: false)
