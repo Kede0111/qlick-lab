@@ -3,7 +3,10 @@ import Foundation
 /// The tooltips of the inspector's controls, keyed by parameter path, and of
 /// its groups, keyed by title. A control without an entry has no tooltip.
 enum ControlHelp {
-    static func text(_ path: String) -> String? { paths[path] }
+    /// A lane of an array (`…scatter_core_um.1`) shares its array's text unless it has its own.
+    static func text(_ path: String) -> String? {
+        paths[path] ?? paths[path.replacingOccurrences(of: #"\.\d+$"#, with: "", options: .regularExpression)]
+    }
     static func group(_ title: String) -> String? { groups[title] }
 
     static let film = "The film stock: its colours, contrast, grain and halation."
@@ -35,6 +38,7 @@ enum ControlHelp {
         "camera.exposure_compensation_ev": "Over- or underexposes the negative. With Enlarger › Exposure compensation on, the print keeps its brightness.",
         "camera.film_format_mm": "The film format. A smaller format shows grain and halation larger.",
         "camera.lens_blur_um": "Softness of the taking lens. 0 is perfectly sharp.",
+        "camera.color_filter": "A coloured filter on the lens.",
 
         // Lens Diffusion
         "camera.diffusion_filter.filter_family": "The diffusion filter in front of the lens.",
@@ -42,6 +46,7 @@ enum ControlHelp {
         "camera.diffusion_filter.spatial_scale": "How far the halo spreads.",
         "camera.diffusion_filter.halo_warmth": "Warms or cools the halo.",
         "camera.diffusion_filter.core_intensity": "Diffused light kept close to the highlights. 1 is the filter’s own.",
+        "camera.diffusion_filter.core_size": "Size of that close light. 1 is the filter’s own.",
         "camera.diffusion_filter.halo_intensity": "Strength of the halo. 1 is the filter’s own.",
         "camera.diffusion_filter.bloom_intensity": "Strength of the wide bloom. 1 is the filter’s own.",
         "camera.diffusion_filter.halo_size": "Size of the halo. 1 is the filter’s own.",
@@ -52,10 +57,36 @@ enum ControlHelp {
         "enlarger.diffusion_filter.spatial_scale": "How far the glow spreads.",
         "enlarger.diffusion_filter.halo_warmth": "Warms or cools the glow.",
         "enlarger.diffusion_filter.core_intensity": "Diffused light kept close to the highlights. 1 is the filter’s own.",
+        "enlarger.diffusion_filter.core_size": "Size of that close light. 1 is the filter’s own.",
         "enlarger.diffusion_filter.halo_intensity": "Strength of the halo. 1 is the filter’s own.",
         "enlarger.diffusion_filter.bloom_intensity": "Strength of the wide bloom. 1 is the filter’s own.",
         "enlarger.diffusion_filter.halo_size": "Size of the halo. 1 is the filter’s own.",
         "enlarger.diffusion_filter.bloom_size": "Size of the wide bloom. 1 is the filter’s own.",
+
+        // Grain, Halation, DIR Couplers: the settings beyond those the engine explains itself
+        "film_render.grain.density_min": "The negative’s thinnest density, where the grain starts.",
+        "film_render.halation.highlights_only": "Only the highlights glow. Off, the whole image spreads.",
+        "film_render.halation.halation_renormalize": "Keeps the image as bright as the glow spreads.",
+        "film_render.halation.boost_ev": "Brightens the highlights that spread, in stops.",
+        "film_render.halation.protect_ev": "Where the boost starts, in stops above mid-grey.",
+        "film_render.halation.boost_range": "How gradually the boost starts.",
+        "film_render.halation.scatter_core_um": "How far light spreads close by, inside the emulsion.",
+        "film_render.halation.scatter_tail_um": "How far the faint spread reaches.",
+        "film_render.halation.scatter_tail_weight": "How much light goes into the faint spread.",
+        "film_render.dir_couplers.inhibition_samelayer": "Each layer holding back its own density.",
+        "film_render.dir_couplers.inhibition_interlayer": "Each layer holding back the others: stronger colour separation.",
+        "film_render.dir_couplers.langmuir_donor_k_rgb": "Where the effect levels off in dense areas. Higher is more even.",
+        "film_render.dir_couplers.langmuir_receiver_k_rgb": "Where the effect levels off in dense areas. Higher is more even.",
+
+        // Enlarger
+        "enlarger.normalize_print_exposure": "Keeps mid-grey at the same print density from film to film.",
+        "enlarger.illuminant": "The enlarger’s lamp.",
+
+        // Film Glare, Scanner
+        "film_render.glare.percent": "Stray light on the film: lifts the deepest blacks.",
+        "film_render.glare.roughness": "How unevenly it falls.",
+        "film_render.glare.blur": "Softens that unevenness, in pixels.",
+        "scanner.viewing_illuminant": "The light the scan is viewed under.",
 
         // Film Curves
         "film_render.density_curves_morph.gamma_factor": "Development contrast. Higher is like pushing, lower like pulling.",
@@ -143,7 +174,14 @@ enum ControlHelp {
         "io.output_gamut_compress.algorithm": "Brings colours the output space can’t hold inside it. Off clips them.",
         "io.input_gamut_compress.algorithm": "Brings colours beyond what the eye sees inside, before the film.",
         "settings.use_cat16": "White adaptation with CAT16. Off uses CAT02.",
-        "settings.rgb_to_raw_method": "How colours become the light the film is exposed to."
+        "settings.rgb_to_raw_method": "How colours become the light the film is exposed to.",
+        "settings.apply_hanatos2025_adaptation_window": "Keeps the conversion’s white adaptation to the film’s range.",
+        "io.output_gamut_compress.knee": "Where the compression starts, how far colours may go, and how gently.",
+        "io.output_gamut_compress.lightness_compression": "The same for the brightest colours’ lightness.",
+        "io.input_gamut_compress.boundary": "The edge colours are brought inside.",
+        "io.input_gamut_compress.hull_detail": "How closely the hull follows the edge.",
+        "io.input_gamut_compress.center": "The white colours are pulled toward.",
+        "io.input_gamut_compress.knee": "Where the compression starts, how far colours may go, and how gently."
     ]
 
     private static let groups: [String: String] = [
@@ -158,7 +196,8 @@ enum ControlHelp {
         "Print Curves": "The paper’s contrast, per layer.",
         "Print Base": "The paper’s whitest white.",
         "Glare": "Room light reflecting off the print’s surface.",
-        "Scanner": "Scans the print: sharpness, black and white points.",
+        "Film Glare": "Stray light on the film scanned directly.",
+        "Scanner": "Scans the print: sharpness, black and white points, viewing light.",
         "Color Management": "How colours enter and leave the spectral simulation.",
         "Input Colour": "How the file’s values are read: its colour space and curve.",
         "Output": "The colour space the preview develops in."

@@ -76,6 +76,7 @@ struct TabEdit: Identifiable, Equatable {
                 let mm = model.value(FilmFormatPicker.path).double
                 out.append(TabEdit(title: "Film format", value: FilmFormatPicker.format(mm: mm) ?? "\(number(mm)) mm", target: .filmFormat))
             }
+            path("Lens filter", LensFilter.path)
             path("Lens blur (µm)", "camera.lens_blur_um")
         case .film:
             path("No film", EditorModel.noFilmPath)
@@ -88,7 +89,7 @@ struct TabEdit: Identifiable, Equatable {
             path("Print development", printDevelopmentPath, unit: " min")
         case .scan:
             // The output colour space and its curve are Print's (`outputEdits`).
-            break
+            path("Viewing light", ViewingLightRow.path)
         }
         for group in adjustmentGroups where group.section == section {
             if let enable = group.enable, model.isModified(enable) {
@@ -145,7 +146,7 @@ struct TabEdit: Identifiable, Equatable {
         switch value {
         case .number(let v): number(v)
         case .bool(let v): v ? "On" : "Off"
-        case .string(let s): words(s)
+        case .string(let s): optionTitle(s)
         default: "Changed"
         }
     }

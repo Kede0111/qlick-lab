@@ -523,6 +523,36 @@ struct AntiHalationRow: View {
     }
 }
 
+/// A coloured filter on the taking lens (Camera): the manufacturers' transmission curves.
+enum LensFilter {
+    static let path = "camera.color_filter"
+    static let control = Adjustment.choice("Lens filter", path, ["none", "hoya_x0", "hoya_x1", "hoya_y2", "hoya_ya3", "hoya_r1"])
+}
+
+/// Enlarger › Lamp: the lab's filtration is known for the halogen lamp only, so another one needs Balance Print.
+enum LampHint {
+    static let path = "enlarger.illuminant"
+    static let text = "Balance Print sets the filtration for this lamp."
+}
+
+/// Scanner › Viewing light: the light the print, or the film scanned directly, is viewed under. Unset, the
+/// stock's own (D50 for every stock).
+struct ViewingLightRow: View {
+    let model: EditorModel
+    static let path = "scanner.viewing_illuminant"
+    static let lights = ["D50", "D55", "D65", "BB3200"]
+
+    var body: some View {
+        let current = model.value(Self.path).string
+        ChoiceRow(title: "Viewing light", items: [.option("As the stock", tag: "")] + Self.lights.map { .option(optionTitle($0), tag: $0) },
+                  selection: Self.lights.contains(current) ? current : "", changed: model.isModified(Self.path),
+                  help: ControlHelp.text(Self.path)) { tag in
+            model.set(Self.path, tag.isEmpty ? .null : .string(tag))
+        }
+        .resettable(model, Self.path)
+    }
+}
+
 // MARK: Curve
 
 /// The curve, at the foot of Develop: the print's tone graph (drag it, or its handles) and the film's own contrast.

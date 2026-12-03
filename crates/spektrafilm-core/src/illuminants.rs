@@ -76,6 +76,7 @@ pub fn check_names(film: &Profile, print: &Profile, params: &RuntimeParams) -> R
         ("film viewing_illuminant", &film.info.viewing_illuminant),
         ("print viewing_illuminant", &print.info.viewing_illuminant),
         ("enlarger.illuminant", &params.enlarger.illuminant),
+        ("scanner.viewing_illuminant", &params.scanner.viewing_illuminant(film).to_string()),
     ] {
         standard_illuminant_f64(name).map_err(|e| format!("{what}: {e}"))?;
     }

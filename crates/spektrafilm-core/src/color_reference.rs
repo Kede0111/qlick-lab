@@ -139,7 +139,7 @@ impl ColorReference {
         // Scan spectral inputs come from the film (scan_film scans the film).
         let channel_density = profile_channel_density(film);
         let base_density = crate::bases::film_base_density(film, params);
-        let illuminant: Vec<f64> = select_illuminant_f64(&film.info.viewing_illuminant).to_vec();
+        let illuminant: Vec<f64> = select_illuminant_f64(params.scanner.viewing_illuminant(film)).to_vec();
         let normalization = scan_normalization(&illuminant, &channel_density);
 
         let scan_y = |cmy: [f64; 3]| -> f64 {
@@ -255,7 +255,7 @@ impl ColorReference {
         // Scan those densities through the print profile → reference luminances.
         let print_channel_density = profile_channel_density(print);
         let print_base_density = crate::bases::print_base_density(print, params);
-        let illuminant: Vec<f64> = select_illuminant_f64(&print.info.viewing_illuminant).to_vec();
+        let illuminant: Vec<f64> = select_illuminant_f64(params.scanner.viewing_illuminant(print)).to_vec();
         let normalization = scan_normalization(&illuminant, &print_channel_density);
         let scan_y = |cmy: [f64; 3]| -> f64 {
             scan_reference_y(

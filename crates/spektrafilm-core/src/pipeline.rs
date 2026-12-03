@@ -1582,7 +1582,7 @@ impl Pipeline {
         // The illuminant, normalization and white come from the f64 tables, as
         // in the CPU scan; the GPU rounds them, and the CMFs, to f32 once.
         let viewing_illu =
-            select_illuminant_f64(&scan_profile.info.viewing_illuminant)
+            select_illuminant_f64(self.params.scanner.viewing_illuminant(scan_profile))
                 .into_owned();
         let n_wl = if self.params.io.scan_film {
             film_channel_density.len()
