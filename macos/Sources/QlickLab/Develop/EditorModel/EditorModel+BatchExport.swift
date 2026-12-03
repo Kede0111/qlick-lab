@@ -13,18 +13,26 @@ import UserNotifications
 extension EditorModel {
     // MARK: Batch export
 
-    /// What Export acts on: the open photograph in the edit view, the selection in the grid.
-    var exportTargets: [URL] { ratingTargets }
+    /// What Export acts on: the grid's selection; in the edit view the strip's selection when it holds several
+    /// photographs (the button and menu say how many), else the open photograph.
+    var exportTargets: [URL] {
+        guard mode == .photo else { return ratingTargets }
+        let selected = selection.ordered(shownPhotos.map(\.url))
+        return selected.count > 1 ? selected : ratingTargets
+    }
     /// Export is a single export: the edit view's photograph, or the open one alone selected in the grid.
-    var exportsSingle: Bool {
-        mode == .photo || (!sourceDeleted && sourceItem.map { exportTargets == [$0] } ?? false)
+    var exportsSingle: Bool { exportsSingle(exportTargets) }
+    func exportsSingle(_ targets: [URL]) -> Bool {
+        if mode == .photo, targets.count <= 1, targets.first == sourceItem { return true }
+        return !sourceDeleted && sourceItem.map { targets == [$0] } ?? false
     }
     /// The menu also needs no crop being drawn; crop has its own Return and Esc then.
-    var canExport: Bool {
+    var canExport: Bool { canExport(exportTargets) }
+    func canExport(_ targets: [URL]) -> Bool {
         guard ready, !exporting, !saving, !batchRunning else { return false }
-        return exportsSingle ? source != nil : !exportTargets.isEmpty && hasCatalog && engine != nil
+        return exportsSingle(targets) ? source != nil : !targets.isEmpty && hasCatalog && engine != nil
     }
-    /// "Export Photograph…", or "Export 12 Photographs…" for a grid selection.
+    /// "Export Photograph…", or "Export 12 Photographs…" for a selection.
     var exportTitle: String {
         let count = exportsSingle ? 1 : exportTargets.count
         return count > 1 ? "Export \(count) Photographs…" : "Export Photograph…"
@@ -32,12 +40,15 @@ extension EditorModel {
     var batchRunning: Bool { batch?.running == true }
 
     /// Export: a single export, or a batch of the grid's selection.
-    func exportPanel() {
+    func exportPanel() { exportPanel(exportTargets) }
+
+    /// Export of `targets`: the frames a right-click acts on.
+    func exportPanel(_ targets: [URL]) {
         // Already open (perhaps out of sight): brought forward.
         if LabPanel.bringForward() { return }
-        guard canExport, !cropping else { return }
-        if exportsSingle { return savePanel(export: true) }
-        batchPanel(exportTargets)
+        guard canExport(targets), !cropping else { return }
+        if exportsSingle(targets) { return savePanel(export: true) }
+        batchPanel(targets)
     }
 
     /// Picks a folder for `targets`, or for a single photograph that isn't
