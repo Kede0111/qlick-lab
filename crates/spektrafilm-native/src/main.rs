@@ -1632,6 +1632,8 @@ impl Session {
                     "region": region.filter(|_| interactive_scale.is_none_or(|s| s >= 1.0)).map(|r| frame_window(r, photo_dimensions)),
                     // Qlick Lab: a source that took another's place (a larger read) develops again.
                     "source_loads": self.source_loads,
+                    // Show mask is never written out with the params, so it is keyed here: toggled, it develops again.
+                    "halation_mask": params.film_render.halation.show_mask,
                 });
                 let reused = self.output.take().filter(|last| last.key == render_key);
                 if let Some(last) = reused {
@@ -2520,6 +2522,34 @@ mod tests {
             paper: "kodak_portra_endura".into(), params: Box::new(params), limit_preview: false,
             preview_path: preview.into(), interactive_scale, crop, read_long_side: None, region: None,
         }
+    }
+
+    /// Show mask isn't written out with the params, so the last render must not
+    /// be reused when only it changes: each toggle shows, or hides, the mask.
+    #[test]
+    fn toggling_the_halation_mask_develops_again() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let dir = std::env::temp_dir().join(format!("qlick-mask-toggle-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (input, preview) = (dir.join("input.png"), dir.join("preview.rgba"));
+        let pixels = (0..48 * 32 * 3).map(|i| ((i * 37) % 255) as spektrafilm_math::Scalar / 255.0).collect();
+        spektrafilm_io::save_image(&ImageBuf::from_data(48, 32, pixels), &input, None).unwrap();
+        let mut session = Session::default();
+        let mut shown = |id, mask: bool| {
+            let Command::Render { mut params, .. } = render(&input, &preview, None, None, None) else { unreachable!() };
+            params.film_render.halation.show_mask = mask;
+            let command = Command::Render {
+                input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(), paper: "kodak_portra_endura".into(),
+                params, limit_preview: false, preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region: None,
+            };
+            session.handle(Request { id, command }, &data).unwrap();
+            std::fs::read(&preview).unwrap()
+        };
+        let plain = shown(1, false);
+        let masked = shown(2, true);
+        assert_ne!(plain, masked, "the mask didn't show");
+        assert_eq!(shown(3, false), plain, "the mask didn't go");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// The app renders a film change at canvas size first (ticket 28): the

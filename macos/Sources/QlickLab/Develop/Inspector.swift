@@ -75,6 +75,7 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Spatial scale", "camera.diffusion_filter.spatial_scale", 0.1...3, 0.01),
         .slider("Halo warmth", "camera.diffusion_filter.halo_warmth", -1.5...1.5, 0.01),
         .slider("Core intensity", "camera.diffusion_filter.core_intensity", 0...2, 0.01),
+        .slider("Core size", "camera.diffusion_filter.core_size", 0.1...3, 0.01),
         .slider("Halo intensity", "camera.diffusion_filter.halo_intensity", 0...2, 0.01),
         .slider("Bloom intensity", "camera.diffusion_filter.bloom_intensity", 0...2, 0.01),
         .slider("Halo size", "camera.diffusion_filter.halo_size", 0.1...3, 0.01),
@@ -104,16 +105,35 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Sharpen amount", "film_render.grain.mult_usm_amount", 0...3, 0.01),
         .slider("Sharpen radius (px)", "film_render.grain.mult_usm_sigma", 0...3, 0.01),
         .slider("Clump blur (µm)", "film_render.grain.micro_structure.0", 0...1, 0.01),
-        .slider("Clump size (nm)", "film_render.grain.micro_structure.1", 0...100, 1)
+        .slider("Clump size (nm)", "film_render.grain.micro_structure.1", 0...100, 1),
+        .stockSlider("Red base density", "film_render.grain.density_min", 0, 0...0.5, 0.001, bw: "Base density"),
+        .stockSlider("Green base density", "film_render.grain.density_min", 1, 0...0.5, 0.001, bw: nil),
+        .stockSlider("Blue base density", "film_render.grain.density_min", 2, 0...0.5, 0.001, bw: nil)
     ]),
     .init(title: "Halation", symbol: "sun.haze", section: .film, enable: "film_render.halation.active", basic: 1, controls: [
         .slider("Amount", "film_render.halation.halation_amount", 0...5, 0.01),
         .slider("Spatial scale", "film_render.halation.halation_spatial_scale", 0.1...5, 0.01),
+        // Highlights only (Qlick Lab's model) has its threshold and gain; off, the whole image spreads (upstream's
+        // model), with its renormalization and highlight boost. `ControlConditions` shows each model's own.
+        .toggle("Highlights only", "film_render.halation.highlights_only"),
         .slider("Highlight gain (EV)", "film_render.halation.gain_ev", 0...8, 0.1),
         .slider("Threshold (EV)", "film_render.halation.threshold_ev", -2...4, 0.1),
         .slider("Softness (EV)", "film_render.halation.softness_ev", 0.1...3, 0.1),
+        .toggle("Keep brightness", "film_render.halation.halation_renormalize"),
+        .slider("Boost (EV)", "film_render.halation.boost_ev", 0...6, 0.1),
+        .slider("Boost from (EV)", "film_render.halation.protect_ev", 0...8, 0.1),
+        .slider("Boost softness", "film_render.halation.boost_range", 0.05...2, 0.01),
         .slider("Scatter amount", "film_render.halation.scatter_amount", 0...3, 0.01),
         .slider("Scatter scale", "film_render.halation.scatter_spatial_scale", 0.1...5, 0.01),
+        .slider("Red core (µm)", "film_render.halation.scatter_core_um.0", 0...10, 0.1),
+        .slider("Green core (µm)", "film_render.halation.scatter_core_um.1", 0...10, 0.1),
+        .slider("Blue core (µm)", "film_render.halation.scatter_core_um.2", 0...10, 0.1),
+        .slider("Red tail (µm)", "film_render.halation.scatter_tail_um.0", 0...40, 0.1),
+        .slider("Green tail (µm)", "film_render.halation.scatter_tail_um.1", 0...40, 0.1),
+        .slider("Blue tail (µm)", "film_render.halation.scatter_tail_um.2", 0...40, 0.1),
+        .slider("Red tail weight", "film_render.halation.scatter_tail_weight.0", 0...1, 0.01),
+        .slider("Green tail weight", "film_render.halation.scatter_tail_weight.1", 0...1, 0.01),
+        .slider("Blue tail weight", "film_render.halation.scatter_tail_weight.2", 0...1, 0.01),
         .slider("Bounces", "film_render.halation.halation_n_bounces", 1...5, 1),
         .slider("Bounce decay", "film_render.halation.halation_bounce_decay", 0...1, 0.01)
     ]),
@@ -121,7 +141,16 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Amount", "film_render.dir_couplers.amount", 0...2, 0.01),
         .slider("Diffusion (µm)", "film_render.dir_couplers.diffusion_size_um", 0...100, 0.1),
         .slider("Tail (µm)", "film_render.dir_couplers.diffusion_tail_um", 0...400, 1),
-        .slider("Tail weight", "film_render.dir_couplers.diffusion_tail_weight", 0...1, 0.01)
+        .slider("Tail weight", "film_render.dir_couplers.diffusion_tail_weight", 0...1, 0.01),
+        .slider("Same-layer inhibition", "film_render.dir_couplers.inhibition_samelayer", 0...2, 0.01),
+        .slider("Interlayer inhibition", "film_render.dir_couplers.inhibition_interlayer", 0...2, 0.01),
+        // A negative's couplers level off at the donor, a slide's at the receiver: `ControlConditions` shows the film's.
+        .slider("Red knee", "film_render.dir_couplers.langmuir_donor_k_rgb.0", 0.1...5, 0.01),
+        .slider("Green knee", "film_render.dir_couplers.langmuir_donor_k_rgb.1", 0.1...5, 0.01),
+        .slider("Blue knee", "film_render.dir_couplers.langmuir_donor_k_rgb.2", 0.1...5, 0.01),
+        .slider("Red knee", "film_render.dir_couplers.langmuir_receiver_k_rgb.0", 0.1...5, 0.01),
+        .slider("Green knee", "film_render.dir_couplers.langmuir_receiver_k_rgb.1", 0.1...5, 0.01),
+        .slider("Blue knee", "film_render.dir_couplers.langmuir_receiver_k_rgb.2", 0.1...5, 0.01)
     ]),
     .init(title: "Film Base", symbol: "square.stack.3d.down.right", section: .film, enable: "film_render.base.active", basic: 1, controls: [
         .slider("Density", "film_render.base.scale", 0...2, 0.01),
@@ -137,9 +166,11 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .filterLink("How the magenta and yellow shifts move together."),
         .balancePrint("Balance Print", "Sets the shifts so a mid-grey prints neutral."),
         .toggle("Exposure compensation", "enlarger.print_exposure_compensation"),
+        .toggle("Normalize exposure", "enlarger.normalize_print_exposure"),
         .slider("Preflash exposure", "enlarger.preflash_exposure", 0...0.5, 0.01),
         .slider("Preflash magenta", "enlarger.preflash_m_filter_shift", -50...50, 0.1),
-        .slider("Preflash yellow", "enlarger.preflash_y_filter_shift", -50...50, 0.1)
+        .slider("Preflash yellow", "enlarger.preflash_y_filter_shift", -50...50, 0.1),
+        .choice("Lamp", "enlarger.illuminant", ["TH-KG3", "TH-KG3-L", "BB3200"])
     ]),
     // The same filters under the enlarger's lens, while the print is exposed. The light comes through the negative's
     // thin parts, so the print's shadows spread into its lighter parts, as a darkroom diffuser's do.
@@ -149,6 +180,7 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Spatial scale", "enlarger.diffusion_filter.spatial_scale", 0.1...3, 0.01),
         .slider("Halo warmth", "enlarger.diffusion_filter.halo_warmth", -1.5...1.5, 0.01),
         .slider("Core intensity", "enlarger.diffusion_filter.core_intensity", 0...2, 0.01),
+        .slider("Core size", "enlarger.diffusion_filter.core_size", 0.1...3, 0.01),
         .slider("Halo intensity", "enlarger.diffusion_filter.halo_intensity", 0...2, 0.01),
         .slider("Bloom intensity", "enlarger.diffusion_filter.bloom_intensity", 0...2, 0.01),
         .slider("Halo size", "enlarger.diffusion_filter.halo_size", 0.1...3, 0.01),
@@ -174,6 +206,12 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .slider("Roughness", "print_render.glare.roughness", 0...2, 0.01),
         .slider("Blur (px)", "print_render.glare.blur", 0...5, 0.01)
     ]),
+    // The print's Glare, for the film scanned directly: it shows only then.
+    .init(title: "Film Glare", symbol: "light.max", section: .scan, enable: "film_render.glare.active", basic: 1, controls: [
+        .slider("Amount", "film_render.glare.percent", 0...0.2, 0.001),
+        .slider("Roughness", "film_render.glare.roughness", 0...2, 0.01),
+        .slider("Blur (px)", "film_render.glare.blur", 0...5, 0.01)
+    ]),
     .init(title: "Scanner", symbol: "scanner", section: .scan, controls: [
         .slider("Lens blur (px)", "scanner.lens_blur", 0...5, 0.01),
         .slider("Unsharp radius (px)", "scanner.unsharp_mask.0", 0...3, 0.01),
@@ -187,9 +225,58 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .choice("Output gamut", "io.output_gamut_compress.algorithm", ["off", "oklch", "oklrab", "cam16ucs", "aces_rgc"]),
         .choice("Input gamut", "io.input_gamut_compress.algorithm", ["off", "xy"]),
         .toggle("CAT16 adaptation", "settings.use_cat16"),
-        .choice("Spectral upsampling", "settings.rgb_to_raw_method", ["hanatos2025", "arctic2026beta04", "mallett2019"])
+        .choice("Spectral upsampling", "settings.rgb_to_raw_method", ["hanatos2025", "arctic2026beta04", "mallett2019"]),
+        .toggle("Adaptation window", "settings.apply_hanatos2025_adaptation_window"),
+        .slider("Output start", "io.output_gamut_compress.knee.0", 0.5...1, 0.01),
+        .slider("Output limit", "io.output_gamut_compress.knee.1", 1...1.5, 0.01),
+        .slider("Output curve", "io.output_gamut_compress.knee.2", 0.5...4, 0.01),
+        .slider("Lightness start", "io.output_gamut_compress.lightness_compression.0", 0.5...1, 0.01),
+        .slider("Lightness limit", "io.output_gamut_compress.lightness_compression.1", 1...1.5, 0.01),
+        .slider("Lightness curve", "io.output_gamut_compress.lightness_compression.2", 0.5...4, 0.01),
+        .choice("Input boundary", "io.input_gamut_compress.boundary", ["inscribed_hull", "locus"]),
+        .slider("Hull detail", "io.input_gamut_compress.hull_detail", 1...20, 0.5),
+        .choice("Input centre", "io.input_gamut_compress.center", ["D65", "reference"]),
+        .slider("Input start", "io.input_gamut_compress.knee.0", 0.5...1, 0.01),
+        .slider("Input limit", "io.input_gamut_compress.knee.1", 1...1.5, 0.01),
+        .slider("Input curve", "io.input_gamut_compress.knee.2", 0.5...4, 0.01)
     ])
 ]
+
+/// Controls that only act under some settings, shown then (or once changed): each halation model's own, a B&W film's
+/// single layer, a negative's or a slide's couplers, and the gamut compressors' fine settings while they run.
+@MainActor enum ControlConditions {
+    static func applies(_ adjustment: Adjustment, _ model: EditorModel) -> Bool {
+        let path = adjustment.id
+        let lane = path.split(separator: ".").last.flatMap { Int($0) } ?? 0
+        let halation = "film_render.halation.", dir = "film_render.dir_couplers."
+        let highlightsOnly = model.value(halation + "highlights_only").bool
+        switch path {
+        case halation + "gain_ev", halation + "threshold_ev", halation + "softness_ev":
+            return highlightsOnly
+        case halation + "halation_renormalize", halation + "boost_ev", halation + "protect_ev", halation + "boost_range":
+            return !highlightsOnly
+        case dir + "inhibition_interlayer":
+            return !model.filmIsBW
+        case "settings.apply_hanatos2025_adaptation_window":
+            return model.value("settings.rgb_to_raw_method").string == "hanatos2025"
+        case "io.input_gamut_compress.hull_detail":
+            return inputCompresses(model) && model.value("io.input_gamut_compress.boundary").string == "inscribed_hull"
+        default: break
+        }
+        if path.hasPrefix(halation + "scatter_core_um") || path.hasPrefix(halation + "scatter_tail_") { return lane == 0 || !model.filmIsBW }
+        if path.hasPrefix(dir + "langmuir_") {
+            let positive = model.films.first { $0.id == model.film }?.positive ?? false
+            return path.hasPrefix(dir + (positive ? "langmuir_receiver" : "langmuir_donor")) && (lane == 0 || !model.filmIsBW)
+        }
+        let output = model.value("io.output_gamut_compress.algorithm").string
+        if path.hasPrefix("io.output_gamut_compress.knee") { return output != "off" }
+        if path.hasPrefix("io.output_gamut_compress.lightness_compression") { return output != "off" && output != "aces_rgc" }
+        if path.hasPrefix("io.input_gamut_compress."), path != "io.input_gamut_compress.algorithm" { return inputCompresses(model) }
+        return true
+    }
+
+    private static func inputCompresses(_ model: EditorModel) -> Bool { model.value("io.input_gamut_compress.algorithm").string != "off" }
+}
 
 // MARK: Rows for the adjustments
 
@@ -587,7 +674,8 @@ extension View {
     }
 }
 
-private extension View {
+extension View {
+    /// Reset to Default in the control's right-click menu.
     func resettable(_ model: EditorModel, _ path: String) -> some View {
         contextMenu {
             Button("Reset to Default") { model.resetValue(path) }.disabled(!model.isModified(path))
@@ -669,11 +757,12 @@ extension AdjustmentInspector {
     }
     static func count(_ group: AdjustmentGroup, _ model: EditorModel) -> Int {
         (group.enable.map(model.isModified) == true ? 1 : 0) + group.controls.filter { isModified($0, model) }.count
+            + (group.title == "Scanner" && model.isModified(ViewingLightRow.path) ? 1 : 0)
     }
     static func count(_ section: InspectorSection, _ model: EditorModel) -> Int {
         var count = adjustmentGroups.filter { $0.section == section }.map { Self.count($0, model) }.reduce(0, +)
         switch section {
-        case .camera: count += ["camera.exposure_compensation_ev", FilmFormatPicker.path, "camera.lens_blur_um"].filter(model.isModified).count
+        case .camera: count += ["camera.exposure_compensation_ev", FilmFormatPicker.path, LensFilter.path, "camera.lens_blur_um"].filter(model.isModified).count
         case .film: count += [filmDevelopmentPath, EditorModel.noFilmPath, GrainSimpleRows.monochrome].filter(model.isModified).count
         case .print: count += (scanFilmModified(model) ? 1 : 0) + (model.isModified(printDevelopmentPath) ? 1 : 0)
         // The output colour space and its curve are Print's (`outputTabCount`).
@@ -1029,10 +1118,11 @@ struct AdjustmentInspector: View {
         InkSection(title: "Camera", edited: InspectorEdits.count(.camera, model) > 0) {
             control(.slider("Negative exposure (EV)", "camera.exposure_compensation_ev", -5...5, 0.1))
             FilmFormatPicker(model: model)
+            if shows(LensFilter.path, section: .camera) { control(LensFilter.control) }
             let lensBlur = shows("camera.lens_blur_um", section: .camera)
             if lensBlur { control(.slider("Lens blur (µm)", "camera.lens_blur_um", 0...100, 0.1)) }
             modules(.camera, ruledFirst: true)
-            moreLine(.camera, loose: model.isModified("camera.lens_blur_um") ? [] : ["Lens blur"])
+            moreLine(.camera, loose: (model.isModified(LensFilter.path) ? [] : ["Lens filter"]) + (model.isModified("camera.lens_blur_um") ? [] : ["Lens blur"]))
         }
         // The lens's chromatic aberration, with the camera (it was the Effects tab).
         EffectsTab(model: model)
@@ -1078,6 +1168,7 @@ struct AdjustmentInspector: View {
         // Grain always shows, with its two plain sliders before the emulsions' detail. With no film, the
         // film's own curves and couplers don't apply.
         if model.value(EditorModel.noFilmPath).bool, InspectorEdits.filmOnlyGroups.contains(group.title) { return false }
+        if group.title == "Film Glare", !model.value("io.scan_film").bool, InspectorEdits.count(group, model) == 0 { return false }
         return group.title == "Grain" || reveal.shows(group, edits: InspectorEdits.count(group, model))
     }
     private func shownControls(_ group: AdjustmentGroup) -> [Adjustment] {
@@ -1085,8 +1176,8 @@ struct AdjustmentInspector: View {
     }
     /// Whether a control draws: a B&W film has one grain lane, not three.
     private func isVisible(_ adjustment: Adjustment) -> Bool {
-        if case .stockSlider(_, _, _, _, _, let bw) = adjustment { return !model.filmIsBW || bw != nil }
-        return true
+        if case .stockSlider(_, _, _, _, _, let bw) = adjustment, model.filmIsBW, bw == nil { return false }
+        return ControlConditions.applies(adjustment, model) || InspectorEdits.isModified(adjustment, model)
     }
     private func visibleCount(_ group: AdjustmentGroup) -> Int { group.controls.filter(isVisible).count }
 
@@ -1114,9 +1205,9 @@ struct AdjustmentInspector: View {
     @ViewBuilder private func modules(_ section: InspectorSection, ruledFirst: Bool, skipped: Bool = false) -> some View {
         let groups = adjustmentGroups.filter { $0.section == section && shows($0) }
         ForEach(Array(groups.enumerated()), id: \.element.id) { offset, group in
-            let shown = shownControls(group)
+            let shown = shownControls(group).filter(isVisible)
             let enabled = group.enable.map { model.toggle($0) }
-            let fewer = reveal.foldable(group, visible: shown.filter(isVisible)) { InspectorEdits.isModified($0, model) }
+            let fewer = reveal.foldable(group, visible: shown) { InspectorEdits.isModified($0, model) }
             module(group.title, help: ControlHelp.group(group.title), enabled: enabled, summary: summary(group),
                    edited: InspectorEdits.count(group, model) > 0, skipped: skipped, ruled: offset > 0 || ruledFirst,
                    more: visibleCount(group) - shown.count, showMore: { revealMore(group.title) },
@@ -1124,7 +1215,9 @@ struct AdjustmentInspector: View {
                 if group.title == "Print Curves" { ToneGraphView(model: model).padding(.horizontal, Theme.Size.gutter).padding(.vertical, 6) }
                 if group.title == "Grain" { GrainSimpleRows(model: model) }
                 if group.title == "Halation" { HalationRows(model: model) }
+                if group.title == "Scanner" { ViewingLightRow(model: model) }
                 ForEach(shown) { control($0) }
+                if group.title == "Enlarger", model.isModified(LampHint.path) { HintText(LampHint.text) }
             }
         }
     }

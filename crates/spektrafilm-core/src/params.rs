@@ -170,6 +170,19 @@ pub struct ScannerParams {
     pub black_level: f32,
     #[serde(default = "default_unsharp")]
     pub unsharp_mask: [f32; 2],
+    /// Qlick Lab: the light the scan is viewed under, a standard illuminant
+    /// name; `None` (or empty) is the scanned profile's own
+    /// (`info.viewing_illuminant`). See [`ScannerParams::viewing_illuminant`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewing_illuminant: Option<String>,
+}
+
+impl ScannerParams {
+    /// The light the scan of `profile` (the print, or the film scanned
+    /// directly) is viewed under.
+    pub fn viewing_illuminant<'a>(&'a self, profile: &'a crate::profile::Profile) -> &'a str {
+        self.viewing_illuminant.as_deref().filter(|name| !name.is_empty()).unwrap_or(&profile.info.viewing_illuminant)
+    }
 }
 
 impl Default for ScannerParams {
@@ -181,6 +194,7 @@ impl Default for ScannerParams {
             white_level: 0.98,
             black_level: 0.01,
             unsharp_mask: [0.7, 0.7],
+            viewing_illuminant: None,
         }
     }
 }
@@ -1190,6 +1204,19 @@ mod input_interpretation_tests {
         assert_eq!(p.io.input_interpretation.mode, InputMode::Manual);
         assert_eq!(p.io.input_color_space, "sRGB");
         assert_eq!(parse(json!({"io": {"input_cctf_decoding": true}})).io.input_interpretation.mode, InputMode::Manual);
+    }
+
+    /// Unset or empty, the scan is viewed under the stock's light; the
+    /// default isn't written, so the defaults and older files lack the key.
+    #[test]
+    fn viewing_light_is_the_stocks_unless_chosen() {
+        assert!(serde_json::to_value(RuntimeParams::default()).unwrap()["scanner"].get("viewing_illuminant").is_none());
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../data/profiles/kodak_portra_400.json");
+        let mut profile: crate::profile::Profile = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+        profile.info.viewing_illuminant = "D50".into();
+        assert_eq!(parse(json!({})).scanner.viewing_illuminant(&profile), "D50");
+        assert_eq!(parse(json!({"scanner": {"viewing_illuminant": ""}})).scanner.viewing_illuminant(&profile), "D50");
+        assert_eq!(parse(json!({"scanner": {"viewing_illuminant": "D65"}})).scanner.viewing_illuminant(&profile), "D65");
     }
 
     #[test]

@@ -236,7 +236,11 @@ func optionTitle(_ option: String) -> String {
         "as_shot": "As Shot", "daylight": "Daylight", "tungsten": "Tungsten", "custom": "Custom",
         "black_pro_mist": "Black Pro-Mist", "glimmerglass": "Glimmerglass", "pro_mist": "Pro-Mist", "cinebloom": "CineBloom",
         "off": "Off", "oklch": "OKLCh", "oklrab": "OKLrab", "cam16ucs": "CAM16-UCS", "aces_rgc": "ACES RGC", "xy": "xy Chromaticity",
-        "hanatos2025": "Hanatos 2025", "arctic2026beta04": "Arctic 2026 (Beta 04)", "mallett2019": "Mallett 2019"
+        "hanatos2025": "Hanatos 2025", "arctic2026beta04": "Arctic 2026 (Beta 04)", "mallett2019": "Mallett 2019",
+        "none": "None", "hoya_x0": "Hoya X0 (yellow-green)", "hoya_x1": "Hoya X1 (green)", "hoya_y2": "Hoya Y2 (yellow)",
+        "hoya_ya3": "Hoya YA3 (deep yellow)", "hoya_r1": "Hoya R1 (red)",
+        "TH-KG3": "Halogen", "TH-KG3-L": "Halogen through a lens", "BB3200": "Tungsten 3200 K",
+        "D50": "D50", "D55": "D55", "D65": "D65", "inscribed_hull": "Smooth hull", "locus": "Spectral locus", "reference": "Reference white"
     ]
     return titles[option] ?? option.replacingOccurrences(of: "_", with: " ").capitalized
 }

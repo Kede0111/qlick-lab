@@ -232,7 +232,7 @@ pub fn scan(
     // the f32 constants drops ~7 digits per sample and accumulates ~5e-6
     // of drift in the scan stage after the 81-wavelength reduction.
     let illuminant: Vec<f64> =
-        crate::illuminants::select_illuminant_f64(&profile.info.viewing_illuminant).into_owned();
+        crate::illuminants::select_illuminant_f64(params.scanner.viewing_illuminant(profile)).into_owned();
     let n_wl = illuminant
         .len()
         .min(channel_density.len())
