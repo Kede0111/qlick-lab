@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.3 — the engine's own settings in Develop
+
+- **Develop shows the rest of the engine's settings**, each only where it acts:
+  - Camera: a **lens filter** (coloured filters' own transmission curves) and the diffusion filter's **core size**.
+  - Grain: the negative's **base density**, where the grain starts.
+  - Halation: **Highlights only** (on by default) chooses between the lab's model, where only the highlights
+    glow, and the whole image spreading; each shows its own settings. The **spread per layer** (core, tail, tail
+    weight) too.
+  - DIR couplers: **same-layer and interlayer inhibition**, and the **knees** of a negative or a slide.
+  - Enlarger: the **lamp** (Balance Print sets the filtration for another one), **Normalize exposure**, and the
+    diffusion filter's core size.
+  - **Film Glare** for film scanned directly; the Scanner's **viewing light** (as the stock, D50, D55, D65,
+    tungsten).
+  - The gamut compressors' fine settings, while they run.
+- **Show mask** shows and hides the halation's mask at each click.
+- **Export from the Lab** exports every selected photograph, not only the open one.
+
 ## 0.2.2 — exposure as shot, safer deletes, shorter menus
 
 - **A new photograph develops as shot**, as bright as its camera made it: the camera's own exposure, with its
