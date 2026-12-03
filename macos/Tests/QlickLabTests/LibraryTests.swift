@@ -1214,6 +1214,52 @@ final class LibraryFormatTests: XCTestCase {
         XCTAssertEqual(reduced, whole, accuracy: 0.05)
     }
 
+    /// In the edit view, Export takes the strip's selection when it holds several photographs, as the grid does;
+    /// alone, the open photograph. A right-click exports the frames it acts on.
+    func testExportInTheEditViewTakesTheStripSelection() async throws {
+        let dir = try folder(), out = try folder()
+        defer { for url in [dir, out] { try? FileManager.default.removeItem(at: url) } }
+        let a = try fixture(in: dir, "a.png"), b = try fixture(in: dir, "b.png"), c = try fixture(in: dir, "c.png")
+        let model = try await model(store: SidecarStore())
+        let journal = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-batch-\(UUID().uuidString)/active-export.json")
+        defer { try? FileManager.default.removeItem(at: journal.deletingLastPathComponent()) }
+        model.batchJournalURL = journal
+        model.open(a)
+        let watching = Task { await model.library.watch(dir) }
+        defer { watching.cancel() }
+        try await waitUntil { model.library.summariesLoaded && model.library.files.count == 3 && model.previewCurrent && !model.brightnessMatchPending }
+        XCTAssertEqual(model.mode, .photo)
+        XCTAssertEqual(model.exportTargets, [a])
+        XCTAssertTrue(model.exportsSingle)
+        XCTAssertEqual(model.exportTitle, "Export Photograph…")
+
+        model.click(c, shift: true)
+        XCTAssertEqual(model.mode, .photo)
+        XCTAssertEqual(model.ratingTargets, [a], "ratings stay on the open photograph")
+        XCTAssertEqual(model.exportTargets, [a, b, c])
+        XCTAssertFalse(model.exportsSingle)
+        XCTAssertEqual(model.exportTitle, "Export 3 Photographs…")
+        XCTAssertTrue(model.canExport)
+        // A right-click's frames: the open one alone is a single export, another one a batch of one.
+        XCTAssertTrue(model.exportsSingle([a]))
+        XCTAssertFalse(model.exportsSingle([b]))
+        XCTAssertTrue(model.canExport([b]))
+
+        var options = BatchOptions()
+        options.format = OutputFormat.png.rawValue
+        let started = await model.exportBatch(model.exportTargets, to: out, options: options)
+        let run = try XCTUnwrap(started)
+        await run.task?.value
+        XCTAssertEqual(run.items.map(\.status), [.done, .done, .done], "\(run.items.map { $0.reason ?? "" })")
+        let written = try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasSuffix(".png") }
+        XCTAssertEqual(written.count, 3)
+
+        // Back to one selected: the open photograph alone.
+        model.click(a)
+        XCTAssertEqual(model.exportTargets, [a])
+        XCTAssertTrue(model.exportsSingle)
+    }
+
     func testBatchExportsEachPhotographWithItsOwnEdits() async throws {
         let dir = try folder(), out = try folder(), alone = try folder()
         defer { for url in [dir, out, alone] { try? FileManager.default.removeItem(at: url) } }

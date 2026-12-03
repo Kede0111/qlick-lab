@@ -840,7 +840,7 @@ struct LibraryContextMenu: View {
         }
         Menu("Boxes & Rolls") { BoxMenuItems(lab: lab, frames: targets.map(\.photoFile)) }
         Divider()
-        Button("Export" + several + "…") { model.exportPanel() }.disabled(!model.canExport)
+        Button("Export" + several + "…") { model.exportPanel(targets) }.disabled(!model.canExport(targets))
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(Set(targets.map(\.photoFile)))) }
         Divider()
         Button(targets.count > 1 ? "Remove \(targets.count) Photographs…" : "Remove…") {
