@@ -20,8 +20,13 @@ enum ControlHelp {
         "camera.auto_exposure_method": "Which part of the photograph the meter reads.",
 
         // Prep: tone, colour, detail. Applied to the scene before the film.
-        "prep.highlights": "Darkens or brightens the highlights, before the film.",
-        "prep.shadows": "Brightens or darkens the shadows, before the film.",
+        "prep.highlights": "Darkens or brightens the tones above mid-grey, before the film.",
+        "prep.shadows": "Brightens or darkens the tones below mid-grey, before the film.",
+        "post.whites": "The print’s white.",
+        "post.blacks": "The print’s deepest black.",
+        "prep.mixer_hue": "Turns this colour toward its neighbours.",
+        "prep.mixer_saturation": "Strengthens or mutes this colour.",
+        "prep.mixer_luminance": "Brightens or darkens this colour, as a filter on the lens would.",
         "prep.contrast": "The scene’s contrast, before the film’s own.",
         "prep.lift": "Raises or lowers the blacks.",
         "prep.gain": "Brightens or darkens the bright tones.",

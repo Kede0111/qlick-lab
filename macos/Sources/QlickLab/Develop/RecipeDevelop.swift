@@ -31,8 +31,8 @@ enum DevelopGroup: String, CaseIterable, Sendable {
         switch self {
         case .whiteBalance: ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint"]
         case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method", "io.as_shot_exposure"]
-        case .tone: ["prep.highlights", "prep.shadows", "prep.contrast", "prep.lift", "prep.gain"]
-        case .color: ["prep.color_boost", "prep.saturation"]
+        case .tone: ["prep.highlights", "prep.shadows", "post.whites", "post.blacks", "prep.contrast", "prep.lift", "prep.gain"]
+        case .color: ["prep.color_boost", "prep.saturation"] + ColorMixer.properties.map(\.path)
         case .detail: ["prep.midtone_detail"]
         }
     }
@@ -177,7 +177,12 @@ struct RecipeDevelop: Equatable, Sendable {
             if values["camera.auto_exposure"]?.bool == true { words.append("auto exposure") }
             return words.joined(separator: ", ")
         default:
+            var mixed = false
             let words = group.paths.compactMap { path -> String? in
+                if case .array(let lanes)? = values[path] {
+                    if !mixed, lanes.contains(where: { abs($0.double) >= 0.005 }) { mixed = true; return "Color mixer" }
+                    return nil
+                }
                 guard let value = number(path), abs(value) >= 0.005 else { return nil }
                 let name = (path.split(separator: ".").last.map(String.init) ?? path).replacingOccurrences(of: "_", with: " ")
                 return name.prefix(1).uppercased() + name.dropFirst() + " " + signed(value, value.rounded() == value ? 0 : 2)

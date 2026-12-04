@@ -14,6 +14,10 @@ use spektrafilm_math::{
 };
 mod guided;
 
+/// The largest scene placement, in stops either way: the camera match (up to
+/// 3) plus the photographer's own exposure (up to 5).
+pub const MAX_EXPOSURE_EV: f32 = 8.0;
+
 /// Zero is an exact bypass. Exposure is scene placement in stops; Highlights
 /// has Sawmill's extended negative travel and the other controls use -100..100.
 ///
@@ -34,6 +38,11 @@ pub struct PrepParams {
     pub color_boost: f32,
     pub saturation: f32,
     pub midtone_detail: f32,
+    /// Colour mixer, one value per band of [`MIXER_HUES`], each -100..100:
+    /// the band's hue, saturation and luminance as the film will see them.
+    pub mixer_hue: [f32; 8],
+    pub mixer_saturation: [f32; 8],
+    pub mixer_luminance: [f32; 8],
 }
 
 /// [`PrepParams`] as read, before validation.
@@ -49,6 +58,9 @@ struct UncheckedPrepParams {
     color_boost: f32,
     saturation: f32,
     midtone_detail: f32,
+    mixer_hue: [f32; 8],
+    mixer_saturation: [f32; 8],
+    mixer_luminance: [f32; 8],
 }
 
 impl TryFrom<UncheckedPrepParams> for PrepParams {
@@ -64,6 +76,9 @@ impl TryFrom<UncheckedPrepParams> for PrepParams {
             color_boost: p.color_boost,
             saturation: p.saturation,
             midtone_detail: p.midtone_detail,
+            mixer_hue: p.mixer_hue,
+            mixer_saturation: p.mixer_saturation,
+            mixer_luminance: p.mixer_luminance,
         };
         params.validate()?;
         Ok(params)
@@ -83,8 +98,19 @@ impl PrepParams {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        if !self.exposure_ev.is_finite() || !(-3.0..=3.0).contains(&self.exposure_ev) {
-            return Err("Invalid Prep exposure_ev; expected a finite value from -3 to 3".into());
+        if !self.exposure_ev.is_finite() || !(-MAX_EXPOSURE_EV..=MAX_EXPOSURE_EV).contains(&self.exposure_ev) {
+            return Err(format!(
+                "Invalid Prep exposure_ev; expected a finite value from -{MAX_EXPOSURE_EV} to {MAX_EXPOSURE_EV}"
+            ));
+        }
+        for (name, values) in [
+            ("mixer_hue", self.mixer_hue),
+            ("mixer_saturation", self.mixer_saturation),
+            ("mixer_luminance", self.mixer_luminance),
+        ] {
+            if values.iter().any(|v| !v.is_finite() || !(-100.0..=100.0).contains(v)) {
+                return Err(format!("Invalid Prep {name}; expected finite values from -100 to 100"));
+            }
         }
         for (name, value, min) in [
             ("highlights", self.highlights, -180.),
@@ -115,7 +141,7 @@ pub struct PreparedKey {
     input_color_space: String,
     autoexposure_ev: u64,
     exposure_compensation_ev: u32,
-    prep: [u32; 9],
+    prep: Vec<u32>,
 }
 
 impl PreparedKey {
@@ -131,7 +157,12 @@ impl PreparedKey {
                 p.exposure_ev, p.highlights, p.shadows, p.contrast, p.lift, p.gain,
                 p.color_boost, p.saturation, p.midtone_detail,
             ]
-            .map(f32::to_bits),
+            .into_iter()
+            .chain(p.mixer_hue)
+            .chain(p.mixer_saturation)
+            .chain(p.mixer_luminance)
+            .map(f32::to_bits)
+            .collect(),
         }
     }
 }
@@ -331,11 +362,187 @@ fn core(
     out.map(|v| ((2. * v - 0.5) * contrast + 0.5) * affine.0 + affine.1)
 }
 
+// ---- Highlights and Shadows: zones about mid-grey ---------------------------
+//
+// Each pixel gets an exposure change from its local (guided) base luminance, so
+// texture is kept and the colour ratios are untouched: the saturation follows
+// the brightness. Mid-grey never moves. Highlights reach full strength at the
+// frame's own brightest tones, Shadows at its darkest, so either control works
+// where the photograph has those tones.
+
+/// Scene mid-grey, the pivot neither control moves.
+const MID_GREY_LOG2: f32 = -2.473_931_2; // log2(0.18)
+/// Stops of change at ±100.
+const ZONE_EV: f32 = 2.0;
+/// The narrowest and widest zones, in stops from mid-grey.
+const ZONE_MIN: f32 = 2.0;
+const ZONE_MAX: f32 = 5.0;
+
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0., 1.);
+    t * t * (3. - 2. * t)
+}
+
+/// The zone controls prepared for a frame: the change in stops at each base
+/// luminance (log2), non-decreasing in the result whatever the settings.
+#[derive(Clone, Copy, Debug)]
+struct Zones {
+    highlights: f32,
+    highlight_span: f32,
+    shadows: f32,
+    shadow_span: f32,
+}
+
+impl Zones {
+    /// `logs` are base luminances, log2, of the frame or a sample of it.
+    fn new(highlights: f32, shadows: f32, mut logs: Vec<f32>) -> Self {
+        let highlights = ZONE_EV * highlights / 100.;
+        let shadows = ZONE_EV * shadows / 100.;
+        let (mut white, mut black) = (MID_GREY_LOG2 + ZONE_MIN, MID_GREY_LOG2 - ZONE_MIN);
+        if !logs.is_empty() {
+            logs.sort_by(f32::total_cmp);
+            let at = |q: f32| logs[((logs.len() - 1) as f32 * q).round() as usize];
+            white = at(0.995);
+            black = at(0.005);
+        }
+        // A smoothstep's steepest slope is 1.5 / span: keep 1 + change·slope ≥ 0.2.
+        let span = |reach: f32, change: f32| reach.clamp(ZONE_MIN, ZONE_MAX).max(1.875 * change.abs());
+        Self {
+            highlights,
+            highlight_span: span(white - MID_GREY_LOG2, highlights),
+            shadows,
+            shadow_span: span(MID_GREY_LOG2 - black, shadows),
+        }
+    }
+    fn stops(&self, log: f32) -> f32 {
+        let up = smoothstep((log - MID_GREY_LOG2) / self.highlight_span);
+        let down = smoothstep((MID_GREY_LOG2 - log) / self.shadow_span);
+        self.highlights * up + self.shadows * down
+    }
+}
+
+// ---- Colour mixer ------------------------------------------------------------
+//
+// Eight bands around the OkLCh hue circle. Between two band centres the weights
+// cross-fade (raised cosine), so they always add up to one and no hue is left
+// out or counted twice. Neutrals are left alone.
+
+/// Band centres, OkLCh degrees: red, orange, yellow, green, aqua, blue, purple, magenta.
+pub const MIXER_HUES: [f32; 8] = [25., 55., 100., 140., 195., 255., 290., 330.];
+/// Hue turn at ±100, degrees.
+const MIXER_HUE_DEGREES: f32 = 30.;
+/// Luminance change at ±100, stops.
+const MIXER_LUMINANCE_EV: f32 = 1.;
+
+fn band_weights(hue: f32) -> [f32; 8] {
+    let mut w = [0.; 8];
+    for i in 0..8 {
+        let a = MIXER_HUES[i];
+        let b = if i == 7 { MIXER_HUES[0] + 360. } else { MIXER_HUES[i + 1] };
+        let h = if hue < a { hue + 360. } else { hue };
+        if h >= a && h < b {
+            let t = (h - a) / (b - a);
+            let c = (t * std::f32::consts::FRAC_PI_2).cos();
+            w[i] = c * c;
+            w[(i + 1) % 8] = 1. - c * c;
+            break;
+        }
+    }
+    w
+}
+
+fn linear_srgb_to_oklab(c: [f32; 3]) -> [f32; 3] {
+    let l = (0.412_221_47 * c[0] + 0.536_332_55 * c[1] + 0.051_445_995 * c[2]).cbrt();
+    let m = (0.211_903_5 * c[0] + 0.680_699_5 * c[1] + 0.107_396_96 * c[2]).cbrt();
+    let s = (0.088_302_46 * c[0] + 0.281_718_85 * c[1] + 0.629_978_7 * c[2]).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+fn oklab_to_linear_srgb(c: [f32; 3]) -> [f32; 3] {
+    let l = c[0] + 0.396_337_78 * c[1] + 0.215_803_76 * c[2];
+    let m = c[0] - 0.105_561_346 * c[1] - 0.063_854_17 * c[2];
+    let s = c[0] - 0.089_484_18 * c[1] - 1.291_485_5 * c[2];
+    let (l, m, s) = (l * l * l, m * m * m, s * s * s);
+    [
+        4.076_741_7 * l - 3.307_711_6 * m + 0.230_969_94 * s,
+        -1.268_438 * l + 2.609_757_4 * m - 0.341_319_38 * s,
+        -0.004_196_086_3 * l - 0.703_418_6 * m + 1.707_614_7 * s,
+    ]
+}
+
+#[derive(Clone, Copy)]
+struct Mixer {
+    hue: [f32; 8],
+    saturation: [f32; 8],
+    luminance: [f32; 8],
+}
+
+impl Mixer {
+    fn new(p: &PrepParams) -> Option<Self> {
+        let active = [p.mixer_hue, p.mixer_saturation, p.mixer_luminance].iter().flatten().any(|v| *v != 0.);
+        active.then_some(Self {
+            hue: p.mixer_hue.map(|v| v / 100. * MIXER_HUE_DEGREES.to_radians()),
+            saturation: p.mixer_saturation.map(|v| v / 100.),
+            luminance: p.mixer_luminance.map(|v| v / 100. * MIXER_LUMINANCE_EV),
+        })
+    }
+
+    /// One pixel, linear Rec.709.
+    fn apply(&self, rgb: [f32; 3]) -> [f32; 3] {
+        let y = luma(rgb);
+        if y <= 1e-6 {
+            return rgb;
+        }
+        // OkLab is scale-relative: judge colour on the pixel brought to white.
+        let unit = rgb.map(|v| (v / y).max(0.));
+        let lab = linear_srgb_to_oklab(unit);
+        let chroma = lab[1].hypot(lab[2]);
+        // Greys and near-greys stay as they are.
+        let colourful = smoothstep((chroma / lab[0].max(1e-3) - 0.015) / 0.045);
+        if colourful <= 0. {
+            return rgb;
+        }
+        let mut hue = lab[2].atan2(lab[1]).to_degrees();
+        if hue < 0. {
+            hue += 360.;
+        }
+        let w = band_weights(hue);
+        let dot = |v: &[f32; 8]| w.iter().zip(v).map(|(a, b)| a * b).sum::<f32>();
+        let turn = dot(&self.hue) * colourful;
+        let scale = (1. + dot(&self.saturation) * colourful).max(0.);
+        let stops = dot(&self.luminance) * colourful;
+        let angle = lab[2].atan2(lab[1]) + turn;
+        let c = chroma * scale;
+        let mut out = oklab_to_linear_srgb([lab[0], c * angle.cos(), c * angle.sin()]);
+        // Keep the original luminance, then apply the band's own change.
+        let ny = luma(out);
+        if ny > 1e-6 {
+            out = out.map(|v| v / ny);
+        }
+        // Out of gamut: give up saturation, never luminance or hue.
+        let low = out[0].min(out[1]).min(out[2]);
+        if low < 0. {
+            let k = 1. / (1. - low);
+            out = out.map(|v| 1. + (v - 1.) * k);
+        }
+        let gain = y * stops.exp2();
+        out.map(|v| v * gain)
+    }
+}
+
 /// Apply Prep to linear pixels in `input_color_space`, returning to that same
 /// space. The bridge uses Bradford adaptation (e.g. D50 ProPhoto to D65 Rec.709)
 /// and exact matrix inverses. No gamut clamp or display transform is applied.
 /// Call after decoding the input transfer and exposure, before the film model.
 /// Neutral settings do not allocate, convert, quantize, or change a single bit.
+///
+/// Order: exposure, Highlights and Shadows (linear, local), the colour mixer,
+/// then the recovered Resolve controls (Contrast, Lift, Gain, Color Boost,
+/// Saturation, Midtone Detail).
 pub fn apply_linear(
     image: &mut ImageBuf,
     params: &PrepParams,
@@ -375,7 +582,7 @@ pub fn apply_linear(
     let to709 = icc_rgb_to_rgb(space, &SRGB);
     let from709 = icc_rgb_to_rgb(&SRGB, space);
     let same_space = space.name == SRGB.name;
-    let encoded: Vec<[f32; 3]> = image
+    let mut linear: Vec<[f32; 3]> = image
         .par_pixels()
         .map(|p| {
             let rgb = [to_f64(p[0]), to_f64(p[1]), to_f64(p[2])];
@@ -384,33 +591,67 @@ pub fn apply_linear(
             } else {
                 mat3_vec_f64(&to709, rgb)
             };
-            rgb.map(|v| encode709(v as f32))
+            rgb.map(|v| v as f32)
         })
         .collect();
-    let luminance: Vec<f32> = encoded.par_iter().copied().map(luma).collect();
-    let base = guided::base_luma(&luminance, w, h, None)?;
-    let s = Settings::from(params);
-    let lut = tone_lut(s.highlights, s.shadows);
-    let affine = affine(s.lift, s.gain);
-    let contrast = 1.5f32.powf(s.contrast / 100.);
+    let zones_on = params.highlights != 0. || params.shadows != 0.;
+    let mixer = Mixer::new(params);
+    // The recovered controls, without their own Highlights and Shadows.
+    let s = Settings {
+        highlights: 0.,
+        shadows: 0.,
+        ..Settings::from(params)
+    };
+    let core_on = [s.boost, s.saturation, s.lift, s.gain, s.contrast, s.detail]
+        .iter()
+        .any(|v| *v != 0.);
+    let mut base = if zones_on || core_on {
+        let luminance: Vec<f32> = linear.par_iter().map(|&p| luma(p.map(encode709))).collect();
+        Some(guided::base_luma(&luminance, w, h, None)?)
+    } else {
+        None
+    };
+    if zones_on {
+        let encoded_base = base.as_mut().expect("zones use the base");
+        let log = |e: f32| decode709(e).max(1e-6).log2();
+        let step = (encoded_base.len() / 65_536).max(1);
+        let sample: Vec<f32> = encoded_base.iter().step_by(step).map(|&e| log(e)).collect();
+        let zones = Zones::new(params.highlights, params.shadows, sample);
+        linear
+            .par_iter_mut()
+            .zip(encoded_base.par_iter_mut())
+            .for_each(|(p, e)| {
+                let base_log = log(*e);
+                let gain = zones.stops(base_log).exp2();
+                *p = p.map(|v| v * gain);
+                // The recovered Midtone Detail reads the base of the new tones.
+                *e = encode709(decode709(*e) * gain);
+            });
+    }
+    if let Some(mixer) = mixer {
+        linear.par_iter_mut().for_each(|p| *p = mixer.apply(*p));
+    }
+    if core_on {
+        let lut = tone_lut(s.highlights, s.shadows);
+        let affine = affine(s.lift, s.gain);
+        let contrast = 1.5f32.powf(s.contrast / 100.);
+        let base = base.as_ref().expect("the recovered controls use the base");
+        linear.par_iter_mut().zip(base.par_iter()).for_each(|(p, &b)| {
+            *p = core(p.map(encode709), b, s, &lut, affine, contrast).map(decode709);
+        });
+    }
     let finite = image
         .data
-        .par_chunks_mut(3 * w)
-        .zip(encoded.par_chunks(w))
-        .zip(base.par_chunks(w))
-        .map(|((row, encoded), base)| {
-            let mut finite = true;
-            for ((p, &encoded), &base) in row.chunks_exact_mut(3).zip(encoded).zip(base) {
-                let rgb = core(encoded, base, s, &lut, affine, contrast).map(decode709);
-                let result = if same_space {
-                    rgb.map(from_f32)
-                } else {
-                    mat3_vec_f64(&from709, rgb.map(|v| v as f64)).map(from_f64)
-                };
-                finite &= result.iter().all(|v| v.is_finite());
-                p.copy_from_slice(&result);
-            }
-            finite
+        .par_chunks_mut(3)
+        .zip(linear.par_iter())
+        .map(|(px, rgb)| {
+            let result = if same_space {
+                rgb.map(from_f32)
+            } else {
+                mat3_vec_f64(&from709, rgb.map(|v| v as f64)).map(from_f64)
+            };
+            px.copy_from_slice(&result);
+            result.iter().all(|v| v.is_finite())
         })
         .reduce(|| true, |a, b| a && b);
     if !finite {
@@ -429,7 +670,7 @@ mod tests {
         let ok: PrepParams = serde_json::from_str(r#"{"highlights": -180}"#).unwrap();
         assert_eq!(ok.highlights, -180.0);
         assert!(serde_json::from_str::<PrepParams>(r#"{"gain": 101}"#).is_err());
-        assert!(serde_json::from_str::<PrepParams>(r#"{"exposure_ev": 3.5}"#).is_err());
+        assert!(serde_json::from_str::<PrepParams>(r#"{"exposure_ev": 8.5}"#).is_err());
         assert!(serde_json::from_str::<crate::params::RuntimeParams>(r#"{"prep": {"lift": -101}}"#).is_err());
     }
 

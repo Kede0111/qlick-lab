@@ -77,17 +77,17 @@ extension EditorModel {
 
     /// The Exposure slider: the user's exposure above the match.
     var matchedEV: Double { brightnessMatchActive ? state.brightnessMatch?.ev ?? 0 : 0 }
-    /// Keeps the engine's total within its ±3 EV.
-    var exposureOffsetRange: ClosedRange<Double> {
-        let matched = matchedEV
-        return (-3 - matched)...(3 - matched)
-    }
+    /// The photographer's own exposure, ±5 EV whatever the match.
+    static let exposureRange: ClosedRange<Double> = -5...5
+    /// The engine's limit on the total, the match and the photographer's exposure together.
+    nonisolated static let totalExposureLimit = 8.0
+    var exposureOffsetRange: ClosedRange<Double> { Self.exposureRange }
     var exposureOffset: Binding<Double> {
         Binding(get: { self.value("prep.exposure_ev").double - self.matchedEV }, set: { value in
             let range = self.exposureOffsetRange
             let offset = min(max((value / 0.05).rounded() * 0.05, range.lowerBound), range.upperBound)
             let total = abs(offset) < 1e-9 ? self.matchedEV : self.matchedEV + offset
-            self.set("prep.exposure_ev", .number(min(3, max(-3, total))))
+            self.set("prep.exposure_ev", .number(min(Self.totalExposureLimit, max(-Self.totalExposureLimit, total))))
         })
     }
     var exposureOffsetModified: Bool { abs(value("prep.exposure_ev").double - matchedEV) > 1e-6 }
@@ -318,7 +318,7 @@ extension EditorModel {
         let offset = next.params["prep.exposure_ev"].double - (match.ev ?? 0)
         if match.ev.map({ abs(ev - $0) >= 0.05 }) ?? true {
             match.ev = ev
-            next.params["prep.exposure_ev"] = .number(min(3, max(-3, abs(offset) < 1e-9 ? ev : ev + offset)))
+            next.params["prep.exposure_ev"] = .number(min(totalExposureLimit, max(-totalExposureLimit, abs(offset) < 1e-9 ? ev : ev + offset)))
         }
         match.inputs = inputs; match.highlightLimited = limited
         next.brightnessMatch = match

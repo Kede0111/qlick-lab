@@ -40,6 +40,9 @@ fn controls() -> PrepParams {
         color_boost: 15.,
         saturation: -12.,
         midtone_detail: 27.,
+        mixer_saturation: [10., 0., 0., -20., 0., 0., 0., 0.],
+        mixer_luminance: [0., 0., 0., 0., 0., -30., 0., 0.],
+        ..Default::default()
     }
 }
 fn compare(a: &ImageBuf, b: &ImageBuf, tolerance: f64) {
@@ -79,7 +82,7 @@ fn old_settings_and_neutral_prep_are_bit_exact() {
 fn controls_reject_invalid_settings_and_keep_signed_hdr() {
     for p in [
         PrepParams {
-            exposure_ev: 3.01,
+            exposure_ev: 8.01,
             ..Default::default()
         },
         PrepParams {
@@ -111,7 +114,8 @@ fn controls_reject_invalid_settings_and_keep_signed_hdr() {
     prep::apply_linear(
         &mut frame,
         &PrepParams {
-            highlights: -180.,
+            // -1 EV on the brightest: still above display white.
+            highlights: -50.,
             ..Default::default()
         },
         "sRGB",
@@ -325,4 +329,109 @@ fn a_prepared_frame_is_reused_only_while_what_prep_reads_is_unchanged() {
         edit(&mut p);
         assert_eq!(render(&p, Some(&frame)), render(&p, None));
     }
+}
+
+fn grey_ramp() -> ImageBuf {
+    // A smooth ramp of greys from deep shadow to bright highlight, wide enough
+    // that the guided base follows it.
+    let (w, h) = (256usize, 8usize);
+    let mut data = Vec::with_capacity(w * h * 3);
+    for _ in 0..h {
+        for x in 0..w {
+            let v = 0.18 * (2f64).powf(-6. + 10. * x as f64 / (w - 1) as f64);
+            data.extend([v, v, v].map(from_f64));
+        }
+    }
+    ImageBuf::from_data(w as u32, h as u32, data)
+}
+
+fn ramp_out(p: PrepParams) -> Vec<f64> {
+    let mut frame = grey_ramp();
+    prep::apply_linear(&mut frame, &p, "sRGB").unwrap();
+    frame.pixels().take(256).map(|p| to_f64(p[1])).collect()
+}
+
+#[test]
+fn highlights_and_shadows_keep_mid_grey_and_stay_in_their_zone() {
+    let source: Vec<f64> = grey_ramp().pixels().take(256).map(|p| to_f64(p[1])).collect();
+    let grey = source.iter().position(|v| *v >= 0.18).unwrap();
+    for (highlights, shadows) in [(-100., 0.), (100., 0.), (0., 100.), (0., -100.), (-180., 100.)] {
+        let out = ramp_out(PrepParams { highlights, shadows, ..Default::default() });
+        // Mid-grey doesn't move by more than a few hundredths of a stop.
+        let moved = (out[grey] / source[grey]).log2();
+        assert!(moved.abs() < 0.05, "{highlights} {shadows}: mid-grey moved {moved} EV");
+        // Still a ramp: no tone overtakes a brighter one.
+        assert!(out.windows(2).all(|w| w[1] >= w[0]), "{highlights} {shadows}: not monotonic");
+        // Highlights leave the shadows alone, and Shadows the highlights.
+        let (dark, bright) = ((out[10] / source[10]).log2(), (out[250] / source[250]).log2());
+        if shadows == 0. {
+            assert!(dark.abs() < 0.05, "highlights moved the shadows {dark} EV");
+            assert!(bright * highlights as f64 > 0. && bright.abs() > 1., "highlights barely moved the highlights: {bright} EV");
+        }
+        if highlights == 0. {
+            assert!(bright.abs() < 0.05, "shadows moved the highlights {bright} EV");
+            assert!(dark * shadows as f64 > 0. && dark.abs() > 1., "shadows barely moved the shadows: {dark} EV");
+        }
+    }
+}
+
+#[test]
+fn highlights_and_shadows_keep_the_colour() {
+    let mut frame = ImageBuf::from_data(
+        64,
+        1,
+        (0..64).flat_map(|_| [0.02, 0.01, 0.005].map(from_f64)).collect(),
+    );
+    prep::apply_linear(&mut frame, &PrepParams { shadows: 100., ..Default::default() }, "sRGB").unwrap();
+    let p: Vec<f64> = frame.pixels().next().unwrap().iter().map(|v| to_f64(*v)).collect();
+    assert!(p[0] > 0.03, "shadows didn't lift: {p:?}");
+    // The same colour, only brighter: the ratios hold.
+    assert!((p[1] / p[0] - 0.5).abs() < 1e-4 && (p[2] / p[0] - 0.25).abs() < 1e-4, "{p:?}");
+}
+
+fn mixed(rgb: [f64; 3], p: PrepParams) -> [f64; 3] {
+    let mut frame = ImageBuf::from_data(1, 1, rgb.map(from_f64).to_vec());
+    prep::apply_linear(&mut frame, &p, "sRGB").unwrap();
+    [0, 1, 2].map(|i| to_f64(frame.data[i]))
+}
+fn luminance(c: [f64; 3]) -> f64 {
+    0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+}
+
+#[test]
+fn the_mixer_moves_its_own_colour_and_leaves_greys() {
+    let red = [0.4, 0.05, 0.04];
+    let blue = [0.03, 0.06, 0.4];
+    let grey = [0.18, 0.18, 0.18];
+    let mut desaturate = PrepParams::default();
+    desaturate.mixer_saturation[0] = -100.;
+    let out = mixed(red, desaturate);
+    assert!((luminance(out) - luminance(red)).abs() < 1e-4, "saturation changed the luminance: {out:?}");
+    assert!(out[0] - out[2] < 0.25 * (red[0] - red[2]), "red stayed red: {out:?}");
+    let other = mixed(blue, desaturate);
+    assert!(other.iter().zip(blue).all(|(a, b)| (a - b).abs() < 1e-4), "red's band moved blue: {other:?}");
+    assert!(mixed(grey, desaturate).iter().all(|v| (v - 0.18).abs() < 1e-6));
+
+    let mut darker = PrepParams::default();
+    darker.mixer_luminance[5] = -100.;
+    let out = mixed(blue, darker);
+    let stops = (luminance(out) / luminance(blue)).log2();
+    assert!(stops < -0.6, "blue luminance -100 moved {stops} EV");
+    assert!(mixed(grey, darker).iter().all(|v| (v - 0.18).abs() < 1e-6));
+
+    let mut turn = PrepParams::default();
+    turn.mixer_hue[0] = 100.;
+    let out = mixed(red, turn);
+    assert!(out[1] / out[0] > red[1] / red[0], "red didn't turn toward orange: {out:?}");
+    assert!(out.iter().all(|v| *v >= 0.));
+}
+
+#[test]
+fn mixer_values_are_validated() {
+    let mut p = PrepParams::default();
+    p.mixer_luminance[3] = 100.5;
+    assert!(p.validate().is_err());
+    let read: PrepParams = serde_json::from_str(r#"{"mixer_hue":[0,0,10,0,0,0,0,0]}"#).unwrap();
+    assert_eq!(read.mixer_hue[2], 10.);
+    assert!(serde_json::from_str::<PrepParams>(r#"{"mixer_saturation":[0,0,0,0,0,0,0,-101]}"#).is_err());
 }

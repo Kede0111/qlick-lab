@@ -333,8 +333,10 @@ final class SidecarFormatTests: XCTestCase {
         // Nor are colourless grain, no film and the halation's highlights: kept as stored values the same way, so
         // earlier versions still read the sidecars.
         // Nor is the exposure as shot (`io.as_shot_exposure`): stored with every new edit, and false for those before.
+        // Nor is the colour mixer: its lanes are zero, no change, so the engine's defaults stand in for them.
         for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
-                     "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev"] {
+                     "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
+                     "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] {
             defaults = defaults.removing(path)
         }
         let table = try SidecarDefaults.load(version: SidecarDefaults.latest, data: data)

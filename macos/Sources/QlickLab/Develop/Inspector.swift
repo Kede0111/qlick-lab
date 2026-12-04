@@ -41,12 +41,16 @@ enum InspectorTab: String, CaseIterable {
 }
 
 let prepToneControls: [Adjustment] = [
-    .slider("Highlights", "prep.highlights", -180...100, 1),
+    .slider("Highlights", "prep.highlights", -100...100, 1),
     .slider("Shadows", "prep.shadows", -100...100, 1),
+    .slider("Whites", "post.whites", -100...100, 1),
+    .slider("Blacks", "post.blacks", -100...100, 1),
     .slider("Contrast", "prep.contrast", -100...100, 1),
     .slider("Lift", "prep.lift", -100...100, 1),
     .slider("Gain", "prep.gain", -100...100, 1)
 ]
+/// Lift and Gain overlap Blacks and Whites: shown with all controls, or once changed.
+let prepAdvancedTonePaths: Set<String> = ["prep.lift", "prep.gain"]
 let prepColorControls: [Adjustment] = [
     .slider("Color Boost", "prep.color_boost", -100...100, 1),
     .slider("Saturation", "prep.saturation", -100...100, 1)
@@ -799,6 +803,7 @@ extension AdjustmentInspector {
     static func prepCount(_ model: EditorModel) -> Int {
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls).filter { isModified($0, model) }.count
+        count += ColorMixer.paths.filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
             if model.lensCorrectionSupported, model.isModified(EditorModel.lensCorrectionPath) { count += 1 }
@@ -1064,8 +1069,11 @@ struct AdjustmentInspector: View {
                 }
             }
         }
-        controlSection("Tone", prepToneControls)
+        controlSection("Tone", prepToneControls.filter { control in
+            allControls || !prepAdvancedTonePaths.contains(control.id) || InspectorEdits.isModified(control, model)
+        })
         controlSection("Color", prepColorControls)
+        ColorMixerSection(model: model)
         controlSection("Detail", prepDetailControls)
         // The curve, where it is looked for.
         CurveSection(model: model)

@@ -36,7 +36,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
     static func of(section: String, key: String) -> EditGroup {
         switch section {
         case "io": io[key] ?? .file
-        case "prep": .prep
+        case "prep", "post": .prep
         case "camera" where exposureKeys.contains(key): .prep
         default: .lab
         }
@@ -55,7 +55,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         if groups.contains(.prep) { merged.brightnessMatch = source.brightnessMatch.map { _ in BrightnessMatch() } }
         guard case .object(let sections) = source.params else { return merged }
         for (section, values) in sections {
-            if case .object(let keys) = values, section == "io" || section == "prep" || section == "camera" {
+            if case .object(let keys) = values, section == "io" || section == "prep" || section == "post" || section == "camera" {
                 for (key, value) in keys where groups.contains(of(section: section, key: key)) {
                     merged.params["\(section).\(key)"] = value
                 }

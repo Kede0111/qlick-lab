@@ -56,6 +56,11 @@ struct TabEdit: Identifiable, Equatable {
         path("Auto exposure", "camera.auto_exposure")
         path("Metering", "camera.auto_exposure_method")
         for control in prepToneControls + prepColorControls + prepDetailControls { append(control, group: nil, model, &out) }
+        for (index, band) in ColorMixer.bands.enumerated() {
+            for (name, base) in ColorMixer.properties {
+                path("\(band) \(name.lowercased())", "\(base).\(index)")
+            }
+        }
         if model.isRaw {
             if model.lensCorrectionSupported { path("Lens corrections", EditorModel.lensCorrectionPath) }
         } else {
