@@ -318,9 +318,10 @@ pub struct HalationParams {
     #[serde(default = "default_true")]
     pub halation_renormalize: bool,
     /// Qlick Lab: the halation spreads the highlights' light alone (see
-    /// `spektrafilm_model::diffusion::HalationSource`), not the whole image;
-    /// off, upstream's model, renormalized by `halation_renormalize`.
-    #[serde(default = "default_true")]
+    /// `spektrafilm_model::diffusion::HalationSource`), not the whole image.
+    /// Off by default: upstream's model, renormalized by
+    /// `halation_renormalize`, so each film's halation is spektrafilm's.
+    #[serde(default)]
     pub highlights_only: bool,
     /// Qlick Lab: where the highlights start, in stops above 18% grey.
     #[serde(default = "default_threshold_ev")]
@@ -405,7 +406,7 @@ impl Default for HalationParams {
             halation_n_bounces: 3,
             halation_bounce_decay: 0.5,
             halation_renormalize: true,
-            highlights_only: true,
+            highlights_only: false,
             threshold_ev: default_threshold_ev(),
             softness_ev: 1.0,
             gain_ev: default_gain_ev(),
