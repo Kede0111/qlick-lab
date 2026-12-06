@@ -52,4 +52,22 @@ import XCTest
         XCTAssertTrue(trees.trees.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: added.appendingPathComponent("E.DNG").path), "read only")
     }
+
+    /// A burst of changes reads the Folder at most twice: the read under way, and one after it with the last change.
+    func testABurstOfChangesDoesntPileUpReads() async throws {
+        let root = try tree()
+        let trees = FolderTrees()
+        trees.follow([root])
+        defer { trees.follow([]) }
+        let before = FolderTrees.reads.withLock { $0 }
+        for _ in 0..<30 { trees.rescan(root.labStandardized) }
+        let added = root.appendingPathComponent("2026/Coast/Roll 04")
+        try FileManager.default.createDirectory(at: added, withIntermediateDirectories: true)
+        trees.rescan(root.labStandardized)
+        for _ in 0..<100 where trees.trees.values.first?.all.map(\.name).contains("Roll 04") != true { try await Task.sleep(for: .milliseconds(20)) }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertLessThanOrEqual(FolderTrees.reads.withLock { $0 } - before, 2)
+        XCTAssertTrue(trees.trees.values.first?.all.map(\.name).contains("Roll 04") == true, "the last change is read")
+    }
 }
+

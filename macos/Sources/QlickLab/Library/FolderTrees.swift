@@ -1,6 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import CoreServices
 import Foundation
+import os
 import Observation
 
 /// One folder of an Archive's tree, as the disk has it: its photographs, and every folder under it.
@@ -64,6 +65,7 @@ struct FolderNode: Identifiable, Equatable, Sendable {
         for gone in roots.subtracting(wanted) {
             watchers[gone]?.stop(); watchers[gone] = nil
             scans[gone]?.cancel(); scans[gone] = nil
+            readAgain.remove(gone)
             trees[gone.path] = nil
         }
         let new = wanted.subtracting(roots)
@@ -91,14 +93,22 @@ struct FolderNode: Identifiable, Equatable, Sendable {
     }
 
     /// Reads a Folder again, off the main thread; a burst of changes (an import writing) is read once, after it.
+    /// One read at a time per Folder: asked again while one is under way, it's read once more when it ends. A read
+    /// can't be stopped half way, and on a share a large Folder takes seconds to list: started anew for each change
+    /// (or each time its disk answered a look), the reads piled up by the dozen and held every other read of the share.
     func rescan(_ root: URL) {
-        scans[root]?.cancel()
+        if reading.contains(root) { readAgain.insert(root); return }
+        reading.insert(root)
         scans[root] = Task { [weak self] in
             let tree = await Task.detached(priority: .utility) { Self.read(root) }.value
-            guard !Task.isCancelled, let self, self.roots.contains(root) else { return }
-            if self.trees[root.path] != tree { self.trees[root.path] = tree }
+            guard let self else { return }
+            self.reading.remove(root)
+            if !Task.isCancelled, self.roots.contains(root), self.trees[root.path] != tree { self.trees[root.path] = tree }
+            if self.readAgain.remove(root) != nil, self.roots.contains(root) { self.rescan(root) }
         }
     }
+    @ObservationIgnored private var reading: Set<URL> = []
+    @ObservationIgnored private var readAgain: Set<URL> = []
 
     /// Reads one Folder now, on this thread, when it's wanted at once (a folder just added, opened straight away).
     func rescanNow(_ root: URL) {
@@ -110,9 +120,18 @@ struct FolderNode: Identifiable, Equatable, Sendable {
     /// Reads every Folder now, on this thread: for the tests.
     func readNow() { for root in roots { trees[root.path] = Self.read(root) } }
 
+    #if DEBUG
+    /// Reads made, for the tests that check a burst of changes doesn't pile them up.
+    nonisolated static let reads = OSAllocatedUnfairLock(initialState: 0)
+    nonisolated private static func countRead() { reads.withLock { $0 += 1 } }
+    #else
+    @inline(__always) nonisolated private static func countRead() {}
+    #endif
+
     /// The tree under `root`: every folder, holding photographs or not. Hidden folders and packages (a catalogue, an
     /// app) are passed by.
     nonisolated static func read(_ root: URL) -> FolderNode? {
+        countRead()
         var budget = limit
         guard VolumeReach.answers(root.path), FileManager.default.fileExists(atPath: root.path) else { return nil }
         return read(root.labStandardized, depth: depth, budget: &budget, excluded: PhotoFolder.excluded)
