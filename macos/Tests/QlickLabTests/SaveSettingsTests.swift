@@ -14,11 +14,17 @@ final class SaveSettingsTests: XCTestCase {
         let save = SaveSettings(bitDepth: 16, colorSpace: 1, jpegQuality: 80)
         let software = SaveSettings.software
         XCTAssertEqual(save.json, .object(["jpeg_quality": .number(80), "bit_depth": .number(16), "color_space": .string("Display P3"),
-                                           "ppi": .number(300), "software": .string(software)]))
-        XCTAssertEqual(save.arguments, ["--jpeg-quality", "80", "--color-space", "Display P3", "--ppi", "300", "--software", software, "--bit-depth", "16"])
+                                           "ppi": .number(300), "software": .string(software), "tiff_compression": .string("lzw")]))
+        XCTAssertEqual(save.arguments, ["--jpeg-quality", "80", "--color-space", "Display P3", "--ppi", "300", "--software", software, "--bit-depth", "16",
+                                        "--tiff-compression", "lzw"])
         XCTAssertFalse(save.isSRGB)
         // The defaults leave the bit depth to the format, save sRGB at JPEG 92 and 300 ppi, in the lab's name.
-        XCTAssertEqual(SaveSettings().arguments, ["--jpeg-quality", "92", "--color-space", "sRGB", "--ppi", "300", "--software", software])
+        XCTAssertEqual(SaveSettings().arguments, ["--jpeg-quality", "92", "--color-space", "sRGB", "--ppi", "300", "--software", software,
+                                                  "--tiff-compression", "lzw"])
+        // An uncompressed TIFF, asked for.
+        let none = SaveSettings(tiffCompression: TIFFCompression.none)
+        XCTAssertEqual(none.json["tiff_compression"], .string("none"))
+        XCTAssertEqual(Array(none.arguments.suffix(2)), ["--tiff-compression", "none"])
         XCTAssertNil(SaveSettings().summary(export: true, previewSpace: "sRGB"))
     }
 

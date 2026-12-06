@@ -19,7 +19,8 @@ enum ExportEstimate {
         let base = switch format {
         case .jpeg: "jpeg-\(save.jpegQuality)"
         case .heif: "heif-\(save.heifQuality)"
-        case .png, .tiff: "\(format.rawValue)-\(save.bitDepth ?? SaveSettings.bitDepth(for: format))"
+        case .png: "png-\(save.bitDepth ?? SaveSettings.bitDepth(for: format))"
+        case .tiff: "tiff-\(save.bitDepth ?? SaveSettings.bitDepth(for: format))" + (save.tiff == .none ? "-none" : "")
         }
         return save.sharpening == .none ? base : "\(base)-\(save.sharpening.rawValue)-\(save.sharpeningAmount.rawValue)"
     }
@@ -42,6 +43,8 @@ enum ExportEstimate {
         case .jpeg: interpolate(jpeg, save.jpegQuality)
         case .heif: interpolate(heif, save.heifQuality)
         case .png: png[(save.bitDepth ?? 8) >= 16 ? 16 : 8]!
+        // Uncompressed, every sample's bytes, whatever the grain.
+        case .tiff where save.tiff == .none: (save.bitDepth ?? 16) >= 16 ? 6 : 3
         case .tiff: tiff[(save.bitDepth ?? 16) >= 16 ? 16 : 8]!
         }
     }
@@ -65,7 +68,8 @@ enum ExportEstimate {
     static func bytes(format: OutputFormat, save: SaveSettings, pixels: CGSize) -> Double? {
         let count = Double(pixels.width * pixels.height)
         guard count > 0 else { return nil }
-        let rate = learned[key(format, save)] ?? table(format, save) * sharpeningFactor(save)
+        let uncompressed = format == .tiff && save.tiff == .none
+        let rate = uncompressed ? table(format, save) : learned[key(format, save)] ?? table(format, save) * sharpeningFactor(save)
         return rate * count
     }
 

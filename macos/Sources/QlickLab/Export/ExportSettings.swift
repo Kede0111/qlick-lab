@@ -51,6 +51,19 @@ enum OutputFormat: String, CaseIterable {
     }
 }
 
+/// How a TIFF's pixels are stored: LZW, lossless and smaller, or none, for software that reads nothing else.
+enum TIFFCompression: String, CaseIterable, Codable, Sendable {
+    case lzw, none
+    var title: String { self == .lzw ? "LZW" : "None" }
+    /// The TIFF `Compression` tag ImageIO writes for it.
+    var tag: Int { self == .lzw ? 5 : 1 }
+    /// The choice last made; LZW at first.
+    static var remembered: TIFFCompression {
+        get { UserDefaults.standard.string(forKey: "qlick.tiffCompression").flatMap(TIFFCompression.init) ?? .lzw }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "qlick.tiffCompression") }
+    }
+}
+
 /// How a save encodes the file: bits per channel, colour space, the JPEG and
 /// HEIF qualities, the print resolution. `colorSpace` is the space the file
 /// is in: ProPhoto RGB at 8 bits is already replaced by Adobe RGB
@@ -85,6 +98,9 @@ struct SaveSettings: Equatable, Codable, Sendable {
     var sharpening = OutputSharpening.none
     var sharpeningAmount = SharpeningAmount.standard
     var metadata = ExportMetadata.all
+    /// A TIFF's compression; nil (settings from before the choice) is LZW.
+    var tiffCompression: TIFFCompression? = nil
+    var tiff: TIFFCompression { tiffCompression ?? .lzw }
 
     static func effectiveSpace(_ chosen: Int, bitDepth: Int) -> Int {
         let chosen = min(max(chosen, 0), colorSpaces.count - 1)
@@ -101,12 +117,13 @@ struct SaveSettings: Equatable, Codable, Sendable {
         var options: [String: JSONValue] = ["jpeg_quality": .number(Double(jpegQuality)), "color_space": .string(spaceName),
                                             "ppi": .number(Double(ppi)), "software": .string(Self.software)]
         if let bitDepth { options["bit_depth"] = .number(Double(bitDepth)) }
+        options["tiff_compression"] = .string(tiff.rawValue)
         return .object(options)
     }
     /// The exporter's arguments.
     var arguments: [String] {
         ["--jpeg-quality", "\(jpegQuality)", "--color-space", spaceName, "--ppi", "\(ppi)", "--software", Self.software]
-            + (bitDepth.map { ["--bit-depth", "\($0)"] } ?? [])
+            + (bitDepth.map { ["--bit-depth", "\($0)"] } ?? []) + ["--tiff-compression", tiff.rawValue]
     }
     /// The quality of `format`'s file: JPEG's or HEIF's; nil for the lossless ones.
     func quality(of format: OutputFormat) -> Int? {
@@ -121,7 +138,8 @@ struct SaveSettings: Equatable, Codable, Sendable {
         let format = OutputFormat.last, depth = bitDepth(for: format)
         return SaveSettings(bitDepth: depth, colorSpace: effectiveSpace(chosenSpace, bitDepth: depth), jpegQuality: quality(for: .jpeg),
                             heifQuality: quality(for: .heif), ppi: ppi, sharpening: OutputSharpening.remembered,
-                            sharpeningAmount: SharpeningAmount.remembered, metadata: ExportMetadata.remembered)
+                            sharpeningAmount: SharpeningAmount.remembered, metadata: ExportMetadata.remembered,
+                            tiffCompression: TIFFCompression.remembered)
     }
     /// For the save panel's message; nil for sRGB in an sRGB preview. The
     /// preview develops in `previewSpace`; afterwards it follows this save.
@@ -256,6 +274,8 @@ struct ExportSize: Equatable {
     let popup = NSPopUpButton()
     let enginePopup: NSPopUpButton?
     let depthPopup = NSPopUpButton()
+    let compressionPopup = NSPopUpButton()
+    var compressionRow: NSStackView!
     let spacePopup = NSPopUpButton()
     let qualitySlider = NSSlider(value: 95, minValue: Double(SaveSettings.qualityRange.lowerBound),
                                          maxValue: Double(SaveSettings.qualityRange.upperBound), target: nil, action: nil)
@@ -303,7 +323,8 @@ struct ExportSize: Equatable {
                             heifQuality: qualities[.heif] ?? SaveSettings.defaultHEIFQuality, ppi: SaveSettings.ppi,
                             sharpening: OutputSharpening.allCases[max(sharpenPopup.indexOfSelectedItem, 0)],
                             sharpeningAmount: SharpeningAmount.allCases[max(amountPopup.indexOfSelectedItem, 0)],
-                            metadata: ExportMetadata.allCases[max(metadataPopup.indexOfSelectedItem, 0)])
+                            metadata: ExportMetadata.allCases[max(metadataPopup.indexOfSelectedItem, 0)],
+                            tiffCompression: TIFFCompression.allCases[max(compressionPopup.indexOfSelectedItem, 0)])
     }
 
     /// `extraRows` go below the size: a batch's naming rows.
@@ -321,6 +342,12 @@ struct ExportSize: Equatable {
         depthPopup.addItems(withTitles: ["8-bit", "16-bit", "10-bit"])
         depthPopup.target = self; depthPopup.action = #selector(depthChanged)
         rows.append(NSStackView(views: [NSTextField(labelWithString: "Bit Depth:"), depthPopup]))
+        compressionPopup.addItems(withTitles: TIFFCompression.allCases.map(\.title))
+        compressionPopup.selectItem(at: TIFFCompression.allCases.firstIndex(of: .remembered) ?? 0)
+        compressionPopup.target = self; compressionPopup.action = #selector(finishingChanged)
+        compressionPopup.toolTip = "LZW is lossless and smaller; None for software that reads only uncompressed TIFFs."
+        compressionRow = NSStackView(views: [NSTextField(labelWithString: "Compression:"), compressionPopup])
+        rows.append(compressionRow)
         spacePopup.addItems(withTitles: SaveSettings.colorSpaces)
         spacePopup.autoenablesItems = false
         spacePopup.item(at: SaveSettings.prophoto)?.toolTip = "ProPhoto RGB needs 16 bits; 8 bits would band."
@@ -393,6 +420,7 @@ struct ExportSize: Equatable {
         UserDefaults.standard.set(settings.sharpening.rawValue, forKey: "qlick.exportSharpen")
         UserDefaults.standard.set(settings.sharpeningAmount.rawValue, forKey: "qlick.exportSharpenAmount")
         UserDefaults.standard.set(settings.metadata.rawValue, forKey: "qlick.exportMetadata")
+        if format == .tiff { TIFFCompression.remembered = settings.tiff }
     }
     @objc func finishingChanged() { sync() }
 
@@ -413,6 +441,7 @@ struct ExportSize: Equatable {
         spacePopup.selectItem(at: current.colorSpace)
         qualityLabel.stringValue = current.quality(of: format).map { "\($0)" } ?? ""
         qualityRow.isHidden = format != .jpeg && format != .heif
+        compressionRow.isHidden = format != .tiff
         stack.setFrameSize(stack.fittingSize)
         panel?.message = message(engine, size, current)
     }

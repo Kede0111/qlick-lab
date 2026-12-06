@@ -132,17 +132,17 @@ enum ExportFinisher {
         case "jpg", "jpeg":
             try context.writeJPEGRepresentation(of: image, to: output, colorSpace: space, options: quality)
         default:
-            // PNG and TIFF go through ImageIO: lossless, and TIFF compressed as the engine's (Deflate).
+            // PNG and TIFF go through ImageIO: lossless, and TIFF stored as the engine's (LZW, or none).
             guard let cgImage = context.createCGImage(image, from: image.extent, format: sixteen ? .RGBA16 : .RGBA8, colorSpace: space) else {
                 throw EngineError(message: "The export couldn’t be finished.")
             }
-            try writeLossless(cgImage, properties: properties, to: output, png: destination.pathExtension.lowercased() == "png")
+            try writeLossless(cgImage, properties: properties, to: output, png: destination.pathExtension.lowercased() == "png", tiff: save.tiff)
         }
         context.clearCaches()
     }
 
-    /// A PNG or a TIFF (Deflate) of `image`, without its alpha, with `properties`.
-    private static func writeLossless(_ image: CGImage, properties: [String: Any], to output: URL, png: Bool) throws {
+    /// A PNG or a TIFF (`tiff`'s compression) of `image`, without its alpha, with `properties`.
+    private static func writeLossless(_ image: CGImage, properties: [String: Any], to output: URL, png: Bool, tiff compression: TIFFCompression) throws {
         let opaque = opaqueCopy(image) ?? image
         let type = (png ? UTType.png : UTType.tiff).identifier as CFString
         guard let destination = CGImageDestinationCreateWithURL(output as CFURL, type, 1, nil) else {
@@ -151,7 +151,7 @@ enum ExportFinisher {
         var options = properties
         if !png {
             var tiff = options[kCGImagePropertyTIFFDictionary as String] as? [String: Any] ?? [:]
-            tiff[kCGImagePropertyTIFFCompression as String] = 8
+            tiff[kCGImagePropertyTIFFCompression as String] = compression.tag
             options[kCGImagePropertyTIFFDictionary as String] = tiff
         }
         CGImageDestinationAddImage(destination, opaque, options as CFDictionary)
