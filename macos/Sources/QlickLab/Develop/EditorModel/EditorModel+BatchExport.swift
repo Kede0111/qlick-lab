@@ -113,6 +113,8 @@ extension EditorModel {
             let engine = picker.engine ?? .reference
             ExportEngine.selected = engine
             let save = picker.settings, size = picker.size
+            // A colour space picked in the panel is Print's from now on, and the preview's, as a single save's.
+            self.choosePreviewSpace(save.spaceName)
             var options = BatchOptions(format: picker.format.rawValue, engine: engine.rawValue, edge: size.edge.rawValue, pixels: size.pixels,
                                        bitDepth: save.bitDepth, colorSpace: save.colorSpace, jpegQuality: save.jpegQuality,
                                        lowMemory: self.lowMemoryExport)
