@@ -16,8 +16,11 @@ import AppKit
         }
         menu.addItem(.separator())
         for room in Workspace.ordered {
-            let item = add(room.title, #selector(showRoom(_:)), room.key, [.command, .option])
+            // Print is the part above: its room keeps ⌥⌘8, unlisted. The Library room is the Archives and Boxes page,
+            // named so beside the Library part.
+            let item = add(room == .library ? "Archives & Boxes" : room.title, #selector(showRoom(_:)), room.key, [.command, .option])
             item.representedObject = room.rawValue
+            if room == .print { item.isHidden = true; item.allowsKeyEquivalentWhenHidden = true }
         }
         menu.addItem(.separator())
         add("Back", #selector(goBack), "[", .command)
@@ -36,8 +39,6 @@ import AppKit
         add("Light Table", #selector(toggleLightTable), "l", [.command, .shift, .option])
         add("Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
         add("Frame Information", #selector(toggleInfo), "i", [.command, .control])
-        add("Hide JPEGs with a RAW", #selector(toggleRawJPEGs), "")
-        add("Show Originals", #selector(toggleOriginals), "")
     }
 
     /// File's catalog commands: New, Open, Open Recent, Save and Save As, with their keys.
@@ -70,6 +71,12 @@ import AppKit
             let item = view.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = modifiers
             item.target = self
+        }
+    }
+    /// View's choice of what the photographs show: the JPEGs shot beside a RAW, and the originals.
+    func addShowingItems(to view: NSMenu) {
+        for (title, action) in [("Hide JPEGs with a RAW", #selector(toggleRawJPEGs)), ("Show Originals", #selector(toggleOriginals))] {
+            view.addItem(withTitle: title, action: action, keyEquivalent: "").target = self
         }
     }
     /// View's information: the metadata panel, and what the caption over the photograph shows.

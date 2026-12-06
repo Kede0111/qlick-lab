@@ -51,7 +51,7 @@ struct DevelopToolbar: View {
                 tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Zoom: click zooms in, ⌥-click out (Z)", on: lab.developLoupe) {
                     lab.developLoupe.toggle()
                 }.disabled(!photo)
-                word("Fit", "Fit Photograph (⌘0)", on: model.fitImage) { model.zoom(fit: true) }.disabled(!photo || model.cropping)
+                word("Fit", "Fit to Window (⌘0)", on: model.fitImage) { model.zoom(fit: true) }.disabled(!photo || model.cropping)
                 word("1:1", "Actual Size (⇧⌘1)", on: !model.fitImage && abs(model.zoomShown - 1) < 0.01) {
                     model.canvasScale.zoom(to: 1)
                 }.disabled(!photo || model.cropping)

@@ -787,14 +787,20 @@ struct LibraryContextMenu: View {
         Button("See Larger") { model.click(item); lab.loupe = item }
         Button(targets.count > 1 ? "Compare the \(targets.count) Frames" : "Compare with the Next") { lab.compareSelection() }
         Divider()
+        // The same keys as the menu bar's and Develop's menu.
         Button("Copy Edits") { model.copyEdits(from: item) }.disabled(!editing)
+            .keyboardShortcut("c", modifiers: [.command, .shift])
         Button("Paste Edits" + several) { model.pasteEdits(onto: targets) }.disabled(!editing || model.copiedEdits == nil)
+            .keyboardShortcut("v", modifiers: [.command, .shift])
         Menu("Apply Recipe" + several) {
             ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets) } }
             RecipePartsMenu(model: model)
         }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
         Menu("More Edits") {
+            Button("Copy Edits…") { model.copyEditsChoosing(from: item) }.disabled(!editing)
+                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
             Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
+                .keyboardShortcut("v", modifiers: [.command, .shift, .option])
             Divider()
             // Each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
             Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
@@ -816,8 +822,10 @@ struct LibraryContextMenu: View {
             }
             Divider()
             Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
+                .keyboardShortcut("d", modifiers: .command)
         }
         Button("Reset Edits" + several) { model.resetEdits(of: targets) }.disabled(!editing)
+            .keyboardShortcut("r", modifiers: [.command, .shift])
         Divider()
         Menu("Marks") {
             Button("Pick" + several) { model.setFlag(Self.allFlagged(targets, .pick, model) ? nil : .pick, targets: targets) }
@@ -841,6 +849,7 @@ struct LibraryContextMenu: View {
         Menu("Boxes & Rolls") { BoxMenuItems(lab: lab, frames: targets.map(\.photoFile)) }
         Divider()
         Button("Export" + several + "…") { model.exportPanel(targets) }.disabled(!model.canExport(targets))
+            .keyboardShortcut("e", modifiers: [.command, .shift])
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(Set(targets.map(\.photoFile)))) }
         Divider()
         Button(targets.count > 1 ? "Remove \(targets.count) Photographs…" : "Remove…") {

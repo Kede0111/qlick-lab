@@ -33,7 +33,16 @@ import SwiftUI
     private init() {
         let data = UserDefaults.standard.data(forKey: Self.key)
         overrides = data.flatMap { try? JSONDecoder().decode([String: Shortcut].self, from: $0) } ?? [:]
+        // Commands that moved to another menu keep the photographer's shortcut.
+        for (old, new) in Self.moved where overrides[new] == nil {
+            if let shortcut = overrides.removeValue(forKey: old) { overrides[new] = shortcut }
+        }
     }
+
+    /// Commands that moved to another menu: their old name, then their new.
+    static let moved = ["View|rotate": "Photo|rotate", "View|rotateLeft": "Photo|rotateLeft", "View|crop": "Photo|crop",
+                        "View|autoStraighten": "Photo|autoStraighten", "View|resetAdjustments": "Photo|resetAdjustments",
+                        "Lab|toggleRawJPEGs": "View|toggleRawJPEGs"]
 
     /// Commands the photographer can't change here: their keys are the sorting keys' (the Flag menu), or the system's.
     private static let fixed: Set<String> = ["pick", "reject", "unflag", "colorLabel:", "keywordSlot:", "undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:",

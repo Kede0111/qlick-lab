@@ -390,8 +390,8 @@ extension EditorModel {
     }
 
     /// Photo › Copy Edits…: the groups to copy as tick boxes in the alert
-    /// sheet, the last choice ticked. Copy remembers the choice and copies.
-    func copyEditsChoosing() {
+    /// sheet, the last choice ticked. Copy remembers the choice and copies `item`'s (the open photograph's without it).
+    func copyEditsChoosing(from item: URL? = nil) {
         let chosen = copyGroups
         Task {
             let answer = await ask(AppAlert(
@@ -401,7 +401,7 @@ extension EditorModel {
             guard answer.button == 0 else { return }
             let groups = Set(zip(EditGroup.allCases, answer.choices).filter(\.1).map(\.0))
             copyGroups = groups
-            copyEdits(groups: groups)
+            copyEdits(from: item, groups: groups)
         }
     }
 

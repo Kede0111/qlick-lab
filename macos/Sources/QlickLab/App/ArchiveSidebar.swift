@@ -44,10 +44,11 @@ struct ArchivesSection: View {
                 .sidebarDrop(lab, .archive(archive.id), depth: 0, folded: !open && !roots.isEmpty ? .archive(archive.id) : nil,
                              drags: .archive(archive.id), symbol: LabGlyph.archive.symbol, name: archive.name)
                 .contextMenu {
-                    Button("Show All Its Photographs") { lab.open(.archive(archive.id)) }
+                    // As every Folder's, Box's and Roll's menu: open first, then organise, the name, and remove last.
+                    Button("Open on the Contact Sheet") { lab.open(.archive(archive.id)) }
                     Button("Add a Folder…") { lab.importPanel(into: archive.id) }
-                    Button("Rename…") { lab.naming = .init(kind: .renameArchive(archive.id), name: archive.name) }
                     Button("New Rolls by Day") { lab.newRollsByDay(for: .archive(archive.id)) }
+                    Button("Rename…") { lab.naming = .init(kind: .renameArchive(archive.id), name: archive.name) }
                     let removed = lab.projects.removed(in: archive).count
                     if removed > 0 {
                         Divider()
@@ -131,12 +132,17 @@ struct ArchivesSection: View {
         Button("Film, Camera and Notes…") {
             if let roll = lab.projects.folderEntry(path, in: archive.id) { editing = (archive.id, roll) }
         }
-        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         Button("New Rolls by Day") { lab.newRollsByDay(for: .folder(path, archive: archive.id)) }
-        if let entry, lab.projects.roots(of: archive).contains(url) {
+        let root = entry.map { _ in lab.projects.roots(of: archive).contains(url) } ?? false
+        if let entry, root {
             // Where the Folder is now (another disk holding the copy, the disk under another name).
             Button("Locate Folder…") { lab.locateFolderPanel(entry.folder, archive: archive.id) }
             RollMoveMenu(lab: lab, project: archive, roll: entry)
+        }
+        // The Finder after the lab's own commands, as on the photographs' menus.
+        Divider()
+        Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+        if let entry, root {
             Divider()
             Button("Remove the Folder from the Archive") { lab.projects.removeRoll(entry.id, from: archive.id) }
         }

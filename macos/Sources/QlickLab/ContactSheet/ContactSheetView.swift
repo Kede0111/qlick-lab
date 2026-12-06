@@ -824,8 +824,9 @@ extension ContactSheetView: NSDraggingSource {
         add("See Larger", #selector(loupe), key: keys.key(.loupe))
         add(count > 1 ? "Compare the \(count) Frames" : "Compare with the Next", #selector(compare), key: keys.key(.compare))
         menu.addItem(.separator())
-        add("Copy Edits", #selector(copyEdits), enabled: model.canCopyEdits)
-        add("Paste Edits" + several, #selector(pasteEdits), enabled: model.canPasteEdits)
+        // The same keys as the menu bar's and Develop's menu.
+        add("Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: model.canCopyEdits)
+        add("Paste Edits" + several, #selector(pasteEdits), key: "v", modifiers: [.command, .shift], enabled: model.canPasteEdits)
         shownPresets = model.listedPresets
         func recipes(_ title: String, _ action: Selector, in parent: NSMenu) {
             let presets = NSMenu()
@@ -839,7 +840,9 @@ extension ContactSheetView: NSDraggingSource {
         }
         recipes("Apply Recipe", #selector(applyPreset(_:)), in: menu)
         let more = submenu("More Edits")
-        add("Paste from Previous" + several, #selector(pasteFromPrevious), enabled: model.canChangeEdits && model.previousEdits != nil, in: more)
+        add("Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: model.canCopyEdits, in: more)
+        add("Paste from Previous" + several, #selector(pasteFromPrevious), key: "v", modifiers: [.command, .shift, .option],
+            enabled: model.canChangeEdits && model.previousEdits != nil, in: more)
         more.addItem(.separator())
         // Each photograph's own white balance or exposure, the selection at once.
         for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { more.addItem(entry) }
@@ -854,8 +857,8 @@ extension ContactSheetView: NSDraggingSource {
             if model.canChangeEdits, presets.numberOfItems > 0 { applying.submenu = presets } else { applying.isEnabled = false }
         }
         more.addItem(.separator())
-        add("New Version (Virtual Copy)", #selector(duplicate), enabled: model.canChangeEdits, in: more)
-        add("Reset Edits" + several, #selector(resetEdits), enabled: model.canChangeEdits)
+        add("New Version (Virtual Copy)", #selector(duplicate), key: "d", modifiers: .command, enabled: model.canChangeEdits, in: more)
+        add("Reset Edits" + several, #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: model.canChangeEdits)
         menu.addItem(.separator())
         let marks = submenu("Marks")
         add("Pick" + several, #selector(pick), key: keys.key(.pick), in: marks)
@@ -874,7 +877,7 @@ extension ContactSheetView: NSDraggingSource {
         let boxes = submenu("Boxes & Rolls")
         for entry in sheet.lab.boxItems(for: sheet.lab.selectionTargets) { boxes.addItem(entry) }
         menu.addItem(.separator())
-        add("Export" + several + "…", #selector(export), enabled: model.canExport)
+        add("Export" + several + "…", #selector(export), key: "e", modifiers: [.command, .shift], enabled: model.canExport)
         add("Show in Finder", #selector(reveal))
         menu.addItem(.separator())
         add(count > 1 ? "Remove \(count) Photographs…" : "Remove…", #selector(remove), enabled: model.canDelete)
@@ -887,9 +890,10 @@ extension ContactSheetView: NSDraggingSource {
         return inner
     }
 
-    private func add(_ title: String, _ action: Selector, key: String = "", enabled: Bool = true, in parent: NSMenu? = nil) {
+    private func add(_ title: String, _ action: Selector, key: String = "", modifiers: NSEvent.ModifierFlags = [], enabled: Bool = true,
+                     in parent: NSMenu? = nil) {
         let entry = (parent ?? menu).addItem(withTitle: title, action: enabled ? action : nil, keyEquivalent: key == "\r" || key == " " ? "" : key)
-        entry.keyEquivalentModifierMask = []
+        entry.keyEquivalentModifierMask = modifiers
         entry.target = self
         // Keeps the menu's target alive while it's open.
         entry.representedObject = self
@@ -912,6 +916,7 @@ extension ContactSheetView: NSDraggingSource {
     @objc private func loupe() { sheet.lab.loupe = item }
     @objc private func compare() { sheet.lab.compareSelection() }
     @objc private func copyEdits() { model.copyEdits(from: item) }
+    @objc private func copyEditsChoosing() { model.copyEditsChoosing(from: item) }
     @objc private func pasteEdits() { model.pasteEdits() }
     @objc private func duplicate() { model.duplicate() }
     @objc private func resetEdits() { model.resetEdits() }

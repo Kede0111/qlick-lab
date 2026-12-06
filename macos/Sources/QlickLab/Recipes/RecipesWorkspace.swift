@@ -146,7 +146,7 @@ struct RecipesWorkspace: View {
         if chosen.count > 1, chosen.contains(preset.url) {
             Button("Export the \(chosen.count) Chosen as a Bundle…") { model.exportRecipesPanel(model.presets.filter { chosen.contains($0.url) }) }
         }
-        Button("Show the Recipes Folder") { model.showPresetsFolder() }
+        Button("Show Recipes Folder") { model.showPresetsFolder() }
         Divider()
         Button("Delete…") { model.deletePreset(preset) }
     }

@@ -115,7 +115,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         let view = submenu(menu, "View")
         let ratio = model.zoomShown
         add(view, "Fit to Window", #selector(fit), key: "0", on: model.fitImage)
-        add(view, "100 %", #selector(actualSize), key: "1", on: !model.fitImage && abs(ratio - 1) < 0.01)
+        add(view, "Actual Size", #selector(actualSize), key: "1", modifiers: [.command, .shift], on: !model.fitImage && abs(ratio - 1) < 0.01)
         let zoom = NSMenu()
         for step in CanvasScale.steps {
             let entry = add(zoom, Self.zoomTitle(step), #selector(zoomTo(_:)), on: !model.fitImage && abs(ratio - step) < 0.01 * step)
@@ -154,6 +154,15 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         more.addItem(.separator())
         for entry in RecipeParts.autoItems(model, targets: [item], several: "", enabled: editing) { more.addItem(entry) }
         recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
+        // The photographer's own Grain and Halation presets, that section alone, as on the contact sheet.
+        for section in PresetSection.allCases {
+            let list = NSMenu()
+            for preset in SectionPresets.shared.list(section) {
+                list.addItem(ClosureMenuItem(preset.name) { [model] in model.labApplySection(preset, section, to: [item]) })
+            }
+            let applying = more.addItem(withTitle: "Apply \(section.title)", action: nil, keyEquivalent: "")
+            if editing, list.numberOfItems > 0 { applying.submenu = list } else { applying.isEnabled = false }
+        }
         more.addItem(.separator())
         add(more, "New Version (Virtual Copy)", #selector(duplicate), key: "d", enabled: editing)
         add(menu, "Reset Edits", #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: editing)

@@ -106,19 +106,12 @@ import SwiftUI
         // Every control in every module, as the Lab's Advanced controls switch did.
         command(view, "Show All Controls", #selector(toggleAllControls), "")
         view.addItem(.separator())
-        command(view, "Fit Photograph", #selector(fitPhotograph), "0")
+        command(view, "Fit to Window", #selector(fitPhotograph), "0")
         // ⇧⌘1 (one to one): ⌘1, ⌘2, ⌘3 choose Library, Lab and Print.
         command(view, "Actual Size", #selector(actualSize), "1", [.command, .shift])
-        // Rotate lives in cropping (§4.10); from here it starts cropping.
-        command(view, "Rotate Clockwise", #selector(rotate), "r")
-        command(view, "Rotate Counterclockwise", #selector(rotateLeft), "r", [.command, .option])
-        // R, as the habit is; ⌘K adds a keyword.
-        command(view, "Crop", #selector(crop), "r", [])
-        command(view, "Straighten Automatically", #selector(autoStraighten), "")
         view.addItem(.separator())
-        // ⇧⌘R is Photo › Reset Edits.
-        command(view, "Reset All Adjustments", #selector(resetAdjustments), "")
-        view.addItem(.separator())
+        // What the photographs show, in every view.
+        labMenu.addShowingItems(to: view)
 
         // Plain keys. Disabled while text is
         // typed, so a number typed into a field never rates the photograph.
@@ -138,7 +131,7 @@ import SwiftUI
         photo.addItem(withTitle: "Flag", action: nil, keyEquivalent: "").submenu = flag
         command(flag, "Pick", #selector(pick), "p", [])
         command(flag, "Reject", #selector(reject), "x", [])
-        command(flag, "Unflagged", #selector(unflag), "u", [])
+        command(flag, "Clear the Mark", #selector(unflag), "u", [])
         flagItems = Array(flag.items.suffix(3))
         // Colour labels (6 to 9 by default, purple in the menu only) and keywords.
         let labels = NSMenu(title: "Colour Label")
@@ -166,6 +159,13 @@ import SwiftUI
         command(photo, "Apply Auto Exposure", #selector(autoExposure), "")
         command(photo, "Exposure as Shot", #selector(exposureAsShot), "")
         photo.addItem(.separator())
+        // Rotate lives in cropping (§4.10); from here it starts cropping. Left, then right, as in Develop's menu.
+        command(photo, "Rotate Left", #selector(rotateLeft), "r", [.command, .option])
+        command(photo, "Rotate Right", #selector(rotate), "r")
+        // R, as the habit is; ⌘K adds a keyword.
+        command(photo, "Crop and Straighten", #selector(crop), "r", [])
+        command(photo, "Straighten Automatically", #selector(autoStraighten), "")
+        photo.addItem(.separator())
         // The Boxes. ⇧⌘B lists them at the pointer; the key comes before the submenu so it's the one found.
         hidden(photo, #selector(chooseBox), "b", [.command, .shift])
         let boxesItem = photo.addItem(withTitle: "Add to Box", action: #selector(showBoxes), keyEquivalent: "")
@@ -185,8 +185,10 @@ import SwiftUI
         command(photo, "Open Stack", #selector(toggleStack), "")
         command(photo, "Stack Bursts", #selector(stackBursts), "")
         photo.addItem(.separator())
-        command(photo, "Duplicate", #selector(duplicate), "d")
+        command(photo, "New Version (Virtual Copy)", #selector(duplicate), "d")
         command(photo, "Reset Edits", #selector(resetEdits), "r", [.command, .shift])
+        // The open photograph's adjustments only: its turn and Image Size stay.
+        command(photo, "Reset All Adjustments", #selector(resetAdjustments), "")
         photo.addItem(.separator())
         // ⌫ opens the Remove dialog; nothing is ever deleted without it (and a second question for the disk).
         command(photo, "Remove…", #selector(removePhotos), "\u{8}", [])
@@ -406,7 +408,7 @@ import SwiftUI
         case #selector(fitPhotograph), #selector(actualSize): return editing && !model.cropping
         case #selector(rotate), #selector(rotateLeft): return model.cropping || (editing && model.image != nil)
         case #selector(crop):
-            item.title = model.cropping ? "Done Cropping" : "Crop"
+            item.title = model.cropping ? "Done Cropping" : "Crop and Straighten"
             // A plain key: never while a word is typed.
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || (model.image != nil && model.mode == .photo))
         case #selector(autoStraighten): return model.image != nil && model.mode == .photo && model.lab.workspace == .develop
