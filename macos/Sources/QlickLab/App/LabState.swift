@@ -131,7 +131,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
     var showFilm = true
     /// A frame's width in points.
     var frameWidth = 168.0
-    var tool = Tool.pencil
+    /// The pointer at first: a click selects, a double-click opens. The pencil (B) marks.
+    var tool = Tool.pointer
     /// A light box under the strips rather than the dark sheet.
     var lightTable = false
     var showNames = true
@@ -169,8 +170,23 @@ struct SheetOptions: Codable, Equatable, Sendable {
     static let widths: ClosedRange<Double> = 84...420
     static let key = "qlick.sheetOptions2"
 
+    /// Set once the pointer became the first tool: options saved before then kept the pencil, the old first tool,
+    /// whether it was chosen or not.
+    static let pointerFirstKey = "qlick.sheetPointerFirst"
+
     static func load(_ defaults: UserDefaults = .standard) -> SheetOptions {
-        guard let data = defaults.data(forKey: key), let options = try? JSONDecoder().decode(SheetOptions.self, from: data) else { return SheetOptions() }
+        guard let data = defaults.data(forKey: key), var options = try? JSONDecoder().decode(SheetOptions.self, from: data) else {
+            defaults.set(true, forKey: pointerFirstKey)
+            return SheetOptions()
+        }
+        // Once: the pencil saved before the pointer was the first tool becomes the pointer.
+        if !defaults.bool(forKey: pointerFirstKey) {
+            defaults.set(true, forKey: pointerFirstKey)
+            if options.tool == .pencil {
+                options.tool = .pointer
+                options.save(defaults)
+            }
+        }
         return options
     }
     func save(_ defaults: UserDefaults = .standard) {
