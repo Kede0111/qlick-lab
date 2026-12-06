@@ -35,7 +35,7 @@ pub use metadata::{ImageMetadata, read_metadata};
 pub use save::save_image;
 pub use raw::LensCorrection;
 pub use rawler::imgop::develop::XTransDemosaic;
-pub use white_balance::{RawWhiteBalance, RawWhiteBalanceMode, daylight_adjustment};
+pub use white_balance::{FILM_DAYLIGHT_K, FILM_TUNGSTEN_K, RawWhiteBalance, RawWhiteBalanceMode, daylight_adjustment};
 
 use std::path::Path;
 

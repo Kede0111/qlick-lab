@@ -47,6 +47,7 @@ extension EditorModel {
     }
     func set(_ path: String, _ value: JSONValue) {
         var next = state; next.params[path] = value
+        PrintTone.moved(path, in: &next)
         apply(next, action: "Change Adjustment")
     }
     func resetValue(_ path: String) { set(path, defaults[path]) }

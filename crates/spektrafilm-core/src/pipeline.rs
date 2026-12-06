@@ -261,6 +261,7 @@ impl Pipeline {
     pub fn with_params(mut self, params: RuntimeParams) -> Self {
         let mut params = params;
         apply_film_specific_params(&self.film, &mut params);
+        crate::print_tone::apply_mode(&mut params);
         self.output_gamut = crate::gamut_compression::OutputGamutCompress::build(
             &params.io.output_gamut_compress,
             &params.io.output_color_space,
@@ -550,7 +551,8 @@ impl Pipeline {
     ///
     /// On a light-source name `illuminants::check_names` rejects;
     /// [`Pipeline::new_with_spectral`] returns an error instead.
-    pub fn new(film: Profile, print: Profile, params: RuntimeParams) -> Self {
+    pub fn new(film: Profile, print: Profile, mut params: RuntimeParams) -> Self {
+        crate::print_tone::apply_mode(&mut params);
         // B&W profiles must be resolved on every construction path —
         // an unresolved family would read development-time columns as
         // R/G/B channels.
@@ -618,6 +620,7 @@ impl Pipeline {
         // Python uses. The DIR-coupler gammas in particular differ
         // between positive and negative films.
         apply_film_specific_params(&film, &mut params);
+        crate::print_tone::apply_mode(&mut params);
 
         // Python parity: look up per-(print, illuminant, film) neutral filter values from
         // the JSON database — matches `apply_database_neutral_print_filters`, including
@@ -1189,6 +1192,71 @@ impl Pipeline {
         (log_film, Some(log_paper), scan)
     }
 
+    /// Qlick Lab: the print meter's Auto Contrast and Auto Brightness for the
+    /// frame whose metering frame is `metering` (the whole frame, small;
+    /// [`stages::filming::metering_preview`]), with Tone on the print. The
+    /// frame is averaged on a coarse grid and each cell goes through the film
+    /// and the enlarger, as exposed, to the paper's log exposure, with no
+    /// grain, halation or diffusion. None without a print. On the CPU.
+    pub fn print_meter(&self, metering: &ImageBuf) -> Option<crate::print_tone::PrintMeter> {
+        static CPU: spektrafilm_gpu::cpu_backend::CpuBackend = spektrafilm_gpu::cpu_backend::CpuBackend;
+        if !crate::print_tone::on_print(&self.params) {
+            return None;
+        }
+        let backend: &dyn ComputeBackend = &CPU;
+        let mut params = self.params.clone();
+        params.film_render.grain.active = false;
+        params.film_render.halation.active = false;
+        params.film_render.halation.boost_ev = 0.0;
+        params.camera.diffusion_filter.active = false;
+        params.camera.lens_blur_um = 0.0;
+        params.enlarger.diffusion_filter.active = false;
+        let color_ref = crate::color_reference::ColorReference::compute(
+            &self.film,
+            &self.print,
+            &params,
+            &self.print_illuminant,
+            self.print_exposure_factor,
+            self.preflash_raw,
+        );
+        let cells = crate::print_tone::meter_cells(metering);
+        let density = if params.io.no_film {
+            let linear = stages::no_film::prepare(cells, &params);
+            stages::no_film::negative_density(linear, &self.film, &params)
+        } else {
+            let ev = self.frame_autoexposure_ev(metering);
+            let log_raw = stages::filming::expose(
+                cells,
+                &self.film,
+                &params,
+                backend,
+                self.tc_lut.as_ref(),
+                &select_illuminant(&self.front_illuminant),
+                color_ref.filming_exposure_correction,
+                ev,
+            );
+            stages::filming::develop(log_raw, &self.film, &params, backend)
+        };
+        let log_paper = stages::printing::expose_calibrated(
+            density,
+            &self.film,
+            &self.print,
+            &params,
+            backend,
+            &self.print_illuminant,
+            self.print_exposure_factor,
+            self.preflash_raw,
+            color_ref.printing_exposure_correction,
+        );
+        let log_exposure = self.print.log_exposure_f64();
+        // The paper ungraded: the meter chooses the grade.
+        let mut ungraded = params.clone();
+        ungraded.print_render.tone.contrast = 0.0;
+        let curves = crate::print_tone::paper_curves(&self.print, &ungraded, &log_exposure);
+        let tone = &params.print_render.tone;
+        crate::print_tone::meter(&log_paper, &curves, &log_exposure, tone.contrast, tone.auto_contrast)
+    }
+
     /// The film's raw exposure of an auto-exposure metering frame
     /// ([`stages::filming::metering_preview`]) before any exposure scale, and
     /// the auto-exposure EV metered on it (the exposure as shot with auto
@@ -1210,11 +1278,16 @@ impl Pipeline {
 
     /// The meter's EV on a metering frame's film `raw`; Qlick Lab's `scene`
     /// meter moves the frame only part of the way from its exposure as shot
-    /// ([`stages::filming::scene_exposure_ev`]).
+    /// ([`stages::filming::scene_exposure_ev`]) and, with
+    /// `camera.auto_exposure_headroom`, no further than the film's highlights
+    /// hold ([`stages::filming::scene_autoexposure_ev`]).
     fn metered_ev(&self, raw: &ImageBuf) -> f64 {
         let method = &self.params.camera.auto_exposure_method;
-        let ev = stages::filming::measure_raw_autoexposure_ev(raw, method, 1.0);
-        if method == "scene" { stages::filming::scene_exposure_ev(ev, self.params.io.as_shot_ev) } else { ev }
+        if method == "scene" {
+            let headroom = self.params.camera.auto_exposure_headroom.then(|| stages::filming::film_headroom_stops(&self.film));
+            return stages::filming::scene_autoexposure_ev(raw, self.params.io.as_shot_ev, headroom);
+        }
+        stages::filming::measure_raw_autoexposure_ev(raw, method, 1.0)
     }
 
     /// The film's raw exposure of a metering frame after the whole exposure
@@ -1536,24 +1609,11 @@ impl Pipeline {
         // profile carries a fitted `density_curves_model` (identity when the
         // morph is inactive, morphed when active — matching the CPU
         // `develop_print_morph` path); stored RAW curves only for model-less
-        // profiles. Computed once on CPU here so
-        // the resident print density pass needs no shader change.
-        let morph = &self.params.print_render.density_curves_morph;
-        let print_curves = match self.print.data.density_curves_model.as_ref() {
-            Some(model) => match crate::print_morph::morph_density_curves(
-                &print_log_exp,
-                model,
-                morph,
-                self.print.is_positive(),
-            ) {
-                Ok(curves) => curves,
-                Err(e) => {
-                    tracing::error!(error = %e, "print-curve model eval failed; using stored curves");
-                    self.print.density_curves_f64()
-                }
-            },
-            None => self.print.density_curves_f64(),
-        };
+        // profiles. Qlick Lab: at the paper grade of Tone on the print, and
+        // with the print's lightness controls as a density table
+        // ([`crate::print_tone`]). Computed once on CPU here.
+        let print_curves = crate::print_tone::paper_curves(&self.print, &self.params, &print_log_exp);
+        let print_tone = crate::print_tone::ToneTable::new(&self.params, &print_curves, &print_log_exp);
         let print_channel_density: Vec<[f64; 3]> = self
             .print
             .data
@@ -1854,6 +1914,9 @@ impl Pipeline {
             diffusion,
             enlarger_diffusion,
             print_exposure_scale,
+            print_tone: print_tone
+                .as_ref()
+                .map(|t| spektrafilm_gpu::PrintToneGpu { start: t.start, end: t.end, offsets: &t.offsets }),
             // The GPU post-scan passes only know the sRGB curve; other
             // curves are encoded on the CPU (`gpu_encodes_output`).
             output_cctf_encoding: self.params.io.output_cctf_encoding && self.gpu_encodes_output(),

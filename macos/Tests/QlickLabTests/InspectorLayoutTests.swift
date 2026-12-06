@@ -77,7 +77,7 @@ import XCTest
         _ = NSApplication.shared
         XCTAssertTrue(Theme.Fonts.load(), "Newsreader")
         struct Spec { let title: String, range: ClosedRange<Double>, step: Double; var unit = "" }
-        let controls = prepToneControls + prepColorControls + prepDetailControls + adjustmentGroups.flatMap(\.controls)
+        let controls = prepToneControls + printToneControls + prepColorControls + prepDetailControls + adjustmentGroups.flatMap(\.controls)
         var specs: [Spec] = controls.flatMap { control -> [Spec] in
             switch control {
             case .slider(let title, _, let range, let step): return [Spec(title: title, range: range, step: step)]

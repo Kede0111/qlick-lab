@@ -301,30 +301,17 @@ pub fn develop(
     // Mirrors Python `develop_print_morph`: when the profile carries a fitted
     // `density_curves_model`, the print density curves always come from
     // evaluating it (identity evaluation when the morph is inactive, the s023
-    // coupled-gamma morph when active), interpolated at gamma 1. The fallback
-    // below covers model-less profiles and evaluation errors, as upstream
-    // experimental's `printing.py` falls back to the stored curves.
-    let morph = &params.print_render.density_curves_morph;
-    if let Some(model) = print.data.density_curves_model.as_ref() {
-        match crate::print_morph::morph_density_curves(
-            &log_exposure,
-            model,
-            morph,
-            print.is_positive(),
-        ) {
-            Ok(curves) => {
-                return backend.density_curve_interp(log_raw_print, &log_exposure, &curves, 1.0);
-            }
-            Err(e) => {
-                tracing::error!(error = %e, "print-curve model eval failed; using stored curves")
-            }
-        }
+    // coupled-gamma morph when active), interpolated at gamma 1; profiles
+    // without one (or whose model fails) develop with their stored RAW curves,
+    // which print's `develop_simple` doesn't normalize. Qlick Lab: at the
+    // paper grade Tone on the print asks for, then the print's Brightness,
+    // Shadows and Highlights ([`crate::print_tone`]).
+    let curves = crate::print_tone::paper_curves(print, params, &log_exposure);
+    let mut density = backend.density_curve_interp(log_raw_print, &log_exposure, &curves, 1.0);
+    if let Some(table) = crate::print_tone::ToneTable::new(params, &curves, &log_exposure) {
+        table.apply(&mut density);
     }
-
-    // Stored-curve fallback (profiles without a fitted model). Python parity
-    // note for this path: print's `develop` uses `develop_simple` directly with
-    // RAW (un-normalized) density curves — no nanmin subtraction.
-    backend.density_curve_interp(log_raw_print, &log_exposure, &print.density_curves_f64(), 1.0)
+    density
 }
 
 /// Full printing stage with pre-calibrated enlarger.

@@ -196,7 +196,7 @@ fn byte_loaders_apply_the_same_wb_as_path_loaders() {
             }
         }
     }
-    let [as_shot, daylight, tungsten, custom] = wbs.map(|wb| load_raw_bytes(&bytes, wb).unwrap().data);
+    let [as_shot, daylight, tungsten, custom, _film_light] = wbs.map(|wb| load_raw_bytes(&bytes, wb).unwrap().data);
     assert_ne!(daylight, as_shot);
     assert_ne!(tungsten, daylight);
     assert_ne!(custom, daylight);

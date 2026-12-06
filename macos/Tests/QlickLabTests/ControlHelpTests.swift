@@ -4,7 +4,7 @@ import XCTest
 /// Every inspector control and group explains itself in a tooltip.
 final class ControlHelpTests: XCTestCase {
     func testEveryControlAndGroupHasATooltip() {
-        let controls = adjustmentGroups.flatMap(\.controls) + prepToneControls + prepColorControls + prepDetailControls
+        let controls = adjustmentGroups.flatMap(\.controls) + prepToneControls + printToneControls + printToneAutos + prepColorControls + prepDetailControls
         var missing: [String] = []
         for control in controls {
             switch control {
@@ -15,7 +15,7 @@ final class ControlHelpTests: XCTestCase {
             }
         }
         for path in ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint",
-                     "camera.auto_exposure_method", "camera.exposure_compensation_ev", "camera.film_format_mm",
+                     "camera.auto_exposure_method", "camera.exposure_compensation_ev", "print_render.tone.mode", "camera.film_format_mm",
                      "camera.lens_blur_um", "io.input_color_space", "io.input_cctf_decoding", "io.input_interpretation.linear"]
         where ControlHelp.text(path) == nil {
             missing.append(path)

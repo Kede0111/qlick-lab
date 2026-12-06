@@ -95,6 +95,8 @@ struct Stock: Identifiable, Sendable {
     let grain: JSONValue
     /// The film's anti-halation layer, "strong", "weak" or "no" ("" when unknown).
     let antihalation: String
+    /// The light the film is balanced for, in kelvin: 5500 for daylight (D55), 3200 for tungsten.
+    let lightKelvin: Double
     /// Ported from Fotufilm; and, for those, whether from the manufacturer's
     /// data rather than modelled from sample photographs (Settings › Fotufilm films).
     let fotufilm: Bool
@@ -116,6 +118,7 @@ struct Stock: Identifiable, Sendable {
         paper = value["paper"].bool; positive = value["positive"].bool; bw = value["bw"].bool
         target = value["target_print"].string
         antihalation = value["antihalation"].string
+        lightKelvin = value["light_kelvin"] == .null ? 5500 : value["light_kelvin"].double
         times = value["development_times"].array.map(\.double)
         grain = value["grain"]
         // A catalog from before these fields lists every film.
@@ -233,7 +236,7 @@ func optionTitle(_ option: String) -> String {
     let titles = [
         "scene": "Scene", "average": "Average", "median": "Median", "center_weighted": "Center-Weighted", "partial": "Partial",
         "matrix": "Matrix", "multi_zone": "Multi-Zone", "highlight_weighted": "Highlight-Weighted",
-        "as_shot": "As Shot", "daylight": "Daylight", "tungsten": "Tungsten", "custom": "Custom",
+        "as_shot": "As Shot", "daylight": "Daylight", "tungsten": "Tungsten", "custom": "Custom", "film_light": "Film Light",
         "black_pro_mist": "Black Pro-Mist", "glimmerglass": "Glimmerglass", "pro_mist": "Pro-Mist", "cinebloom": "CineBloom",
         "off": "Off", "oklch": "OKLCh", "oklrab": "OKLrab", "cam16ucs": "CAM16-UCS", "aces_rgc": "ACES RGC", "xy": "xy Chromaticity",
         "hanatos2025": "Hanatos 2025", "arctic2026beta04": "Arctic 2026 (Beta 04)", "mallett2019": "Mallett 2019",

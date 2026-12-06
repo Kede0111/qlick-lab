@@ -347,6 +347,10 @@ pub struct FilmChainParams<'a> {
     /// `enlarger_diffusion` is active so the GPU keeps the CPU's print-stage
     /// ordering around preflash.
     pub print_exposure_scale: f64,
+    /// Qlick Lab: the print's Brightness, Shadows and Highlights, a density
+    /// offset added to the print's three dye layers after its curves, read
+    /// from their mean. `None` leaves the print as it is.
+    pub print_tone: Option<PrintToneGpu<'a>>,
     /// Whether the final output should be sRGB-encoded (unclipped). The
     /// pipeline sets it only when the output space's curve is sRGB's and
     /// encodes other curves on the CPU.
@@ -444,6 +448,16 @@ pub struct DiffusionGpuPlan {
 pub struct DiffusionPsf {
     pub radius: u32,
     pub components: [Vec<(f64, f64)>; 3],
+}
+
+/// Qlick Lab: a density table for the print's tone: `offsets` evenly spaced
+/// over mean densities `start` (paper white) to `end` (paper black), 0
+/// outside them.
+#[derive(Debug, Clone, Copy)]
+pub struct PrintToneGpu<'a> {
+    pub start: f64,
+    pub end: f64,
+    pub offsets: &'a [f64],
 }
 
 #[derive(Debug, Clone, Copy)]

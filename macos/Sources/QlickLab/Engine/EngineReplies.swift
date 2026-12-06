@@ -62,6 +62,8 @@ struct RenderReply: EngineReply, Equatable, Sendable {
     var region: [Double]
     var filmHistogram: JSONValue
     var inputColour: JSONValue
+    /// Auto Contrast and Auto Brightness on the print (`print_meter`): null unless one is on.
+    var printMeter: JSONValue
 
     init(_ json: JSONValue) {
         width = json["width"].double; height = json["height"].double
@@ -79,6 +81,7 @@ struct RenderReply: EngineReply, Equatable, Sendable {
         region = json["region"].array.map(\.double)
         filmHistogram = json["film_histogram"]
         inputColour = json["input_colour"]
+        printMeter = json["print_meter"]
     }
 
     static let required: [String: JSONValue.Kind] = [

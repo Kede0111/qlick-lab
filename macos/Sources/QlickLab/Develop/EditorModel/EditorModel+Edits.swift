@@ -90,9 +90,12 @@ extension EditorModel {
         var restored = saved
         let lensCorrection = restored.params[Self.lensCorrectionPath]
         let asShot = restored.params[Self.asShotExposurePath]
+        let headroom = restored.params[Self.headroomPath]
         restored.params = defaults.restoring(restored.params, nullable: Set(catalog["nullable_paths"].array.map(\.string)))
         // Edits from before the exposure as shot keep the brightness they were made with.
         if asShot == .null { restored.params[Self.asShotExposurePath] = .bool(false) }
+        // And those from before the film's headroom, the exposure their meter gave.
+        if headroom == .null { restored.params[Self.headroomPath] = .bool(false) }
         // A session from before lens correction was developed without it.
         if legacy, lensCorrection == .null { restored.params[Self.lensCorrectionPath] = .bool(false) }
         // Sessions from before Image Size may carry the old working-resolution factor.

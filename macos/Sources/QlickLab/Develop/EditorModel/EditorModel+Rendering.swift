@@ -355,6 +355,7 @@ extension EditorModel {
                     prepareBalanceSoon()
                     // Opened before its turn in an Auto White Balance batch: its own, now.
                     applyPendingAutoBalance()
+                    applyPrintMeter(reply.printMeter)
                     renderAtExportSize = reply.exportResolution && !masked
                     renderOnGPU = ExportEngine.ranOnGPU(backend: reply.backend)
                     if let cacheKey { previewCache.save(developed, photoSize: imageSize, sourceSize: sourceSize, workingSize: workingSize, raw: isRaw, key: cacheKey) }

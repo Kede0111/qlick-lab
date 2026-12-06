@@ -75,6 +75,11 @@ pub struct CameraParams {
     pub auto_exposure: bool,
     #[serde(default = "default_center_weighted")]
     pub auto_exposure_method: String,
+    /// Qlick Lab: the `scene` meter keeps the frame's highlights within the
+    /// film's headroom ([`crate::stages::filming::headroom_ev_cap`]). Off for
+    /// params from before it, so their exposure stays as it was.
+    #[serde(default)]
+    pub auto_exposure_headroom: bool,
     #[serde(default)]
     pub lens_blur_um: f32,
     #[serde(default = "default_35")]
@@ -95,6 +100,7 @@ impl Default for CameraParams {
             exposure_compensation_ev: 0.0,
             auto_exposure: true,
             auto_exposure_method: "center_weighted".into(),
+            auto_exposure_headroom: false,
             lens_blur_um: 0.0,
             film_format_mm: 35.0,
             color_filter: default_no_color_filter(),
@@ -650,6 +656,9 @@ pub struct PrintRenderingParams {
     pub density_curves_morph: CurvesMorphParams,
     #[serde(default)]
     pub base: PrintBaseParams,
+    /// Qlick Lab: Develop's Tone on the print; see [`crate::print_tone`].
+    #[serde(default)]
+    pub tone: crate::print_tone::PrintToneParams,
 }
 
 impl Default for PrintRenderingParams {
@@ -659,6 +668,7 @@ impl Default for PrintRenderingParams {
             glare: GlareParams::default(),
             density_curves_morph: CurvesMorphParams::default(),
             base: PrintBaseParams::default(),
+            tone: crate::print_tone::PrintToneParams::default(),
         }
     }
 }

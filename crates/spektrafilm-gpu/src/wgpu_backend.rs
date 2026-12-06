@@ -420,6 +420,7 @@ fn film_side_signature(p: &crate::FilmChainParams<'_>, image_name: &[u8], diffus
         scanner_lens_blur_px: _,
         enlarger_diffusion: _,
         print_exposure_scale: _,
+        print_tone: _,
         output_cctf_encoding: _,
         output_encode_matrix: _,
         window,
@@ -1684,6 +1685,46 @@ impl WgpuBackend {
                 },
             ],
         });
+        // Qlick Lab: the print's tone, in place on the print density (buf_a).
+        let print_tone_pass = p.print_tone.filter(|t| !p.scan_film && t.offsets.len() >= 2).map(|tone| {
+            #[repr(C)]
+            #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+            struct PrintToneParams {
+                n_pixels: u32,
+                count: u32,
+                start: f32,
+                end: f32,
+            }
+            let params_buf = mk_uniform(
+                "print_tone_params",
+                bytemuck::bytes_of(&PrintToneParams {
+                    n_pixels,
+                    count: tone.offsets.len() as u32,
+                    start: tone.start as f32,
+                    end: tone.end as f32,
+                }),
+            );
+            let offsets: Vec<f32> = tone.offsets.iter().map(|&v| v as f32).collect();
+            let offsets_buf = mk_storage("print_tone_offsets", bytemuck::cast_slice(&offsets));
+            let pipe = self.cached_pipeline(
+                include_str!("../../spektrafilm-shaders/wgsl/print_tone.wgsl"),
+                &[
+                    wgpu::BufferBindingType::Uniform,
+                    wgpu::BufferBindingType::Storage { read_only: true },
+                    wgpu::BufferBindingType::Storage { read_only: false },
+                ],
+            );
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg_print_tone"),
+                layout: &pipe.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: offsets_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: buf_a.as_entire_binding() },
+                ],
+            });
+            (pipe, bg, params_buf, offsets_buf)
+        });
         let bg_scan = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bg_scan"),
             layout: &scan_pipe.layout,
@@ -2044,6 +2085,10 @@ impl WgpuBackend {
                 n_pixels,
             );
             profiler.mark("print_density", &mut encoder);
+            if let Some((pipe, bg, _, _)) = print_tone_pass.as_ref() {
+                dispatch(&mut encoder, pipe, bg, n_pixels);
+                profiler.mark("print_tone", &mut encoder);
+            }
         }
         // 6. Scan spectral: buf_a → buf_b (linear rgb, unclamped)
         dispatch(&mut encoder, &scan_pipe, &bg_scan, n_pixels);
@@ -6978,6 +7023,7 @@ mod film_cache_tests {
             }),
             enlarger_diffusion: None,
             print_exposure_scale: 1.0,
+            print_tone: None,
             output_cctf_encoding: true,
             output_encode_matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
             window: Some(crate::ChainWindow { x: 1, y: 2, frame_width: 9 }),
@@ -7059,6 +7105,7 @@ mod film_cache_tests {
             ("print exposure", |p| p.print_normalization_factor = 1.6),
             ("print exposure scale", |p| p.print_exposure_scale = 1.2),
             ("print curves", |p| p.print_density_curves = leak(vec![[0.5; 3]; 5]).as_slice()),
+            ("print tone", |p| p.print_tone = Some(crate::PrintToneGpu { start: 0.1, end: 2.0, offsets: leak(vec![0.0, 0.1, 0.0]).as_slice() })),
             ("paper densities", |p| p.print_channel_density = leak(vec![[0.7; 3]; 81]).as_slice()),
             ("preflash", |p| p.preflash = [0.01; 3]),
             ("viewing light", |p| p.viewing_illuminant = leak(vec![3.0; 81]).as_slice()),

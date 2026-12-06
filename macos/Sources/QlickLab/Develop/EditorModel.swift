@@ -726,6 +726,7 @@ import UserNotifications
         // before keep what they were saved with.
         defaults[Self.autoExposurePath] = .bool(false)
         defaults[Self.asShotExposurePath] = .bool(true)
+        defaults[Self.headroomPath] = .bool(true)
         // Keep anything already applied to the photograph, such as its rotation.
         let rotation = state.params["io.rotate_cw"]
         var next = state

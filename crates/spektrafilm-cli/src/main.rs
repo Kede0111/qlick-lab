@@ -81,7 +81,7 @@ enum Commands {
         #[arg(long)]
         params: Option<PathBuf>,
         /// RAW input WB (overrides io.raw_white_balance.mode in --params).
-        #[arg(long, value_parser = ["as_shot", "daylight", "tungsten", "custom"])]
+        #[arg(long, value_parser = ["as_shot", "daylight", "tungsten", "custom", "film_light"])]
         raw_wb: Option<String>,
         /// Custom RAW WB temperature in kelvin (1667..25000; default 5500).
         #[arg(long, requires = "raw_wb")]
@@ -363,6 +363,7 @@ fn cmd_process(
         raw_temperature,
         raw_tint,
     )?;
+    spektrafilm_core::film_light::resolve(&mut params, &film);
     if let Some(name) = color_space {
         let space = RgbColourspace::find(name)
             .with_context(|| format!("unknown colour space: {name}"))?;
@@ -551,6 +552,7 @@ fn apply_raw_wb_overrides(
             "daylight" => RawWhiteBalanceMode::Daylight,
             "tungsten" => RawWhiteBalanceMode::Tungsten,
             "custom" => RawWhiteBalanceMode::Custom,
+            "film_light" => RawWhiteBalanceMode::FilmLight,
             _ => bail!("unknown RAW WB mode: {mode}"),
         };
     }
