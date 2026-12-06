@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import QlickLab
 
@@ -39,5 +40,27 @@ final class SaveSettingsTests: XCTestCase {
         XCTAssertEqual(SaveSettings().summary(export: true, previewSpace: "Display P3"),
                        "Develops in sRGB and embeds its profile; the preview then shows sRGB")
         XCTAssertNil(SaveSettings().summary(export: false, previewSpace: "sRGB"))
+    }
+}
+
+/// The export panel's Colour Space is a choice like the others, for one photograph or many: it can be changed, and
+/// the export is made in what it says.
+@MainActor final class ExportPanelColourSpaceTests: XCTestCase {
+    func testTheColourSpaceCanBeChangedInTheExportPanel() {
+        let defaults = UserDefaults.standard
+        let saved = defaults.object(forKey: "colorSpace")
+        addTeardownBlock { defaults.set(saved, forKey: "colorSpace") }
+        SaveSettings.chosenSpace = 0
+        for engine in [ExportEngine.reference, nil] {
+            let picker = FormatPicker(panel: NSSavePanel(), selected: .jpeg, engine: engine, size: .full) { _, _, _ in "" }
+            XCTAssertTrue(picker.spacePopup.isEnabled)
+            XCTAssertEqual(picker.settings.spaceName, "sRGB")
+            picker.spacePopup.selectItem(at: 1)
+            picker.spaceChanged()
+            XCTAssertEqual(picker.settings.spaceName, "Display P3", "the export is made in the space picked")
+            picker.remember()
+            XCTAssertEqual(SaveSettings.chosenSpace, 1, "and it's Print's next time")
+            SaveSettings.chosenSpace = 0
+        }
     }
 }

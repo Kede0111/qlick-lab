@@ -352,9 +352,8 @@ struct ExportSize: Equatable {
         spacePopup.autoenablesItems = false
         spacePopup.item(at: SaveSettings.prophoto)?.toolTip = "ProPhoto RGB needs 16 bits; 8 bits would band."
         spacePopup.target = self; spacePopup.action = #selector(spaceChanged)
-        spacePopup.toolTip = "The file’s colour space, chosen in Print."
-        // One door for the output colour space, in Print; the panel shows it.
-        spacePopup.isEnabled = false
+        // The same choice as Print's: what the panel picks, Print and the preview show afterwards.
+        spacePopup.toolTip = "The file’s colour space, the same as Print’s: the preview follows it."
         rows.append(NSStackView(views: [NSTextField(labelWithString: "Colour Space:"), spacePopup]))
         qualitySlider.doubleValue = Double(qualities[selected] ?? SaveSettings.defaultJPEGQuality)
         qualitySlider.isContinuous = true
