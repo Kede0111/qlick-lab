@@ -16,6 +16,9 @@ import ImageIO
     /// Learnt from a thumbnail shown, which a header read never replaces.
     @ObservationIgnored private var seen: Set<URL> = []
     @ObservationIgnored private var reading: Task<Void, Never>?
+    /// A photograph's shape as the lab already knows it (the catalogue's index, `CatalogIndex.ratio`): its header
+    /// isn't read again, on a network share least of all.
+    @ObservationIgnored var known: ((PhotoFile) -> CGFloat?)?
 
     func ratio(of item: URL) -> CGFloat { ratios[item] ?? Self.fallback }
 
@@ -33,6 +36,11 @@ import ImageIO
     /// the reading.
     func read(_ items: [PhotoFile], around current: URL?) {
         reading?.cancel()
+        if let known {
+            var ratios = self.ratios
+            for file in items where ratios[file.url] == nil { if let ratio = known(file) { ratios[file.url] = ratio } }
+            if ratios != self.ratios { self.ratios = ratios }
+        }
         var missing: [PhotoFile] = []
         // Nearest the current photograph: the first missing at or after it.
         var centre: Int?, passed = false

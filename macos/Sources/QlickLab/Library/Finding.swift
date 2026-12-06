@@ -89,6 +89,18 @@ extension LabState {
             guard let self else { return true }
             return rules.matches(self.record(for: item))
         }
+        // A folder opens, its frames take their shapes and the sidebar counts from what the index read.
+        model.library.knownSidecar = { [weak self] photo, sidecar in self?.catalog.reads(for: photo, sidecar: sidecar) }
+        model.aspects.known = { [weak self] file in self?.catalog.ratio(of: file) }
+        projects.knownStats = { [weak self] folders in
+            guard let self, self.catalog.ready else { return [:] }
+            let photos = self.catalog.photos, order = self.catalog.order, listed = self.catalog.listed
+            // A disk that doesn't answer is counted from the disk: missing.
+            let folders = folders.filter { VolumeReach.answers($0) }
+            return await Task.detached(priority: .utility) {
+                CatalogIndex.stats(of: folders, photos: photos, order: order, listed: listed)
+            }.value
+        }
         catalog.open(catalog: projects.directory, cache: NSClassFromString("XCTestCase") == nil)
         followCatalogue()
         followSummaries()
@@ -112,22 +124,26 @@ extension LabState {
         if catalogDirectory == nil { catalogDirectory = projects.directory.labStandardized.path; catalog.refresh(after: .milliseconds(300)) }
     }
 
-    /// The marks given on screen go to the index at once; what they don't say (films, edit dates) a moment after.
+    /// The marks given on screen go to the index at once; what they don't say (films, edit dates) a moment after,
+    /// from their folders only. Summaries the index already holds (a folder just opened from it) change nothing.
     private func followSummaries() {
         withObservationTracking {
             _ = model.library.summaries
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                self.catalog.adopt(self.model.library.summaries)
-                self.catalog.refresh(after: .seconds(3))
+                let changed = self.catalog.adopt(self.model.library.summaries)
+                var seen: Set<String> = []
+                let folders = changed.map { $0.photoFile.deletingLastPathComponent() }.filter { seen.insert($0.labStandardized.path).inserted }
+                self.catalog.refresh(folders: folders, after: .seconds(3))
                 self.followSummaries()
             }
         }
     }
 
-    /// The index read again found changes: a list drawn from it that's open is listed again.
+    /// The index read again found changes: a list drawn from it that's open is listed again, and the sidebar counts.
     private func indexChanged() {
+        projects.countAll(onlyKnown: true)
         switch openView {
         case .all?, .lastImport?, .picks?, .day?, .found?: libraryChanged()
         case .roll(let id, let box)? where projects.boxRoll(id, in: box)?.roll.isSmart == true: libraryChanged()

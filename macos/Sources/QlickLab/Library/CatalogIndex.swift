@@ -32,6 +32,9 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     var recipe: String?
     /// When its sidecar was last written.
     var editedAt: Date?
+    /// Its versions as its sidecar holds them (none without a sidecar), so a folder opens without reading them again;
+    /// nil when not known (an index made before them, a sidecar that couldn't be read).
+    var variants: [IndexedVariant]?
 
     init(path: String) { self.path = path }
 
@@ -47,6 +50,12 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     mutating func adopt(sidecar: PhotoSidecar?) {
         let summary = sidecar?.summary ?? LibrarySummary()
         adopt(summary: summary)
+        variants = sidecar.map { sidecar in
+            sidecar.variants.enumerated().map { index, variant in
+                IndexedVariant(id: index == 0 ? "" : variant.id, summary: PhotoSidecar.summary(of: variant),
+                               look: PhotoSidecar.look(of: variant.edits, defaultsVersion: sidecar.defaultsVersion))
+            }
+        } ?? []
         films = Array(Set(sidecar?.variants.compactMap { $0.edits?["film"].string }.filter { !$0.isEmpty } ?? [])).sorted()
         let recipe = sidecar?.raw["variants"].array.first?["recipe"].string ?? ""
         self.recipe = recipe.isEmpty ? nil : recipe
@@ -59,6 +68,33 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
         label = summary.words.label?.rawValue; keywords = summary.words.keywords
         title = summary.words.title; caption = summary.words.caption
         return self != before
+    }
+}
+
+/// One version of a photograph as its sidecar holds it: what the film strip shows of it.
+struct IndexedVariant: Codable, Equatable, Sendable {
+    /// Empty for the photograph itself, the first version.
+    var id = ""
+    var rating = 0
+    var flag: String?
+    var edited = false
+    var label: String?
+    var keywords: [String] = []
+    var title = ""
+    var caption = ""
+    /// Identifies its stored edits (`PhotoSidecar.look`).
+    var look: String?
+
+    init(id: String, summary: LibrarySummary, look: String?) {
+        self.id = id; self.look = look
+        rating = summary.rating; flag = summary.flag?.rawValue; edited = summary.edited
+        label = summary.words.label?.rawValue; keywords = summary.words.keywords
+        title = summary.words.title; caption = summary.words.caption
+    }
+
+    var summary: LibrarySummary {
+        LibrarySummary(rating: rating, flag: flag.flatMap(PhotoSidecar.Flag.init(rawValue:)), edited: edited,
+                       words: PhotoWords(label: label.flatMap(ColorLabel.init(rawValue:)), keywords: keywords, title: title, caption: caption))
     }
 }
 
@@ -77,6 +113,8 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     @ObservationIgnored private(set) var order: [String] = []
     /// Has been read at least once, from the caches or the disk.
     @ObservationIgnored private(set) var ready = false
+    /// The folders whose listing it holds (standardized paths): a folder that isn't here, it doesn't know.
+    @ObservationIgnored private(set) var listed: Set<String> = []
 
     /// What a reading needs, asked of the lab when it starts: the folders, where sidecars are read, the import dates.
     struct Inputs: Sendable {
@@ -92,6 +130,9 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var again = false
+    /// What the next reading lists: every folder, or only these (the open folder's, after marks given on screen).
+    @ObservationIgnored private var wantsAll = false
+    @ObservationIgnored private var wanted: Set<String> = []
     @ObservationIgnored private var importDates: [String: Date] = [:]
 
     /// The cache of a catalogue: in the app's caches, named after the catalogue's folder.
@@ -103,16 +144,19 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     private struct CacheFile: Codable {
         var version: Int
         var photos: [IndexedPhoto]
+        /// The folders listed; missing in a cache written before them.
+        var folders: [String]?
     }
 
     /// Another catalogue: its cache is read now (what it held shows at once), the disk after.
     func open(catalog directory: URL, cache: Bool = true) {
         task?.cancel(); task = nil; waiting?.cancel(); waiting = nil
         cacheURL = cache ? Self.cacheFile(forCatalog: directory) : nil
-        photos = [:]; order = []; ready = false
+        photos = [:]; order = []; listed = []; ready = false; wantsAll = false; wanted = []
         if let cacheURL, let data = try? Data(contentsOf: cacheURL), let file = try? JSONDecoder().decode(CacheFile.self, from: data), file.version == Self.version {
             for photo in file.photos { photos[photo.path] = photo }
             order = file.photos.map(\.path)
+            listed = Set(file.folders ?? [])
             ready = true
         }
         generation += 1
@@ -120,6 +164,19 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
 
     /// Reads the folders again in a moment; asked again meanwhile, it waits a little more.
     func refresh(after delay: Duration = .milliseconds(800)) {
+        wantsAll = true
+        schedule(after: delay)
+    }
+
+    /// Lists only `folders` again in a moment (those of the catalogue; the others aren't indexed), as after marks
+    /// given on screen: their sidecars changed, not the catalogue's other folders.
+    func refresh(folders: [URL], after delay: Duration) {
+        guard !folders.isEmpty else { return }
+        wanted.formUnion(folders.map { $0.labStandardized.path })
+        schedule(after: delay)
+    }
+
+    private func schedule(after delay: Duration) {
         waiting?.cancel()
         waiting = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -132,23 +189,32 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     func refreshNow() {
         guard task == nil else { again = true; return }
         guard let inputs = inputs?() else { return }
+        // Asked for every folder, or none in particular (the first reading): all of them.
+        let all = wantsAll || wanted.isEmpty || !ready
+        let only = wanted
+        wantsAll = false; wanted = []
+        let folders = all ? inputs.folders : inputs.folders.filter { only.contains($0.labStandardized.path) }
+        // Every Archive gone: the index empties. Only some asked, none of them the catalogue's: nothing to read.
+        guard all || !folders.isEmpty else { return }
         building = true
         let old = photos, cacheURL = cacheURL
         importDates = inputs.imported
         task = Task { [weak self] in
             let built = await Task.detached(priority: .utility) {
-                Self.build(folders: inputs.folders, old: old, store: inputs.store)
+                Self.build(folders: folders, old: old, store: inputs.store)
             }.value
             guard let self else { return }
             self.task = nil
             if let built, !Task.isCancelled {
-                if built.photos != self.photos || built.order != self.order {
-                    self.photos = built.photos
-                    self.order = built.order
+                let merged = all ? built : Self.merge(built, into: (self.photos, self.order, self.listed), folders: Set(folders.map { $0.labStandardized.path }))
+                if merged.photos != self.photos || merged.order != self.order || merged.listed != self.listed {
+                    self.photos = merged.photos
+                    self.order = merged.order
+                    self.listed = merged.listed
                     self.generation += 1
                     self.changed?()
                     if let cacheURL {
-                        let file = CacheFile(version: Self.version, photos: built.order.compactMap { built.photos[$0] })
+                        let file = CacheFile(version: Self.version, photos: merged.order.compactMap { merged.photos[$0] }, folders: merged.listed.sorted())
                         Task.detached(priority: .background) {
                             try? FileManager.default.createDirectory(at: cacheURL.deletingLastPathComponent(), withIntermediateDirectories: true)
                             try? JSONEncoder().encode(file).write(to: cacheURL, options: .atomic)
@@ -162,17 +228,97 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
         }
     }
 
-    /// The marks on screen, laid over what the index read: a pick shows in Picks at once. Whether any changed.
-    @discardableResult func adopt(_ summaries: [URL: LibrarySummary]) -> Bool {
-        var changed = false
+    typealias Built = (photos: [String: IndexedPhoto], order: [String], listed: Set<String>)
+
+    /// A reading of some `folders` put in place of what the index held of them; the other folders stay as they were.
+    nonisolated static func merge(_ built: Built, into current: Built, folders: Set<String>) -> Built {
+        func folder(_ path: String) -> String { (path as NSString).deletingLastPathComponent }
+        var photos = current.photos, order: [String] = []
+        let fresh = Dictionary(grouping: built.order, by: folder)
+        var done: Set<String> = []
+        for path in current.order {
+            let parent = folder(path)
+            guard folders.contains(parent) else { order.append(path); continue }
+            photos[path] = nil
+            // The folder's photographs, as now listed, where its first one was.
+            if done.insert(parent).inserted { order += fresh[parent] ?? [] }
+        }
+        for parent in folders where !done.contains(parent) { order += fresh[parent] ?? [] }
+        for path in built.order { photos[path] = built.photos[path] }
+        let listed = current.listed.subtracting(folders).union(built.listed)
+        return (photos, order, listed)
+    }
+
+    /// The versions of `photo` as the index knows them, when the sidecar the listing shows (`sidecar`, nil without
+    /// one) is the one it read: a folder opens with them without reading the sidecars again. Nil when it doesn't know.
+    func reads(for photo: URL, sidecar: PhotoFile?) -> [LibraryItemRead]? {
+        guard ready, let known = photos[photo.labStandardized.path], let variants = known.variants,
+              known.sidecarStamp == Self.stamp(of: sidecar) else { return nil }
+        guard !variants.isEmpty else { return [LibraryItemRead(item: photo)] }
+        return variants.enumerated().map { index, variant in
+            LibraryItemRead(item: index == 0 ? photo : photo.variant(variant.id), summary: variant.summary, look: variant.look)
+        }
+    }
+
+    /// The shape of `file` (width ÷ height, upright) when the index read the file as it is now.
+    func ratio(of file: PhotoFile) -> CGFloat? {
+        guard ready, let known = photos[file.url.photoFile.labStandardized.path], known.size == file.size, known.modified == file.modified,
+              let width = known.width, let height = known.height, width > 0, height > 0 else { return nil }
+        return CGFloat(width / height)
+    }
+
+    /// A sidecar file's stamp as the index keeps it: its date and size; empty without one.
+    nonisolated static func stamp(of sidecar: PhotoFile?) -> String {
+        sidecar.map { "\($0.modified?.timeIntervalSince1970 ?? 0)|\($0.size ?? 0)" } ?? ""
+    }
+
+    /// The marks on screen, laid over what the index read: a pick shows in Picks at once. The photographs whose
+    /// marks changed.
+    @discardableResult func adopt(_ summaries: [URL: LibrarySummary]) -> [URL] {
+        var changed: [URL] = []
         for (item, summary) in summaries where item.variantID == nil && summary.problem == nil {
             let path = item.labStandardized.path
             guard var photo = photos[path], photo.adopt(summary: summary) else { continue }
             photos[path] = photo
-            changed = true
+            changed.append(item)
         }
-        if changed { generation += 1 }
+        if !changed.isEmpty { generation += 1 }
         return changed
+    }
+
+    /// What each of `folders` holds, it and the folders under it, counted from the index without reading the disk:
+    /// only the folders it has listed are answered (`ProjectStore.countAll`).
+    nonisolated static func stats(of folders: [String], photos: [String: IndexedPhoto], order: [String], listed: Set<String>) -> [String: RollStats] {
+        // The index's folders in its order, each with its photographs.
+        var inFolder: [String: [String]] = [:], sequence: [String] = []
+        for path in order {
+            let parent = (path as NSString).deletingLastPathComponent
+            if inFolder[parent] == nil { sequence.append(parent) }
+            inFolder[parent, default: []].append(path)
+        }
+        var counted: [String: RollStats] = [:]
+        for folder in folders where counted[folder] == nil {
+            let below = folder + "/"
+            let parts = sequence.filter { $0 == folder || $0.hasPrefix(below) }
+            guard listed.contains(folder) || listed.contains(where: { $0.hasPrefix(below) }) else { continue }
+            var stats = RollStats()
+            // The folder's own photographs first, then those under it.
+            for part in parts.filter({ $0 == folder }) + parts.filter({ $0 != folder }) {
+                let prefix = part == folder ? "" : String(part.dropFirst(below.count)) + "/"
+                for path in inFolder[part] ?? [] {
+                    guard let photo = photos[path] else { continue }
+                    stats.total += 1
+                    stats.names.append(prefix + (path as NSString).lastPathComponent)
+                    if photo.flag == PhotoSidecar.Flag.pick.rawValue { stats.picks += 1 }
+                    if photo.flag == PhotoSidecar.Flag.reject.rawValue { stats.rejects += 1 }
+                    if photo.edited { stats.edited += 1 }
+                    for film in Set(photo.films) { stats.films[film, default: 0] += 1 }
+                    for word in photo.keywords { stats.keywords[word, default: 0] += 1 }
+                }
+            }
+            counted[folder] = stats
+        }
+        return counted
     }
 
     /// One photograph put in by hand, as a reading would (the tests).
@@ -190,23 +336,27 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
 
     /// The index of `folders`' photographs: those of `old` whose files haven't changed are kept as they are, the
     /// others read (their facts, their sidecars), several at once. Nil when cancelled.
-    nonisolated static func build(folders: [URL], old: [String: IndexedPhoto], store: SidecarStore?) -> (photos: [String: IndexedPhoto], order: [String])? {
-        var photos: [String: IndexedPhoto] = [:], order: [String] = []
+    nonisolated static func build(folders: [URL], old: [String: IndexedPhoto], store: SidecarStore?) -> Built? {
+        var photos: [String: IndexedPhoto] = [:], order: [String] = [], listed: Set<String> = []
         struct Work { var path: String; var url: URL; var facts: Bool; var sidecar: Bool; var inside: Bool }
         var work: [Work] = []
         for folder in folders {
             if Task.isCancelled { return nil }
             guard let listing = try? PhotoFolder.listing(in: folder) else { continue }
+            listed.insert(folder.labStandardized.path)
             for file in listing.photos {
                 let path = file.url.labStandardized.path
                 guard photos[path] == nil else { continue }
                 let sidecar = listing.sidecars[PhotoFolder.sidecarKey(file.url)]
-                let stamp = sidecar.map { "\($0.modified?.timeIntervalSince1970 ?? 0)|\($0.size ?? 0)" } ?? ""
+                let stamp = Self.stamp(of: sidecar)
                 var photo = old[path] ?? IndexedPhoto(path: path)
                 let known = old[path] != nil
                 let facts = !known || photo.size != file.size || photo.modified != file.modified
-                let marks = !known || photo.sidecarStamp != stamp
+                // An entry from before the versions were kept reads its sidecar once more.
+                var marks = !known || photo.sidecarStamp != stamp || photo.variants == nil
                 photo.size = file.size; photo.modified = file.modified; photo.sidecarStamp = stamp
+                // No sidecar and nothing waiting to be written: nothing to read.
+                if marks, sidecar == nil, store?.isPending(file.url) != true { photo.adopt(sidecar: nil); marks = false }
                 // A DNG keeping its sidecar inside it: its date is known once it's read (below).
                 let inside = sidecar?.url == file.url
                 if !inside { photo.editedAt = sidecar?.modified }
@@ -215,21 +365,26 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
                 if facts || marks { work.append(Work(path: path, url: file.url, facts: facts, sidecar: marks, inside: inside)) }
             }
         }
-        guard !work.isEmpty else { return (photos, order) }
+        guard !work.isEmpty else { return (photos, order, listed) }
         let results = Results(count: work.count)
+        let jobs = work, listedPhotos = photos
         DispatchQueue.concurrentPerform(iterations: max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))) { lane in
             var index = lane
             let lanes = max(1, min(8, ProcessInfo.processInfo.activeProcessorCount))
-            while index < work.count {
+            while index < jobs.count {
                 if Task.isCancelled { return }
-                let item = work[index]
-                var photo = photos[item.path]!
+                let item = jobs[index]
+                var photo = listedPhotos[item.path]!
                 if item.facts { photo.adopt(facts: FrameFacts.read(item.url)) }
                 if item.sidecar {
-                    let sidecar: PhotoSidecar?
-                    if let store { sidecar = (try? store.read(photo: item.url)) ?? nil }
-                    else { sidecar = ((try? SidecarStore.readRaw(photo: item.url)) ?? nil).flatMap { try? PhotoSidecar(raw: $0) } }
+                    var sidecar: PhotoSidecar?, readable = true
+                    do {
+                        if let store { sidecar = try store.read(photo: item.url) }
+                        else { sidecar = try SidecarStore.readRaw(photo: item.url).map { try PhotoSidecar(raw: $0) } }
+                    } catch { readable = false }
                     photo.adopt(sidecar: sidecar)
+                    // Not known: the film strip reads it itself, and says what's wrong with it.
+                    if !readable { photo.variants = nil }
                     // A DNG keeping its sidecar inside: its file's date is when it was last written, if it holds one.
                     if item.inside { photo.editedAt = sidecar == nil ? nil : photo.modified }
                 }
@@ -239,7 +394,7 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
         }
         if Task.isCancelled { return nil }
         for (index, item) in work.enumerated() { if let read = results.get(index) { photos[item.path] = read } }
-        return (photos, order)
+        return (photos, order, listed)
     }
 
     private final class Results: @unchecked Sendable {

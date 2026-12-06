@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 // Each photo's rating, flag and edits live in a small JSON file beside it,
 // named after the photo's full file name: `IMG_0412.CR3.qlick`. The format is
@@ -460,8 +461,19 @@ final class SidecarStore: Sendable {
     /// file, or for a DNG without one, what its XMP holds.
     static func readRaw(photo: URL) throws -> JSONValue? {
         if let raw = try readQlick(photo: photo) { return raw }
-        return DNGMetadata.isDNG(photo) ? try DNGMetadata.sidecar(of: photo) : nil
+        guard DNGMetadata.isDNG(photo) else { return nil }
+        countOpen()
+        return try DNGMetadata.sidecar(of: photo)
     }
+
+    #if DEBUG
+    /// Files opened to read sidecars (a DNG's XMP included), for the tests that check a folder opens from what the
+    /// lab already knows.
+    static let opened = OSAllocatedUnfairLock(initialState: 0)
+    private static func countOpen() { opened.withLock { $0 += 1 } }
+    #else
+    @inline(__always) private static func countOpen() {}
+    #endif
 
     /// The `.qsidecar` file's JSON, else the former `.qlick` file's, or nil if there's neither.
     static func readQlick(photo: URL) throws -> JSONValue? {
@@ -470,6 +482,7 @@ final class SidecarStore: Sendable {
     }
 
     private static func readFile(_ file: URL) throws -> JSONValue? {
+        countOpen()
         let data: Data
         do {
             let handle = try FileHandle(forReadingFrom: file)

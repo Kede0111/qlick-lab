@@ -272,6 +272,7 @@ struct RollStats: Equatable, Sendable {
 
     private func forget() {
         counting.values.forEach { $0.cancel() }
+        countingAll?.cancel(); countingAll = nil; recounting?.cancel(); recounting = nil
         projects = []
         boxes = []
         removed = []
@@ -1054,7 +1055,46 @@ struct RollStats: Equatable, Sendable {
 
     @ObservationIgnored var sidecars: SidecarStore?
 
-    func countAll() { for roll in projects.flatMap(\.rolls) { count(roll) } }
+    /// The counts the catalogue's index gives without reading the disk, by folder path: only the folders it knows
+    /// (`CatalogIndex.stats`).
+    @ObservationIgnored var knownStats: (([String]) async -> [String: RollStats])?
+    @ObservationIgnored private var countingAll: Task<Void, Never>?
+    @ObservationIgnored private var recounting: Task<Void, Never>?
+
+    /// Counts every Folder: from the catalogue's index where it knows the folder, from the disk otherwise.
+    /// `onlyKnown`: the index changed; the Folders it doesn't know keep their counts.
+    func countAll(onlyKnown: Bool = false) {
+        let rolls = projects.flatMap(\.rolls)
+        guard let knownStats else {
+            if !onlyKnown { for roll in rolls { count(roll) } }
+            return
+        }
+        // A recount after the index changed doesn't stop a full count, which still has Folders to read from the disk.
+        let task = onlyKnown ? recounting : countingAll
+        task?.cancel()
+        let next = Task { [weak self] in
+            let known = await knownStats(rolls.map(\.folder))
+            guard !Task.isCancelled, let self else { return }
+            for roll in rolls {
+                if let counted = known[roll.folder] { self.counted(roll, counted, card: !onlyKnown) }
+                else if !onlyKnown { self.count(roll) }
+            }
+        }
+        if onlyKnown { recounting = next } else { countingAll = next }
+    }
+
+    /// A Folder's counts known without listing it; its card is still read (it may have changed on the disk).
+    private func counted(_ roll: LabRoll, _ counted: RollStats, card: Bool) {
+        if stats[roll.id] != counted { stats[roll.id] = counted }
+        guard card else { return }
+        let url = roll.url, id = roll.id
+        counting[id]?.cancel()
+        counting[id] = Task { [weak self] in
+            let card = await Task.detached(priority: .utility) { RollCardFile.read(in: url) }.value
+            guard !Task.isCancelled else { return }
+            self?.reconcile(id, card: card)
+        }
+    }
 
     /// Counts a Folder's photographs and marks off the main thread. A read that failed for a passing reason
     /// (the Mac out of files to open during a big import, a share slow to answer) keeps the count shown and is

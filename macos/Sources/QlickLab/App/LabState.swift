@@ -426,7 +426,12 @@ struct SheetOptions: Codable, Equatable, Sendable {
         default: break
         }
         seenMode = model.mode
-        if next == .library { projects.sidecars = model.sidecarLookup?.store; projects.countAll() }
+        if next == .library {
+            projects.sidecars = model.sidecarLookup?.store; projects.countAll()
+            // Changes made on the disk meanwhile (another Mac, the Finder): the index lists the folders again and
+            // reads only what changed; the counts follow (`indexChanged`).
+            catalog.refresh(after: .seconds(1))
+        }
         if next == .importer { importer.refreshVolumes() }
         // Compare opened from anywhere (its sidebar row, the menu, a key) takes the photographs selected,
         // as the sheet's Compare does; with one or none selected, what it compared before stays.

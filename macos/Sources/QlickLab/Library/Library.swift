@@ -414,6 +414,11 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     /// Whether a photograph meets rules over its record (its file's facts, its folder's card…).
     @ObservationIgnored var recordFilter: ((URL, RuleGroup) -> Bool)?
 
+    /// What the lab already knows of a photograph's sidecar (the catalogue's index, `CatalogIndex.reads`), given the
+    /// sidecar file the listing shows: nil when it doesn't know that file as it is now. On a network share each
+    /// sidecar read is a round trip; a folder whose sidecars haven't changed opens without them.
+    @ObservationIgnored var knownSidecar: ((URL, PhotoFile?) -> [LibraryItemRead]?)?
+
     /// An active filter is waiting for sidecars still being read.
     var filtering: Bool { filter.active && (loading || !summariesLoaded) }
 
@@ -497,32 +502,79 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         for gone in sidecarFiles.keys where !present.contains(gone) { sidecarFiles[gone] = nil }
         for gone in duplicates.keys where !present.contains(gone) { duplicates[gone] = nil }
         guard !changed.isEmpty else { summariesLoaded = true; return }
+        // Known without reading: a photograph without a sidecar (and nothing waiting to be written), or one whose
+        // sidecar the lab read as it now is. Changes still waiting to be written are read through the store.
+        var known: [URL: [LibraryItemRead]] = [:], unread: [URL] = []
+        for photo in photos.map(\.url) {
+            guard let sidecar = changed[photo] else { continue }
+            if store.isPending(photo) { unread.append(photo) }
+            else if sidecar == nil { known[photo] = [LibraryItemRead(item: photo)] }
+            else if let reads = knownSidecar?(photo, sidecar) { known[photo] = reads }
+            else { unread.append(photo) }
+        }
+        if !known.isEmpty { adopt(known, sidecars: changed, started: revisions) }
+        guard !unread.isEmpty else { summariesLoaded = true; return }
         let started = revisions
-        let urls = Array(changed.keys)
-        let read = await Task.detached(priority: .utility) { () -> [URL: [LibraryItemRead]] in
-            var read: [URL: [LibraryItemRead]] = [:]
-            for photo in urls {
-                guard !Task.isCancelled else { break }
-                do { read[photo] = try store.read(photo: photo)?.items(of: photo) ?? [LibraryItemRead(item: photo)] }
-                catch let problem as PhotoSidecar.Problem { read[photo] = [LibraryItemRead(item: photo, summary: LibrarySummary(problem: problem.message(for: photo)))] }
-                catch { read[photo] = [LibraryItemRead(item: photo, summary: LibrarySummary(problem: error.localizedDescription))] }
-            }
-            return read
-        }.value
+        let read = await Self.read(unread, store: store)
         guard self.directory == directory, self.store === store, !Task.isCancelled else { return }
+        adopt(read, sidecars: changed, started: started)
+        summariesLoaded = true
+    }
+
+    /// Takes the sidecars of a listing as read; tells of those that changed since last read.
+    private func adopt(_ read: [URL: [LibraryItemRead]], sidecars: [URL: PhotoFile?], started: [URL: Int]) {
         var updated = summaries
         var notify: [URL] = []
         for (photo, items) in read {
             let known = sidecarFiles.keys.contains(photo)
-            sidecarFiles[photo] = .some(changed[photo] ?? nil)
+            sidecarFiles[photo] = .some(sidecars[photo] ?? nil)
             if known { notify.append(photo) }
             // The app changed it meanwhile; its own write brings the file back here.
             guard items.allSatisfy({ revisions[$0.item] == started[$0.item] }), revisions[photo] == started[photo] else { continue }
             apply(items, for: photo, to: &updated)
         }
         if updated != summaries { summaries = updated }
-        summariesLoaded = true
         for photo in notify { sidecarChanged?(photo) }
+    }
+
+    /// How many sidecars are read at once: a network share answers a few requests together sooner than one after
+    /// another (about 15% on a NAS of spinning disks, a DNG's XMP each); more only make its disks seek.
+    nonisolated static let readLanes = 6
+
+    /// The sidecars of `photos`, several at a time, off the main thread; stops when the task is cancelled.
+    nonisolated static func read(_ photos: [URL], store: SidecarStore) async -> [URL: [LibraryItemRead]] {
+        let results = Reads()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+                DispatchQueue.global(qos: .utility).async {
+                    let lanes = min(readLanes, photos.count)
+                    DispatchQueue.concurrentPerform(iterations: lanes) { lane in
+                        var index = lane
+                        while index < photos.count, !results.cancelled {
+                            let photo = photos[index]
+                            let read: [LibraryItemRead]
+                            do { read = try store.read(photo: photo)?.items(of: photo) ?? [LibraryItemRead(item: photo)] }
+                            catch let problem as PhotoSidecar.Problem { read = [LibraryItemRead(item: photo, summary: LibrarySummary(problem: problem.message(for: photo)))] }
+                            catch { read = [LibraryItemRead(item: photo, summary: LibrarySummary(problem: error.localizedDescription))] }
+                            results.set(photo, read)
+                            index += lanes
+                        }
+                    }
+                    done.resume()
+                }
+            }
+        } onCancel: { results.cancel() }
+        return results.all
+    }
+
+    private final class Reads: @unchecked Sendable {
+        private let lock = NSLock()
+        private var read: [URL: [LibraryItemRead]] = [:]
+        private var stopped = false
+        func set(_ photo: URL, _ items: [LibraryItemRead]) { lock.withLock { read[photo] = items } }
+        func cancel() { lock.withLock { stopped = true } }
+        var cancelled: Bool { lock.withLock { stopped } }
+        var all: [URL: [LibraryItemRead]] { lock.withLock { read } }
     }
 
     /// Whether sidecars can be written beside `photo`.
