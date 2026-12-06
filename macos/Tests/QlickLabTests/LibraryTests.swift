@@ -273,6 +273,38 @@ final class LibraryFormatTests: XCTestCase {
         return model
     }
 
+    func testJPEGsBesideARawOfTheSameNameCanBeHidden() {
+        let dir = URL(fileURLWithPath: "/photos/roll", isDirectory: true)
+        let other = URL(fileURLWithPath: "/photos/other", isDirectory: true)
+        let files = [dir.appendingPathComponent("L100.DNG"), dir.appendingPathComponent("L100.JPG"),
+                     dir.appendingPathComponent("L101.jpg"), dir.appendingPathComponent("IMG_2.CR3"),
+                     dir.appendingPathComponent("img_2.jpeg"), other.appendingPathComponent("L100.JPG")].map { PhotoFile(url: $0) }
+        let names = { (items: [PhotoFile]) in items.map { $0.url.deletingLastPathComponent().lastPathComponent + "/" + $0.name } }
+        XCTAssertEqual(names(PhotoLibrary.withoutRawJPEGs(files)), ["roll/L100.DNG", "roll/L101.jpg", "roll/IMG_2.CR3", "other/L100.JPG"],
+                       "a JPEG alone or in another folder stays")
+        XCTAssertEqual(PhotoLibrary.withoutRawJPEGs(files, keeping: files[1].url).count, 5, "the open photograph is never hidden")
+    }
+
+    func testPickAndRejectKeysTakeTheirMarkOffWhenPressedAgainInDevelop() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = try fixture(in: dir, "photo.png")
+        let model = try await model(store: SidecarStore())
+        model.open(photo)
+        model.lab.show(.develop)
+        model.lab.menuMark(.pick)
+        XCTAssertEqual(model.library.summary(for: photo).flag, .pick)
+        model.lab.menuMark(.pick)
+        XCTAssertNil(model.library.summary(for: photo).flag, "P again takes the pick off")
+        model.lab.menuMark(.reject)
+        XCTAssertEqual(model.library.summary(for: photo).flag, .reject)
+        model.lab.menuMark(.pick)
+        XCTAssertEqual(model.library.summary(for: photo).flag, .pick, "P on a rejected photograph picks it")
+        model.lab.menuMark(.reject)
+        model.lab.menuMark(.reject)
+        XCTAssertNil(model.library.summary(for: photo).flag, "X again takes the reject off")
+    }
+
     func testRatingsAndFlagsAreSavedBesideThePhotograph() async throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -421,7 +453,6 @@ final class LibraryFormatTests: XCTestCase {
         let watching = Task { await model.library.watch(dir) }
         defer { watching.cancel() }
         try await waitUntil { model.library.summariesLoaded && model.library.files.count == 5 }
-        model.advanceAfterRating = false
         model.library.filter = LibraryFilter(flags: [.pick])
 
         // The edit view: ← → pass over c, which isn't a pick.
@@ -486,7 +517,6 @@ final class LibraryFormatTests: XCTestCase {
         let watching = Task { await model.library.watch(dir) }
         defer { watching.cancel() }
         try await waitUntil { model.library.summariesLoaded && model.library.files.count == 3 }
-        model.advanceAfterRating = false
         model.library.filter = LibraryFilter(flags: [.pick])
 
         // The edit view: a goes and b opens; b goes and the grid opens, empty.

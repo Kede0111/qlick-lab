@@ -1,6 +1,6 @@
 //! Writing rendered images to disk, shared by the CLI and the GUI.
 //!
-//! - TIFF: RGB, Deflate with the horizontal predictor (lossless), 16-bit by default or 8-bit.
+//! - TIFF: RGB, LZW with the horizontal predictor (lossless), 16-bit by default or 8-bit.
 //! - PNG: RGB, 8-bit by default or 16-bit.
 //! - JPEG: 8-bit RGB, quality 95 by default.
 //!
@@ -245,9 +245,10 @@ fn save_jpeg(
     Ok(())
 }
 
-/// RGB TIFF in strips, each compressed with Deflate after the horizontal
-/// predictor (Compression 8, Predictor 2: lossless, read by every TIFF
-/// reader). Written with rawler's TIFF writer rather than the `image`
+/// RGB TIFF in strips, each compressed with LZW after the horizontal
+/// predictor (Compression 5, Predictor 2: lossless). LZW rather than
+/// Deflate/ZIP: some print software (Epson Print Layout) reads only LZW or
+/// uncompressed TIFFs. Written with rawler's TIFF writer rather than the `image`
 /// crate's, which can't add an Exif sub-IFD.
 fn save_tiff(
     img: &ImageBuf,
@@ -299,9 +300,9 @@ impl Sample for u16 {
 /// TIFF's `Predictor` tag.
 const TIFF_PREDICTOR: u16 = 317;
 
-/// One strip, predicted and deflated: each sample becomes its difference
-/// from the same channel of the pixel to its left, row by row.
-fn deflate_strip<S: Sample>(strip: &[S], row_len: usize) -> std::io::Result<Vec<u8>> {
+/// One strip, predicted and LZW-compressed: each sample becomes its
+/// difference from the same channel of the pixel to its left, row by row.
+fn lzw_strip<S: Sample>(strip: &[S], row_len: usize) -> std::io::Result<Vec<u8>> {
     let mut bytes = Vec::with_capacity(strip.len() * S::BYTES);
     for row in strip.chunks(row_len) {
         for (i, &v) in row.iter().enumerate() {
@@ -309,12 +310,10 @@ fn deflate_strip<S: Sample>(strip: &[S], row_len: usize) -> std::io::Result<Vec<
             predicted.push(&mut bytes);
         }
     }
-    let mut encoder = flate2::write::ZlibEncoder::new(
-        Vec::with_capacity(bytes.len() / 2),
-        flate2::Compression::new(6),
-    );
-    encoder.write_all(&bytes)?;
-    encoder.finish()
+    // TIFF's LZW: codes MSB first, widening one code early.
+    weezl::encode::Encoder::with_tiff_size_switch(weezl::BitOrder::Msb, 8)
+        .encode(&bytes)
+        .map_err(std::io::Error::other)
 }
 
 fn write_tiff_image<W: Write + Seek, S: Sample>(
@@ -336,7 +335,7 @@ fn write_tiff_image<W: Write + Seek, S: Sample>(
     let rows_per_strip = (256 * 1024 / (row_len * S::BYTES)).clamp(1, height as usize);
     let strips: Vec<Vec<u8>> = data
         .par_chunks(rows_per_strip * row_len)
-        .map(|strip| deflate_strip(strip, row_len))
+        .map(|strip| lzw_strip(strip, row_len))
         .collect::<std::io::Result<_>>()?;
     let mut offsets = Vec::with_capacity(strips.len());
     let mut counts = Vec::with_capacity(strips.len());
@@ -349,7 +348,7 @@ fn write_tiff_image<W: Write + Seek, S: Sample>(
     root.add_tag(TiffCommonTag::ImageWidth, width);
     root.add_tag(TiffCommonTag::ImageLength, height);
     root.add_tag(TiffCommonTag::BitsPerSample, [8 * S::BYTES as u16; 3]);
-    root.add_tag(TiffCommonTag::Compression, 8u16);
+    root.add_tag(TiffCommonTag::Compression, 5u16);
     root.add_untyped_tag(TIFF_PREDICTOR, Value::Short(vec![2]));
     root.add_tag(TiffCommonTag::PhotometricInt, 2u16);
     root.add_tag(TiffCommonTag::StripOffsets, &offsets);
@@ -736,7 +735,7 @@ mod tests {
     }
 
     /// Every format carries the asked resolution and software, and the TIFF
-    /// is deflated with the predictor; none of that changes the pixels.
+    /// is LZW-compressed with the predictor; none of that changes the pixels.
     #[test]
     fn resolution_software_and_tiff_compression() {
         let dir = Scratch::new("stamp");
@@ -759,12 +758,12 @@ mod tests {
                     assert_eq!(&bytes[41..50], &[0, 0, 0x24, 0xe9, 0, 0, 0x24, 0xe9, 1]);
                 }
                 _ => {
-                    assert_eq!(ifd0.get_entry(TiffCommonTag::Compression).unwrap().value.force_u32(0), 8, "{name}");
+                    assert_eq!(ifd0.get_entry(TiffCommonTag::Compression).unwrap().value.force_u32(0), 5, "{name}");
                     assert_eq!(ifd0.get_entry(TIFF_PREDICTOR).unwrap().value.force_u32(0), 2, "{name}");
                 }
             }
         }
-        // Still the same pixels, through the predictor and Deflate.
+        // Still the same pixels, through the predictor and LZW.
         let back = image::open(dir.path("c.tif")).unwrap().to_rgb16().into_raw();
         assert_eq!(back, quantize_u16(&test_image()));
         let back = image::open(dir.path("d.tif")).unwrap().to_rgb8().into_raw();
@@ -784,7 +783,7 @@ mod tests {
         let dir = Scratch::new("wrap");
         let (w, h) = (700u32, 300u32);
         let data: Vec<Scalar> = (0..w * h * 3)
-            .map(|i| from_f32(if i % 7 == 0 { 1.0 } else { ((i * 7919) % 65536) as f32 / 65535.0 }))
+            .map(|i| from_f32(if i % 7 == 0 { 1.0 } else { ((u64::from(i) * 7919) % 65536) as f32 / 65535.0 }))
             .collect();
         let img = ImageBuf::from_data(w, h, data);
         for depth in [8u8, 16] {

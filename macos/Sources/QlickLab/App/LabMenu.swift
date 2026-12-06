@@ -36,6 +36,7 @@ import AppKit
         add("Light Table", #selector(toggleLightTable), "l", [.command, .shift, .option])
         add("Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
         add("Frame Information", #selector(toggleInfo), "i", [.command, .control])
+        add("Hide JPEGs with a RAW", #selector(toggleRawJPEGs), "")
     }
 
     /// File's catalog commands: New, Open, Open Recent, Save and Save As, with their keys.
@@ -125,6 +126,7 @@ import AppKit
     /// The large previews of the photographs selected, built now (whatever Settings › Upkeep says).
     @objc private func buildPreviews() { lab.previewBuilder.build(lab.selectionTargets) }
     @objc private func toggleInfo() { lab.sheet.showInfo.toggle() }
+    @objc private func toggleRawJPEGs() { model.library.hidesRawJPEGs.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }
     @objc private func toggleSidebar() { lab.sidebarVisible.toggle() }
 
@@ -150,6 +152,7 @@ import AppKit
         case #selector(togglePencil): item.state = lab.sheet.tool == .pencil ? .on : .off; return sheet
         case #selector(toggleLightTable): item.state = lab.sheet.lightTable ? .on : .off; return sheet || lab.workspace == .develop
         case #selector(toggleInfo): item.state = lab.sheet.showInfo ? .on : .off; return sheet
+        case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet
         case #selector(toggleSidebar): item.state = lab.sidebarVisible ? .on : .off; return true
         case #selector(togglePhotoInfo):
@@ -169,14 +172,13 @@ extension LabState {
     /// The rooms where the photograph's keys (ratings, marks) have a photograph to act on.
     var takesPhotoKeys: Bool { [.develop, .contactSheet, .compare].contains(workspace) }
 
-    /// The Photo menu's Pick, Reject and Unflagged: on the sheet the pencil's key lifts a mark it finds on every
-    /// selected frame; in Comparaison it marks the pane the keys are on.
+    /// The Photo menu's Pick, Reject and Unflagged: Pick or Reject again lifts the mark it finds on every
+    /// selected photograph, in every room; in Comparaison it marks the pane the keys are on.
     func menuMark(_ flag: PhotoSidecar.Flag?) {
         switch workspace {
         case .importer: if let flag { importer.toggle(flag: flag.rawValue) } else { importer.unmark() }
         case .compare: compareModel.mark(flag); compareModel.push()
-        case .contactSheet: if let flag { toggleMark(flag) } else { model.setFlag(nil) }
-        default: model.setFlag(flag)
+        default: if let flag { toggleMark(flag) } else { model.setFlag(nil) }
         }
     }
 

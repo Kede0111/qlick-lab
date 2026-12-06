@@ -236,6 +236,11 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     var filter: LibraryFilter {
         didSet { if filter != oldValue { filter.save(defaults); filterChanged?() } }
     }
+    /// View › Hide JPEGs with a RAW: a JPEG beside a RAW of the same name (shot RAW+JPEG) isn't shown.
+    var hidesRawJPEGs: Bool {
+        didSet { if hidesRawJPEGs != oldValue { defaults.set(hidesRawJPEGs, forKey: Self.hidesRawJPEGsKey); filterChanged?() } }
+    }
+    static let hidesRawJPEGsKey = "hideJPEGsWithRaw"
 
     /// Where sidecars are read, pending writes included; nil with sidecars off.
     var store: SidecarStore? {
@@ -270,6 +275,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         self.store = store
         self.defaults = defaults
         filter = LibraryFilter.load(defaults)
+        hidesRawJPEGs = defaults.bool(forKey: Self.hidesRawJPEGsKey)
     }
 
     func summary(for photo: URL) -> LibrarySummary { summaries[photo] ?? LibrarySummary() }
@@ -384,13 +390,24 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     /// never hides it. A rating or flag that leaves it out moves on to the
     /// next instead (`EditorModel.changeLibrary`).
     func shown(current: URL?) -> [PhotoFile] {
-        let items = items
+        var items = items
+        if hidesRawJPEGs { items = Self.withoutRawJPEGs(items, keeping: current) }
         guard filter.active else { return items }
         // The search, the period, film, camera and lens ask the photograph's record (`LabState.record`).
         let rules = filter.recordRules
         let records = rules.isEmpty ? nil : recordFilter
         return items.filter { item in
             item.url == current || (filter.includes(summary(for: item.url)) && (records?(item.url, rules) ?? true))
+        }
+    }
+
+    /// `items` without the JPEGs that have a RAW of the same name in the same folder, but `current`.
+    nonisolated static func withoutRawJPEGs(_ items: [PhotoFile], keeping current: URL? = nil) -> [PhotoFile] {
+        func stem(_ url: URL) -> String { url.photoFile.deletingPathExtension().path.lowercased() }
+        let raws = Set(items.lazy.filter { EditorModel.rawExtensions.contains($0.url.photoFile.pathExtension.lowercased()) }.map { stem($0.url) })
+        guard !raws.isEmpty else { return items }
+        return items.filter { item in
+            item.url == current || !["jpg", "jpeg"].contains(item.url.photoFile.pathExtension.lowercased()) || !raws.contains(stem(item.url))
         }
     }
 
