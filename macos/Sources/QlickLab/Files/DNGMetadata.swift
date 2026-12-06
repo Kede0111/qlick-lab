@@ -354,9 +354,12 @@ enum DNGMetadata {
     }
     private static let cache = Cache()
 
-    private static func signature(_ info: stat) -> [Int] {
-        [Int(info.st_dev), Int(info.st_ino), Int(info.st_size), Int(info.st_mtimespec.tv_sec), Int(info.st_mtimespec.tv_nsec),
-         Int(info.st_ctimespec.tv_sec), Int(info.st_ctimespec.tv_nsec)]
+    /// What tells a file's state apart. A share's file numbers fill all 64 bits (the high one set), past `Int`:
+    /// each field is taken bit for bit, never converted with a check that would stop the app.
+    static func signature(_ info: stat) -> [Int] {
+        [Int(truncatingIfNeeded: info.st_dev), Int(truncatingIfNeeded: info.st_ino), Int(truncatingIfNeeded: info.st_size),
+         Int(truncatingIfNeeded: info.st_mtimespec.tv_sec), Int(truncatingIfNeeded: info.st_mtimespec.tv_nsec),
+         Int(truncatingIfNeeded: info.st_ctimespec.tv_sec), Int(truncatingIfNeeded: info.st_ctimespec.tv_nsec)]
     }
 
     /// The sidecar a DNG holds, as `SidecarStore` reads a `.qlick` file; nil

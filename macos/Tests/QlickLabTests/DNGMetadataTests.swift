@@ -126,6 +126,17 @@ final class DNGMetadataTests: XCTestCase {
         XCTAssertEqual(try DNGMetadata.sidecar(of: photo), raw)
     }
 
+    /// A share's file numbers use all 64 bits: a file's signature takes them as they are.
+    func testAShareFileNumberWithItsHighBitSetIsRead() {
+        var info = stat()
+        info.st_ino = UInt64.max
+        info.st_size = 72_236_164
+        let signature = DNGMetadata.signature(info)
+        XCTAssertEqual(signature[1], -1)
+        info.st_ino = UInt64.max - 1
+        XCTAssertNotEqual(DNGMetadata.signature(info), signature)
+    }
+
     func testRatingsChangedElsewhereWinOverTheStoredOnes() throws {
         let raw = try json(sidecar)
         var managed = DNGMetadata.Managed(sidecar: raw, rating: 4, pick: 1)
