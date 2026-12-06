@@ -64,13 +64,18 @@ final class ExportFileTests: XCTestCase {
     func testSaveSettingsRoundTripThroughABatchJournal() throws {
         var options = BatchOptions()
         options.saveSettings = SaveSettings(bitDepth: 8, colorSpace: 1, jpegQuality: 88, heifQuality: 85, ppi: 360, sharpening: .matte,
-                                            sharpeningAmount: .high, metadata: .noLocation)
+                                            sharpeningAmount: .high, metadata: .noLocation, tiffCompression: TIFFCompression.none)
         let decoded = try JSONDecoder().decode(BatchOptions.self, from: JSONEncoder().encode(options))
         XCTAssertEqual(decoded.save, options.saveSettings)
         // A journal from before keeps its fields.
         let old = try JSONDecoder().decode(BatchOptions.self, from: Data(#"{"format":"jpeg","engine":"fast","edge":"full","pixels":2048,"colorSpace":0,"jpegQuality":80,"naming":"name","custom":"","existing":"skip","lowMemory":false}"#.utf8))
         XCTAssertEqual(old.save.jpegQuality, 80)
         XCTAssertEqual(old.save.sharpening, .none)
+        // Settings from before the TIFF compression choice are LZW.
+        var before = options
+        before.saveSettings?.tiffCompression = nil
+        let reread = try JSONDecoder().decode(BatchOptions.self, from: JSONEncoder().encode(before))
+        XCTAssertEqual(reread.save.tiff, .lzw)
     }
 
     // MARK: Estimate
@@ -132,8 +137,9 @@ final class ExportFileTests: XCTestCase {
 
     // MARK: Finishing
 
-    /// A TIFF that is sharpened is written again by the finishing step: three samples, compressed, the resolution
-    /// kept; and placed onto the destination with the lab's XMP, nothing left beside it.
+    /// A TIFF that is sharpened is written again by the finishing step: three samples, LZW as the engine's (or
+    /// uncompressed, asked for), the resolution kept; and placed onto the destination with the lab's XMP, nothing
+    /// left beside it.
     func testFinishedTIFFIsCompressedOpaqueAndPlaced() throws {
         let written = dir.appendingPathComponent("engine.tif")
         try write(try image(bits: 8, width: 300, height: 200), as: .tiff, to: written,
@@ -146,12 +152,19 @@ final class ExportFileTests: XCTestCase {
         let source = try XCTUnwrap(CGImageSourceCreateWithURL(destination as CFURL, nil))
         let properties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
         let tiff = try XCTUnwrap(properties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
-        XCTAssertEqual(tiff[kCGImagePropertyTIFFCompression] as? Int, 8)
+        XCTAssertEqual(tiff[kCGImagePropertyTIFFCompression] as? Int, 5)
         XCTAssertEqual(properties[kCGImagePropertyDPIWidth] as? Double, 300)
         XCTAssertEqual(properties[kCGImagePropertyHasAlpha] as? Bool ?? false, false)
         XCTAssertEqual(LabXMP.read(destination)["qlick:Film"], "Kodak Gold 200")
         let left = try FileManager.default.contentsOfDirectory(atPath: dir.path).filter { $0.hasPrefix(".qlick") }
         XCTAssertEqual(left, [], "No hidden file left beside the destination")
+        let plain = dir.appendingPathComponent("plain.tif"), again = dir.appendingPathComponent("engine-again.tif")
+        try write(try image(bits: 8, width: 300, height: 200), as: .tiff, to: again)
+        try ExportFinisher.deliver(again, to: plain, save: SaveSettings(bitDepth: 8, sharpening: .glossy, tiffCompression: TIFFCompression.none), xmp: nil)
+        let plainSource = try XCTUnwrap(CGImageSourceCreateWithURL(plain as CFURL, nil))
+        let plainProperties = try XCTUnwrap(CGImageSourceCopyPropertiesAtIndex(plainSource, 0, nil) as? [CFString: Any])
+        let plainTIFF = try XCTUnwrap(plainProperties[kCGImagePropertyTIFFDictionary] as? [CFString: Any])
+        XCTAssertEqual(plainTIFF[kCGImagePropertyTIFFCompression] as? Int, 1)
     }
 
     func testHEIFUsesItsOwnQuality() throws {

@@ -232,6 +232,14 @@ struct PrintFileSection: View {
                     let next = Int(tag) ?? 8
                     SaveSettings.setBitDepth(next, for: format); revision += 1
                 }
+                if format == .tiff {
+                    let compression = TIFFCompression.remembered
+                    ChoiceRow(title: "Compression", items: TIFFCompression.allCases.map { .option($0.title, tag: $0.rawValue) },
+                              selection: compression.rawValue, changed: compression != .lzw,
+                              help: "LZW is lossless and smaller; None for software that reads only uncompressed TIFFs.") { tag in
+                        TIFFCompression.remembered = TIFFCompression(rawValue: tag) ?? .lzw; revision += 1
+                    }
+                }
             } else {
                 let choices = format == .heif ? SaveSettings.heifQualities : SaveSettings.jpegQualities
                 ChoiceRow(title: "Quality", items: choices.map { .option("\($0)", tag: "\($0)") }, selection: "\(quality)",

@@ -38,6 +38,9 @@ enum Commands {
             |s: String| s.parse::<u8>().unwrap(),
         ))]
         bit_depth: Option<u8>,
+        /// A TIFF's compression: "lzw" (lossless, the default) or "none".
+        #[arg(long, default_value = "lzw", value_parser = ["lzw", "none"])]
+        tiff_compression: String,
         /// Print resolution written into the file, in pixels per inch. Changes no pixel.
         #[arg(long, default_value_t = 300, value_parser = clap::value_parser!(u32).range(1..=10000))]
         ppi: u32,
@@ -180,6 +183,7 @@ fn main() -> Result<()> {
             output,
             jpeg_quality,
             bit_depth,
+            tiff_compression,
             ppi,
             software,
             color_space,
@@ -231,6 +235,11 @@ fn main() -> Result<()> {
                     bit_depth,
                     ppi,
                     software,
+                    tiff_compression: if tiff_compression == "none" {
+                        spektrafilm_io::save::TiffCompression::None
+                    } else {
+                        spektrafilm_io::save::TiffCompression::Lzw
+                    },
                     ..Default::default()
                 },
                 color_space.as_deref(),

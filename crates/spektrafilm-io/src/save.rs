@@ -1,6 +1,6 @@
 //! Writing rendered images to disk, shared by the CLI and the GUI.
 //!
-//! - TIFF: RGB, LZW with the horizontal predictor (lossless), 16-bit by default or 8-bit.
+//! - TIFF: RGB, LZW with the horizontal predictor (lossless) or uncompressed, 16-bit by default or 8-bit.
 //! - PNG: RGB, 8-bit by default or 16-bit.
 //! - JPEG: 8-bit RGB, quality 95 by default.
 //!
@@ -55,6 +55,17 @@ pub struct SaveOptions {
     pub ppi: u32,
     /// The EXIF `Software` tag; `None` is [`crate::metadata::SOFTWARE`].
     pub software: Option<String>,
+    /// How a TIFF's strips are stored: LZW by default, or uncompressed for software that reads nothing else.
+    pub tiff_compression: TiffCompression,
+}
+
+/// A TIFF's compression: LZW after the horizontal predictor (lossless), or none.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TiffCompression {
+    #[default]
+    Lzw,
+    None,
 }
 impl Default for SaveOptions {
     fn default() -> Self {
@@ -66,6 +77,7 @@ impl Default for SaveOptions {
             linear: false,
             ppi: crate::metadata::DEFAULT_PPI,
             software: None,
+            tiff_compression: TiffCompression::Lzw,
         }
     }
 }
@@ -91,7 +103,7 @@ pub fn save_image_with_options(
         None
     };
     match format {
-        Format::Tiff => save_tiff(img, path, metadata, depth, icc, &stamp),
+        Format::Tiff => save_tiff(img, path, metadata, depth, icc, &stamp, options.tiff_compression),
         Format::Png => save_png(img, path, metadata, depth, icc, &stamp),
         Format::Jpeg(quality) => save_jpeg(img, path, metadata, quality, icc, &stamp),
     }
@@ -246,9 +258,9 @@ fn save_jpeg(
 }
 
 /// RGB TIFF in strips, each compressed with LZW after the horizontal
-/// predictor (Compression 5, Predictor 2: lossless). LZW rather than
-/// Deflate/ZIP: some print software (Epson Print Layout) reads only LZW or
-/// uncompressed TIFFs. Written with rawler's TIFF writer rather than the `image`
+/// predictor (Compression 5, Predictor 2: lossless), or stored as they are
+/// (Compression 1). LZW rather than Deflate/ZIP: some print software (Epson
+/// Print Layout) reads only LZW or uncompressed TIFFs. Written with rawler's TIFF writer rather than the `image`
 /// crate's, which can't add an Exif sub-IFD.
 fn save_tiff(
     img: &ImageBuf,
@@ -257,13 +269,14 @@ fn save_tiff(
     depth: u8,
     icc: Vec<u8>,
     stamp: &Stamp,
+    compression: TiffCompression,
 ) -> Result<()> {
     let mut file = create(path)?;
     let tiff = TiffWriter::new(&mut file).map_err(tiff_err)?;
     let written = if depth == 16 {
-        write_tiff_image(tiff, &quantize_u16(img), img.width, img.height, metadata, icc, stamp)
+        write_tiff_image(tiff, &quantize_u16(img), img.width, img.height, metadata, icc, stamp, compression)
     } else {
-        write_tiff_image(tiff, &quantize_u8(img), img.width, img.height, metadata, icc, stamp)
+        write_tiff_image(tiff, &quantize_u8(img), img.width, img.height, metadata, icc, stamp, compression)
     };
     written
         .and_then(|()| Ok(file.flush()?))
@@ -297,6 +310,13 @@ impl Sample for u16 {
     }
 }
 
+/// One strip as it is, in native byte order.
+fn raw_strip<S: Sample>(strip: &[S]) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(strip.len() * S::BYTES);
+    strip.iter().for_each(|&v| v.push(&mut bytes));
+    bytes
+}
+
 /// TIFF's `Predictor` tag.
 const TIFF_PREDICTOR: u16 = 317;
 
@@ -324,6 +344,7 @@ fn write_tiff_image<W: Write + Seek, S: Sample>(
     metadata: Option<&ImageMetadata>,
     icc: Vec<u8>,
     stamp: &Stamp,
+    compression: TiffCompression,
 ) -> Result<()> {
     let row_len = width as usize * 3;
     if row_len == 0 || height == 0 {
@@ -335,7 +356,10 @@ fn write_tiff_image<W: Write + Seek, S: Sample>(
     let rows_per_strip = (256 * 1024 / (row_len * S::BYTES)).clamp(1, height as usize);
     let strips: Vec<Vec<u8>> = data
         .par_chunks(rows_per_strip * row_len)
-        .map(|strip| lzw_strip(strip, row_len))
+        .map(|strip| match compression {
+            TiffCompression::Lzw => lzw_strip(strip, row_len),
+            TiffCompression::None => Ok(raw_strip(strip)),
+        })
         .collect::<std::io::Result<_>>()?;
     let mut offsets = Vec::with_capacity(strips.len());
     let mut counts = Vec::with_capacity(strips.len());
@@ -348,8 +372,13 @@ fn write_tiff_image<W: Write + Seek, S: Sample>(
     root.add_tag(TiffCommonTag::ImageWidth, width);
     root.add_tag(TiffCommonTag::ImageLength, height);
     root.add_tag(TiffCommonTag::BitsPerSample, [8 * S::BYTES as u16; 3]);
-    root.add_tag(TiffCommonTag::Compression, 5u16);
-    root.add_untyped_tag(TIFF_PREDICTOR, Value::Short(vec![2]));
+    match compression {
+        TiffCompression::Lzw => {
+            root.add_tag(TiffCommonTag::Compression, 5u16);
+            root.add_untyped_tag(TIFF_PREDICTOR, Value::Short(vec![2]));
+        }
+        TiffCompression::None => root.add_tag(TiffCommonTag::Compression, 1u16),
+    }
     root.add_tag(TiffCommonTag::PhotometricInt, 2u16);
     root.add_tag(TiffCommonTag::StripOffsets, &offsets);
     root.add_tag(TiffCommonTag::SamplesPerPixel, 3u16);
@@ -774,6 +803,34 @@ mod tests {
         let ifd0 = exif_ifd0(&out);
         assert_eq!(ifd0.get_entry(TiffCommonTag::XResolution).unwrap().value, Value::Rational(vec![Rational::new(300, 1)]));
         assert_eq!(ifd0.get_entry(ExifTag::Software).unwrap().value.as_string().unwrap(), SOFTWARE);
+    }
+
+    /// An uncompressed TIFF says so (Compression 1, no predictor), reads back to the same pixels at 8 and 16 bits,
+    /// and holds every byte: larger than LZW's. Options from before the choice are LZW.
+    #[test]
+    fn uncompressed_tiff() {
+        let dir = Scratch::new("uncompressed");
+        let image = test_image();
+        for depth in [8u8, 16] {
+            let out = dir.path(&format!("none{depth}.tif"));
+            let options = SaveOptions { bit_depth: Some(depth), tiff_compression: TiffCompression::None, ..Default::default() };
+            save_image_with_options(&image, &out, Some(&sample_metadata()), &options).unwrap();
+            let ifd0 = exif_ifd0(&out);
+            assert_eq!(ifd0.get_entry(TiffCommonTag::Compression).unwrap().value.force_u32(0), 1);
+            assert!(ifd0.get_entry(TIFF_PREDICTOR).is_none());
+            let opened = image::open(&out).unwrap();
+            if depth == 16 {
+                assert_eq!(opened.to_rgb16().into_raw(), quantize_u16(&image));
+            } else {
+                assert_eq!(opened.to_rgb8().into_raw(), quantize_u8(&image));
+            }
+            let pixels = (image.width * image.height * 3) as u64 * depth as u64 / 8;
+            assert!(std::fs::metadata(&out).unwrap().len() >= pixels);
+        }
+        let old: SaveOptions = serde_json::from_str(r#"{"bit_depth": 16}"#).unwrap();
+        assert_eq!(old.tiff_compression, TiffCompression::Lzw);
+        let none: SaveOptions = serde_json::from_str(r#"{"tiff_compression": "none"}"#).unwrap();
+        assert_eq!(none.tiff_compression, TiffCompression::None);
     }
 
     /// A 16-bit TIFF with a gradient wide enough to need several strips
