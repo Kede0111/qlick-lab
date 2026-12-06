@@ -69,6 +69,43 @@ import XCTest
         XCTAssertNil(model.original)
     }
 
+    /// Show Originals: the original shows on every photograph opened, Y turns to the development, and the
+    /// choice is kept for the next launch.
+    func testShowOriginalsShowsTheOriginalAndYTheDevelopment() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths().helper.path) else { throw XCTSkip("Build the release helper first") }
+        let kept = UserDefaults.standard.object(forKey: EditorModel.showsOriginalsKey)
+        defer { UserDefaults.standard.set(kept, forKey: EditorModel.showsOriginalsKey) }
+        let model = EditorModel()
+        defer { model.shutdown() }
+        await model.start(paths: paths())
+        model.showsOriginals = true
+        XCTAssertTrue(UserDefaults.standard.bool(forKey: EditorModel.showsOriginalsKey))
+        XCTAssertTrue(EditorModel().showsOriginals, "remembered")
+        let first = try makeJPEG(orientation: 1), second = try makeJPEG(orientation: 1)
+        defer { try? FileManager.default.removeItem(at: first); try? FileManager.default.removeItem(at: second) }
+        model.open(first)
+        try await waitUntil { model.original != nil || model.error != nil }
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.wantsOriginal)
+        // Y: the development, then the original again.
+        model.holdOriginal(true)
+        XCTAssertFalse(model.wantsOriginal)
+        XCTAssertNil(model.original)
+        model.holdOriginal(false)
+        XCTAssertNotNil(model.original)
+        // The next photograph shows its own original too.
+        model.open(second)
+        try await waitUntil { model.original != nil && model.previewCurrent }
+        // Not while cropping; back once the crop ends.
+        model.beginCrop()
+        XCTAssertNil(model.original)
+        model.endCrop(apply: false)
+        XCTAssertNotNil(model.original)
+        model.showsOriginals = false
+        XCTAssertNil(model.original)
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: EditorModel.showsOriginalsKey))
+    }
+
     /// The original takes the developed photograph's place inside the same
     /// crop and border. Writes before and after snapshots to compare.
     func testOriginalKeepsTheCanvasInPlace() async throws {

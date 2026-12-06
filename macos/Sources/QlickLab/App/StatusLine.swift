@@ -255,23 +255,24 @@ private struct OriginalWord: View {
     @State private var hovered = false
 
     var body: some View {
-        let enabled = model.canShowOriginal
-        let on = model.holdingOriginal
-        Text(on ? "Before" : "Before / After")
+        let enabled = model.canShowOriginal, originals = model.showsOriginals
+        let on = model.wantsOriginal
+        // With Show Originals, the word says so, and Y turns to the development.
+        Text(originals ? (on ? "Originals" : "After") : on ? "Before" : "Before / After")
             .foregroundStyle(on ? Theme.paper : hovered && enabled ? Theme.label : Theme.dim)
             .overlay(alignment: .bottom) {
                 if on { PencilStroke().pencil().frame(height: 5).offset(y: 5) }
             }
             .contentShape(Rectangle())
-            .opacity(enabled ? 1 : 0.38)
+            .opacity(enabled || originals ? 1 : 0.38)
             .onHover { over in hovered = over; if over { model.prepareOriginal() } }
             .onTapGesture { model.holdOriginal(!model.holdingOriginal) }
             .allowsHitTesting(enabled)
-            .help("Before / After (Y). Hold \\ for a quick look.")
+            .help(originals ? "Showing the originals. Y shows the development." : "Before / After (Y). Hold \\ for a quick look.")
             .accessibilityElement()
             .accessibilityLabel("Show Original")
             .accessibilityAddTraits(.isButton)
-            .accessibilityValue(on ? "On" : "Off")
+            .accessibilityValue(originals ? (on ? "Originals" : "Development") : on ? "On" : "Off")
             // VoiceOver can't hold, so activating it toggles.
             .accessibilityAction { model.holdOriginal(!model.holdingOriginal) }
     }

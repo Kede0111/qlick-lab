@@ -156,7 +156,7 @@ struct ComparePane: Identifiable, Equatable {
         guard loads[pane.id] == nil else { return }
         busy.insert(pane.id)
         let file = PhotoFile(url: pane.item.photoFile)
-        let edited = pane.request.original || pane.film != nil || pane.recipe != nil ? nil : model.editedThumbnail(for: pane.item)
+        let edited = pane.request.original || pane.film != nil || pane.recipe != nil ? nil : model.developedEditedThumbnail(for: pane.item)
         loads[pane.id] = Task { [weak self] in
             // The thumbnail at once, then the development at the size it's looked at.
             if pane.film == nil, pane.recipe == nil, !pane.request.original, self?.standIns[pane.id] == nil {

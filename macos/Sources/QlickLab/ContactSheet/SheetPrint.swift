@@ -187,7 +187,7 @@ struct SheetPagination: Equatable {
             for row in 0..<layout.rows { renderer.drawStrip(context, row: row) }
             for (slot, index) in range.enumerated() {
                 let frame = frames[index]
-                let edited = model.editedThumbnail(for: frame.file.url), file = frame.file
+                let edited = model.developedEditedThumbnail(for: frame.file.url), file = frame.file
                 let image = await Task.detached(priority: .userInitiated) {
                     await PhotoThumbnails.shared.image(for: file, size: .large, look: edited?.look, edited: edited?.store)
                 }.value

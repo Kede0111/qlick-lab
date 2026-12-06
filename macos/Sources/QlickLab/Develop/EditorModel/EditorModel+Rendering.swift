@@ -339,6 +339,7 @@ extension EditorModel {
                 showingInteractiveFrame = !settledFrame
                 quickFrame = quick ? frame : nil
                 image = developed; placeholder = nil; standIn = nil
+                if showsOriginals, original == nil { refreshOriginal() }
                 imageIsMask = masked
                 if revision == currentRevision { trialImage = nil }
                 updateHistogram()
@@ -460,7 +461,7 @@ extension EditorModel {
     /// The canvas shows more pixels than the settled frame has (zoomed in, or a larger window):
     /// develops it again at that size, or whole past `screenPreviewMaximumScale`.
     func canvasScaleChanged() {
-        if holdingOriginal { loadOriginalDetail(after: .milliseconds(160)) }
+        if wantsOriginal { loadOriginalDetail(after: .milliseconds(160)) }
         guard fastPreview, ready, source != nil, !closing, !interacting, previewCurrent, let shown = screenFrameScale,
               let wanted = canvasScale.screenPixelsPerPhotoPixel, wanted > shown * 1.1 else { return }
         // Zoomed in with the part on screen at its own pixels already: nothing sharper to develop.
@@ -481,7 +482,7 @@ extension EditorModel {
     /// The canvas scrolled while a detail shows: once it has stopped, the part now on screen is
     /// developed if the detail hasn't all of it. Until then the image shows there, with fewer pixels.
     func canvasMoved() {
-        if holdingOriginal { loadOriginalDetail(after: .milliseconds(120)) }
+        if wantsOriginal { loadOriginalDetail(after: .milliseconds(120)) }
         guard fastPreview, detail != nil, ready, source != nil, !closing, !interacting, previewCurrent, !cropping,
               (canvasScale.screenPixelsPerPhotoPixel ?? 0) > Self.screenPreviewMaximumScale, !detailCurrent else { return }
         panRender?.cancel()

@@ -23,6 +23,8 @@ extension EditorModel {
         // The straighten dial takes the label's place.
         endTray(keep: true)
         cropSession = CropSession(start: state, photo: shownImageSize, rotation: imageRotation, source: sourceSize)
+        // The developed photograph is what's cropped, with Show Originals too.
+        refreshOriginal()
     }
     /// A quarter turn, which happens only while cropping (§4.10): from the
     /// menu, or ⌘R / ⌥⌘R, it starts cropping first. Done keeps it with the
@@ -51,5 +53,6 @@ extension EditorModel {
             var next = state; next.params["io.rotate_cw"] = rotation; replaceState(next)
         }
         zoom(fit: true)
+        refreshOriginal()
     }
 }

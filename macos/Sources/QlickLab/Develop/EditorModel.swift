@@ -404,8 +404,22 @@ import UserNotifications
     /// photograph opens. Volatile while hidden.
     @ObservationIgnored var originalCache: IOSurface?
     @ObservationIgnored var originalLoad: Task<Void, Never>?
-    /// The Original button is held; `original` is nil until its decode finishes.
+    /// Before / After (Y) is on, or \ held; `original` is nil until its decode finishes.
     var holdingOriginal = false
+    /// Show Originals: every photograph shows as its file, undeveloped (the canvas, the film strip, the
+    /// grid, the contact sheet), while editing and export go on as before. Y turns the open one back to its
+    /// development for a look.
+    var showsOriginals = UserDefaults.standard.bool(forKey: EditorModel.showsOriginalsKey) {
+        didSet {
+            guard showsOriginals != oldValue else { return }
+            UserDefaults.standard.set(showsOriginals, forKey: Self.showsOriginalsKey)
+            holdingOriginal = false
+            refreshOriginal()
+        }
+    }
+    nonisolated static let showsOriginalsKey = "showOriginals"
+    /// The canvas shows the original: Show Originals, unless Before / After turns it back.
+    var wantsOriginal: Bool { showsOriginals != holdingOriginal }
     /// Zoomed in on the original, the part on screen at the photograph's own pixels, drawn over it as
     /// `detail` is over the developed image. `rect` is in `imageSize`'s pixels from the top left.
     struct OriginalDetail { let image: IOSurface; let rect: CGRect; let generation: Int }

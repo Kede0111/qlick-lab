@@ -215,6 +215,7 @@ extension EditorModel {
         guard renderState.rendered == rendered else { return false }
         let frame = cached.frame
         image = frame.surface; imageSize = frame.photoSize; isRaw = frame.raw
+        if showsOriginals { refreshOriginal() }
         sourceSize = frame.sourceSize; workingSize = frame.workingSize
         previewScale = frame.workingSize.width > 0 ? Double(frame.surface.width) / frame.workingSize.width : 1
         showingCachedPreview = true; placeholder = nil; standIn = nil; hideActivity()

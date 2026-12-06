@@ -51,7 +51,14 @@ extension EditorModel {
         ThumbnailLooks(looks: library.looks, summaries: library.summaries, unedited: uneditedLook, sidecars: library.store != nil)
     }
 
+    /// The thumbnail a cell shows: the developed one, or nil for the photograph's own picture (none made yet,
+    /// or Show Originals).
     func editedThumbnail(for item: URL) -> EditedThumbnail? {
+        showsOriginals ? nil : developedEditedThumbnail(for: item)
+    }
+
+    /// The developed thumbnail whatever the view shows: for what is printed or compared.
+    func developedEditedThumbnail(for item: URL) -> EditedThumbnail? {
         guard let stamp = thumbnailStamp, let look = thumbnailLook(for: item) else { return nil }
         return EditedThumbnail(look: look, version: thumbnailVersions[item] ?? 0, stamp: stamp, store: editedThumbnails)
     }

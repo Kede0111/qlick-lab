@@ -37,6 +37,7 @@ import AppKit
         add("Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
         add("Frame Information", #selector(toggleInfo), "i", [.command, .control])
         add("Hide JPEGs with a RAW", #selector(toggleRawJPEGs), "")
+        add("Show Originals", #selector(toggleOriginals), "")
     }
 
     /// File's catalog commands: New, Open, Open Recent, Save and Save As, with their keys.
@@ -127,6 +128,7 @@ import AppKit
     @objc private func buildPreviews() { lab.previewBuilder.build(lab.selectionTargets) }
     @objc private func toggleInfo() { lab.sheet.showInfo.toggle() }
     @objc private func toggleRawJPEGs() { model.library.hidesRawJPEGs.toggle() }
+    @objc private func toggleOriginals() { model.showsOriginals.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }
     @objc private func toggleSidebar() { lab.sidebarVisible.toggle() }
 
@@ -153,6 +155,7 @@ import AppKit
         case #selector(toggleLightTable): item.state = lab.sheet.lightTable ? .on : .off; return sheet || lab.workspace == .develop
         case #selector(toggleInfo): item.state = lab.sheet.showInfo ? .on : .off; return sheet
         case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
+        case #selector(toggleOriginals): item.state = model.showsOriginals ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet
         case #selector(toggleSidebar): item.state = lab.sidebarVisible ? .on : .off; return true
         case #selector(togglePhotoInfo):

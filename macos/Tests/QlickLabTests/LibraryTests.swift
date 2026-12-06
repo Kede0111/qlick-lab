@@ -1092,6 +1092,12 @@ final class LibraryFormatTests: XCTestCase {
         let image = try XCTUnwrap(edited.image(key, maxPixels: 1024))
         XCTAssertEqual(max(image.width, image.height), 512)
         XCTAssertNotNil(model.editedThumbnail(for: b))
+        // Show Originals: the cells take the photograph's own picture; printing and comparing keep the developed one.
+        model.showsOriginals = true
+        XCTAssertNil(model.editedThumbnail(for: b))
+        XCTAssertNotNil(model.developedEditedThumbnail(for: b))
+        model.showsOriginals = false
+        XCTAssertNotNil(model.editedThumbnail(for: b))
 
         // a from its preview, once edited and left.
         model.set("prep.lift", .number(20))
