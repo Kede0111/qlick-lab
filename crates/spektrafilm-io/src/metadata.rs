@@ -251,7 +251,7 @@ fn read_metadata_impl(path: &Path) -> Option<ImageMetadata> {
 /// [`raw_container_metadata`]), so the names match the camera's own
 /// JPEGs; otherwise rawler's cleaned-up names are used.
 fn read_raw_metadata(path: &Path) -> Option<ImageMetadata> {
-    let src = rawler::rawsource::RawSource::new(path).ok()?;
+    let src = crate::source::open_raw_source(path).ok()?;
     let raw = rawler::get_decoder(&src)
         .and_then(|d| d.raw_metadata(&src, &RawDecodeParams::default()))
         .ok()?;

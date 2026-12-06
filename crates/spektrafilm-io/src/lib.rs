@@ -27,6 +27,7 @@ pub mod metadata;
 pub mod raw;
 pub mod resize;
 pub mod save;
+pub mod source;
 pub mod straighten;
 mod white_balance;
 
@@ -262,10 +263,8 @@ pub(crate) struct RawlerImage {
 }
 
 fn load_raw_rawler(path: &Path, orient: bool, wb: RawWhiteBalance, lens: LensCorrection) -> Result<RawlerImage> {
-    use rawler::rawsource::RawSource;
     wb.validate()?;
-    let src =
-        RawSource::new(path).with_context(|| format!("opening RAW file: {}", path.display()))?;
+    let src = source::open_raw_source(path).with_context(|| format!("opening RAW file: {}", path.display()))?;
     develop_rawler(&src, orient, wb, lens, |_| XTransDemosaic::default())
 }
 
@@ -398,7 +397,7 @@ fn without_data(raw: &mut rawler::RawImage) -> rawler::RawImage {
 /// Reads metadata only.
 #[cfg(all(target_os = "macos", feature = "apple-raw"))]
 pub(crate) fn lens_placement(path: &Path, profile: &lens::Profile, size: (usize, usize)) -> Option<Option<lens::Area>> {
-    let src = rawler::rawsource::RawSource::new(path).ok()?;
+    let src = source::open_raw_source(path).ok()?;
     let params = rawler::decoders::RawDecodeParams::default();
     // A dummy decode reads the geometry without the sensor data; rawler
     // panics on some malformed files.

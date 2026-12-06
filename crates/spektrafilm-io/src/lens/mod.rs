@@ -102,7 +102,7 @@ impl Profile {
 /// apply. Reads metadata only. Unknown or malformed data yields `None`, never
 /// an error: the photograph opens either way.
 pub fn read_profile(path: &Path) -> Option<Profile> {
-    let src = rawler::rawsource::RawSource::new(path).ok()?;
+    let src = crate::source::open_raw_source(path).ok()?;
     read_profile_from(&src)
 }
 

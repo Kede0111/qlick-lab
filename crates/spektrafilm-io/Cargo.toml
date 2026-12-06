@@ -22,6 +22,7 @@ rawler = "0.8"
 ab_glyph = "0.2.32"
 weezl = "0.1"
 crc32fast = "1"
+libc = "0.2"
 
 [build-dependencies]
 cc = "1"

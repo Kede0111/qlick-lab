@@ -2678,6 +2678,7 @@ dependencies = [
  "cc",
  "crc32fast",
  "image",
+ "libc",
  "rawler",
  "rayon",
  "serde",

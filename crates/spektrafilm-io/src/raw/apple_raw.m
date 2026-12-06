@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <math.h>
 #include <dlfcn.h>
+#include <sys/mount.h>
 
 typedef struct {
     float *pixels; // RGBA float32, top row first, malloc-owned until release.
@@ -96,6 +97,35 @@ static NSMutableDictionary<NSString *, NSNumber *> *kept_baselines;
 static BOOL kept_neutral_set;
 static CGImagePropertyOrientation kept_orientation;
 
+// Qlick Lab: a file on a share on the network is read into memory once and decoded from there; elsewhere the
+// filter reads it from its URL. Read from a share piece by piece, a piece read again is a trip again, and a share
+// that drops under a mapped file stops the process instead of failing the read. A file larger than 2 GB or a
+// quarter of the Mac's memory is still read from its URL. `SPEKTRAFILM_READ_ONCE=1` reads every file once (tests).
+static CIRAWFilter *open_filter(NSURL *url) {
+    struct statfs info;
+    BOOL share = statfs(url.fileSystemRepresentation, &info) == 0 && !(info.f_flags & MNT_LOCAL);
+    const char *forced = getenv("SPEKTRAFILM_READ_ONCE");
+    if (share || (forced && forced[0] == '1')) {
+        NSNumber *size = [[NSFileManager defaultManager] attributesOfItemAtPath:url.path error:nil][NSFileSize];
+        unsigned long long limit = MIN(2ULL << 30, NSProcessInfo.processInfo.physicalMemory / 4);
+        if (size && size.unsignedLongLongValue <= limit) {
+            NSData *data = [NSData dataWithContentsOfURL:url options:NSDataReadingUncached error:nil];
+            if (data) {
+                NSString *type = nil;
+                CGImageSourceRef source = CGImageSourceCreateWithData((__bridge CFDataRef)data, NULL);
+                if (source) {
+                    CFStringRef found = CGImageSourceGetType(source);
+                    if (found) type = [(__bridge NSString *)found copy];
+                    CFRelease(source);
+                }
+                CIRAWFilter *raw = [CIRAWFilter filterWithImageData:data identifierHint:type];
+                if (raw) return raw;
+            }
+        }
+    }
+    return [CIRAWFilter filterWithImageURL:url];
+}
+
 static int decode(const char *path, int decoder_major, int orient, int as_shot,
                   int lens_correction, int defer_orientation, uint32_t max_long_side,
                   int own_lens_profile, SFAppleRaw *out) {
@@ -120,7 +150,7 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
             kept_filter = nil;
             kept_key = nil;
             if (!raw) {
-                raw = [CIRAWFilter filterWithImageURL:url];
+                raw = open_filter(url);
                 if (!raw) return fail(out, 1, @"Apple RAW does not support this file on this macOS version");
                 kept_neutral_set = NO;
                 kept_orientation = raw.orientation;
@@ -160,7 +190,7 @@ static int decode(const char *path, int decoder_major, int orient, int as_shot,
             // was already set to 0, so the file is opened anew for it.
             NSNumber *baseline = kept_baselines[selected];
             if (!baseline && reused) {
-                raw = [CIRAWFilter filterWithImageURL:url];
+                raw = open_filter(url);
                 if (!raw) return fail(out, 1, @"Apple RAW does not support this file on this macOS version");
                 kept_neutral_set = NO;
                 kept_orientation = raw.orientation;
