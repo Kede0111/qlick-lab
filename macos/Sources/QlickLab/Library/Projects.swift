@@ -1140,8 +1140,9 @@ struct RollStats: Equatable, Sendable {
             stats.total += listing.photos.count
             stats.names += listing.photos.map { prefix + $0.name }
             guard let store else { return }
-            for photo in listing.photos where listing.sidecars[PhotoFolder.sidecarKey(photo.url)] != nil {
-                guard let sidecar = try? store.read(photo: photo.url) else { continue }
+            // Read a few at a time: on a share, one after another, each read waits for the one before.
+            let marked = listing.photos.filter { listing.sidecars[PhotoFolder.sidecarKey($0.url)] != nil }
+            for case let sidecar? in ParallelLooks.mapNow(marked, { try? store.read(photo: $0.url) }) {
                 let summary = sidecar.summary
                 if summary.flag == .pick { stats.picks += 1 }
                 if summary.flag == .reject { stats.rejects += 1 }

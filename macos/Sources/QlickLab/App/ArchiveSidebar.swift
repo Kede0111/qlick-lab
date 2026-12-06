@@ -64,7 +64,7 @@ struct ArchivesSection: View {
                     } else {
                         let entry = lab.projects.folder(root.path, in: archive)
                         let offline = VolumeReach.offline(root.path)
-                        let missing = offline || !VolumeReach.exists(root.path)
+                        let missing = offline || lab.rootMissing(root.path)
                         SidebarRow(symbol: missing ? "questionmark.folder" : "folder", name: entry.name, depth: 1,
                                    count: missing ? nil : lab.projects.stats[entry.id]?.total, on: current?.roll.folder == root.path, dim: offline, offline: offline,
                                    action: { lab.open(.folder(root.path, archive: archive.id)) })

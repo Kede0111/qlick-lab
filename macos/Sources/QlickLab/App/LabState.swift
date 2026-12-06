@@ -227,6 +227,12 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored var catalogDirectory: String?
     /// Moves when an import ends, for Last Import.
     var lastImportStamp = 0
+    /// The Archives' top Folders not found on their disk, as last looked at off the main thread (`rootMissing`).
+    var missingRoots: Set<String> = []
+    @ObservationIgnored var lookedRoots: Set<String> = []
+    /// Moves when the look at the last import's photographs on their disks came back.
+    var lastImportLooked = 0
+    @ObservationIgnored var lastImportLook: Task<Void, Never>?
     /// The Smart Roll being made or changed in the rule editor.
     var smartRollDraft: SmartRollDraft?
     /// The library's search whose photographs are open on the sheet (`LabView.found`).
@@ -381,6 +387,10 @@ struct SheetOptions: Codable, Equatable, Sendable {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for roll in self.projects.projects.flatMap(\.rolls) where roll.folder.hasPrefix(volume + "/") { self.projects.count(roll) }
+                // The Folders on that disk are looked at again.
+                let again = self.lookedRoots.filter { $0.hasPrefix(volume + "/") }
+                self.lookedRoots.subtract(again)
+                self.lookAtRoots(Array(again))
             }
         }
         if let missed = CatalogList.missed {
@@ -963,4 +973,24 @@ struct SheetOptions: Codable, Equatable, Sendable {
     func toggleFavourite(recipe: PresetFile) { shelf.toggleFavourite(.recipe, recipe.shelfID) }
     func isHidden(recipe: PresetFile) -> Bool { shelf.isHidden(.recipe, recipe.shelfID) }
     func setHidden(recipe: PresetFile, _ hide: Bool) { shelf.setHidden(.recipe, recipe.shelfID, hide) }
+}
+
+extension LabState {
+    /// Whether an Archive's top Folder isn't on its disk, as last looked at. Never asks the disk on the main thread:
+    /// the first time, it's taken as there and looked at off the main thread; the answer redraws the sidebar.
+    func rootMissing(_ path: String) -> Bool {
+        if lookedRoots.insert(path).inserted { lookAtRoots([path]) }
+        return missingRoots.contains(path)
+    }
+
+    func lookAtRoots(_ paths: [String]) {
+        guard !paths.isEmpty else { return }
+        lookedRoots.formUnion(paths)
+        Task { [weak self] in
+            guard let missing = await ParallelLooks.map(paths, { !VolumeReach.exists($0) }), let self else { return }
+            var next = missingRoots
+            for (path, gone) in zip(paths, missing) { if gone { next.insert(path) } else { next.remove(path) } }
+            if next != missingRoots { missingRoots = next }
+        }
+    }
 }

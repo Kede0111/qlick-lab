@@ -295,7 +295,7 @@ extension LabState {
     /// The fixed entries' counts, nil before the index is read.
     var allCount: Int? { _ = catalog.generation; return catalog.ready ? catalog.order.count : nil }
     var picksCount: Int? { catalog.ready ? cached().picks.count : nil }
-    var lastImportCount: Int { lastImportPaths().count }
+    var lastImportCount: Int { _ = lastImportLooked; return lastImportPaths().count }
     var dateTree: DateTree { cached().days }
 
     /// The photographs of the last import still in the lab.
@@ -305,15 +305,30 @@ extension LabState {
         let file = LastImportFile.read(inCatalog: projects.directory)
         let paths = file?.photos ?? importer.ledger.lastImport()
         let removed = projects.removed
-        // A photograph on a disk that doesn't answer is kept: it's away, not gone.
-        let kept = paths.filter { !removed.contains($0) && (VolumeReach.exists($0) || VolumeReach.isSilent($0)) }
-        cache.lastImport = kept
-        cache.lastImportDate = file?.date ?? kept.compactMap { catalog.imported($0) }.max()
+        let listed = paths.filter { !removed.contains($0) }
+        // Shown at once as the import left them; the disks are asked off the main thread which are still there.
+        cache.lastImport = listed
+        cache.lastImportDate = file?.date ?? listed.compactMap { catalog.imported($0) }.max()
         finding = cache
-        return kept
+        lookForLastImport(listed, stamp: cache.stamp, dated: file?.date)
+        return listed
+    }
+
+    /// Keeps of the last import the photographs still on their disks, asked off the main thread a few at a time. A
+    /// photograph on a disk that doesn't answer is kept: it's away, not gone.
+    private func lookForLastImport(_ paths: [String], stamp: Int?, dated: Date?) {
+        lastImportLook?.cancel()
+        lastImportLook = Task { [weak self] in
+            let kept = await ParallelLooks.filter(paths) { VolumeReach.exists($0) || VolumeReach.isSilent($0) }
+            guard let self, !Task.isCancelled, let kept, finding.stamp == stamp, kept != finding.lastImport else { return }
+            finding.lastImport = kept
+            finding.lastImportDate = dated ?? kept.compactMap { self.catalog.imported($0) }.max()
+            lastImportLooked &+= 1
+        }
     }
 
     var lastImportDate: Date? {
+        _ = lastImportLooked
         _ = lastImportPaths()
         return finding.lastImportDate
     }
