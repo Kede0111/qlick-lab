@@ -350,6 +350,30 @@ final class DNGInPlaceTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [])
     }
 
+    /// A DNG that refuses the write (here, a share gone half way) keeps its edits in a sidecar beside it, made at
+    /// once; they read back, and the DNG is as it was. `QLICK_NAS_BENCH_DIR` runs it in a folder on a share.
+    func testADNGThatRefusesTheWriteKeepsItsEditsInASidecar() async throws {
+        let base = ProcessInfo.processInfo.environment["QLICK_NAS_BENCH_DIR"].map { URL(fileURLWithPath: $0) }
+        let dir = try base.map { url -> URL in
+            let inside = url.appendingPathComponent("fallback-\(UUID().uuidString.prefix(8))")
+            try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+            return inside
+        } ?? folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("F.DNG")
+        _ = try makeDNG(at: photo)
+        let before = try Data(contentsOf: photo)
+        DNGMetadata.forceInPlace = true
+        DNGMetadata.failAfter = (0, true)
+        let store = SidecarStore(storage: { .insideDNG })
+        store.enqueue(SidecarPatch(variant: "v1", rating: 4, defaultsVersion: 1, app: "test"), for: photo)
+        let failures = await store.flush()
+        XCTAssertEqual(failures, [:], "nothing lost: the sidecar took the edits")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path))
+        XCTAssertEqual(try store.read(photo: photo)?.summary.rating, 4)
+        XCTAssertEqual(try Data(contentsOf: photo), before)
+    }
+
     func testOnTheStartupDiskWritesGoThroughAClone() {
         XCTAssertFalse(DNGMetadata.writesInPlace(FileManager.default.temporaryDirectory))
     }
