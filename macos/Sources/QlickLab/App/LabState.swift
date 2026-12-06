@@ -691,6 +691,19 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// What's open that the catalogue no longer holds closes: a list of its own left empty or naming what's gone,
     /// another catalogue's list, a folder (or a photograph open alone) of the Archive just removed (`gone`, its
     /// folders) that no other Archive holds. A folder opened by hand from the disk stays.
+    /// Removes a Folder from an Archive (nothing on the disk changes), and with it what's open of it: the Folder's
+    /// contact sheet closes, an Archive's sheet holding it is listed again without it, its photograph in hand is let
+    /// go, and the catalogue's index forgets its photographs.
+    func removeRoll(_ roll: LabRoll, from archive: UUID) {
+        let open = model.libraryRoot != nil || model.library.directory != nil
+        projects.removeRoll(roll.id, from: archive)
+        closeWhatLeftTheCatalog(gone: [URL(fileURLWithPath: roll.folder, isDirectory: true)])
+        // Its own sheet closed: the Library shows what's left, as when a whole Archive goes.
+        let closed = open && model.libraryRoot == nil && model.library.directory == nil
+        if closed, workspace == .contactSheet || workspace == .develop { show(.library) }
+        catalog.refresh(after: .milliseconds(300))
+    }
+
     func closeWhatLeftTheCatalog(gone: [URL] = []) {
         let gonePaths = gone.map { $0.labStandardized.path }
         func wasGone(_ folder: URL) -> Bool {

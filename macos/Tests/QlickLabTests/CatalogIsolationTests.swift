@@ -25,6 +25,12 @@ import XCTest
         try? FileManager.default.removeItem(at: root)
     }
 
+    private func waitUntil(_ predicate: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(10)
+        while !predicate() && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(predicate(), "the removed Folder's photographs leave the Archive's sheet")
+    }
+
     private func catalogue(_ name: String) -> URL { root.appendingPathComponent("\(name).qlicklab", isDirectory: true) }
 
     private func photos(_ folder: String, count: Int) throws -> [URL] {
@@ -174,6 +180,37 @@ import XCTest
         lab.projects.remove(again.id)
         lab.closeWhatLeftTheCatalog(gone: removed.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
         XCTAssertNil(model.source, "the removed Archive's folder closes")
+    }
+
+    func testRemovingAFolderFromItsArchiveTakesItOffTheContactSheet() async throws {
+        let first = try photos("A", count: 2)
+        let second = try photos("B", count: 3)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        let folderA = first[0].deletingLastPathComponent(), folderB = second[0].deletingLastPathComponent()
+        lab.projects.addRolls([folderA, folderB], to: archive.id)
+
+        // The Archive's sheet: listed again without the Folder.
+        lab.open(.archive(archive.id))
+        let list = try XCTUnwrap(model.libraryRoot ?? model.library.directory)
+        let watching = Task { await model.library.watch(list) }
+        defer { watching.cancel() }
+        try await waitUntil { model.library.files.count == 5 }
+        let rollA = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folderA.labStandardized.path })
+        lab.removeRoll(rollA, from: archive.id)
+        try await waitUntil { model.library.files.count == 3 }
+        XCTAssertFalse(model.library.files.contains { $0.url.deletingLastPathComponent().labStandardized.path == folderA.labStandardized.path })
+
+        // The Folder's own sheet: it closes.
+        lab.open(folder: folderB)
+        XCTAssertNotNil(model.libraryRoot ?? model.library.directory)
+        let rollB = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folderB.labStandardized.path })
+        lab.removeRoll(rollB, from: archive.id)
+        XCTAssertNil(model.libraryRoot ?? model.library.directory, "the removed Folder's sheet closes")
+        XCTAssertNil(model.source)
     }
 
     func testTheLastPhotographIsReopenedOnlyInItsCatalogue() throws {

@@ -144,7 +144,7 @@ struct ArchivesSection: View {
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         if let entry, root {
             Divider()
-            Button("Remove the Folder from the Archive") { lab.projects.removeRoll(entry.id, from: archive.id) }
+            Button("Remove the Folder from the Archive") { lab.removeRoll(entry, from: archive.id) }
         }
     }
 }

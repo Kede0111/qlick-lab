@@ -492,7 +492,7 @@ private struct RollCard: View {
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([roll.url]) }
             RollMoveMenu(lab: lab, project: project, roll: roll)
             Divider()
-            Button("Remove the Folder from the Archive") { lab.projects.removeRoll(roll.id, from: project.id) }
+            Button("Remove the Folder from the Archive") { lab.removeRoll(roll, from: project.id) }
         }
         .help(roll.folder)
     }
