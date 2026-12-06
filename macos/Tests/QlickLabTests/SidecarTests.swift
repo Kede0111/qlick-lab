@@ -256,6 +256,20 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertNil(try store.read(photo: photo))
     }
 
+    func testOnlyPassingErrorsAreTriedAgain() {
+        let tooMany = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
+                              userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EMFILE))])
+        XCTAssertTrue(FileLimit.isTransient(tooMany), "too many files open, under a Cocoa error")
+        XCTAssertTrue(FileLimit.isTransient(POSIXError(.ETIMEDOUT)))
+        XCTAssertFalse(FileLimit.isTransient(POSIXError(.EACCES)), "a read-only folder stays refused")
+        XCTAssertFalse(FileLimit.isTransient(CocoaError(.fileWriteNoPermission)))
+    }
+
+    func testTheLabAsksForMoreThanTheDefaultOpenFiles() {
+        FileLimit.raise()
+        XCTAssertGreaterThan(FileLimit.current, 256)
+    }
+
     func testUnwritableAndNewerSidecarsFailWithoutChangingAnything() async throws {
         let table = try table
         let dir = try folder()

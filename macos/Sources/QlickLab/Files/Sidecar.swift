@@ -479,6 +479,9 @@ final class SidecarStore: Sendable {
             return nil
         } catch let error as NSError where error.domain == NSPOSIXErrorDomain && error.code == Int(ENOENT) {
             return nil
+        } catch where FileLimit.isTransient(error) {
+            // Not the file's fault: tried again later (`flush`).
+            throw error
         } catch {
             throw PhotoSidecar.Problem.unreadable(error.localizedDescription)
         }
@@ -496,16 +499,37 @@ final class SidecarStore: Sendable {
         queue.add(patch, for: photo.labStandardized)
     }
 
+    /// The waits before each new try of a write that failed for a passing reason (`FileLimit.isTransient`).
+    nonisolated(unsafe) static var retryDelays: [Duration] = [.milliseconds(500), .seconds(1), .seconds(2), .seconds(4)]
+
     /// Writes every queued change, oldest first, and returns the photos whose
-    /// sidecar couldn't be written, with the reason. Their changes are dropped.
+    /// sidecar couldn't be written, with the reason. A change the file refuses
+    /// (a read-only folder, a newer sidecar) is dropped; one that failed for a
+    /// passing reason (too many files open, a share that didn't answer) is tried
+    /// again a few times, and if it still fails stays queued for the next flush.
     @discardableResult func flush() async -> [URL: String] {
         await queue.chain { [queue, self] in
             var failures: [URL: String] = [:]
             let storage = self.storage()
-            // In the order of their names: the order an import's photographs come in, and have their proxies made.
-            for (photo, patches) in queue.all.sorted(by: { $0.key.path.localizedStandardCompare($1.key.path) == .orderedAscending }) {
-                do { try Self.write(patches, photo: photo, storage: storage) } catch { failures[photo] = error.localizedDescription }
-                queue.written(patches.count, for: photo)
+            var delays = Self.retryDelays[...]
+            while true {
+                var again = false
+                // In the order of their names: the order an import's photographs come in, and have their proxies made.
+                for (photo, patches) in queue.all.sorted(by: { $0.key.path.localizedStandardCompare($1.key.path) == .orderedAscending }) {
+                    do {
+                        try Self.write(patches, photo: photo, storage: storage)
+                        failures[photo] = nil
+                    } catch where FileLimit.isTransient(error) {
+                        failures[photo] = error.localizedDescription
+                        again = true
+                        continue
+                    } catch {
+                        failures[photo] = error.localizedDescription
+                    }
+                    queue.written(patches.count, for: photo)
+                }
+                guard again, let delay = delays.popFirst() else { break }
+                try? await Task.sleep(for: delay)
             }
             return failures
         }.value
@@ -561,7 +585,7 @@ final class SidecarStore: Sendable {
         do {
             try PhotoSidecar.encode(raw).write(to: temporary)
             guard rename(temporary.path, file.path) == 0 else {
-                throw EngineError(message: String(cString: strerror(errno)))
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
         } catch {
             try? FileManager.default.removeItem(at: temporary)

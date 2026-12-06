@@ -13,6 +13,7 @@ import SwiftUI
             do { try LabIcon.write(to: URL(fileURLWithPath: CommandLine.arguments[flag + 1]), artwork: artwork) } catch { FileHandle.standardError.write(Data("\(error)\n".utf8)); exit(1) }
             exit(0)
         }
+        FileLimit.raise()
         MainActor.assumeIsolated {
             let app = NSApplication.shared
             let delegate = ApplicationDelegate()

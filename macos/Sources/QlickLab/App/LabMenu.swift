@@ -169,14 +169,13 @@ extension LabState {
     /// The rooms where the photograph's keys (ratings, marks) have a photograph to act on.
     var takesPhotoKeys: Bool { [.develop, .contactSheet, .compare].contains(workspace) }
 
-    /// The Photo menu's Pick, Reject and Unflagged: on the sheet the pencil's key lifts a mark it finds on every
-    /// selected frame; in Comparaison it marks the pane the keys are on.
+    /// The Photo menu's Pick, Reject and Unflagged: Pick or Reject again lifts the mark it finds on every
+    /// selected photograph, in every room; in Comparaison it marks the pane the keys are on.
     func menuMark(_ flag: PhotoSidecar.Flag?) {
         switch workspace {
         case .importer: if let flag { importer.toggle(flag: flag.rawValue) } else { importer.unmark() }
         case .compare: compareModel.mark(flag); compareModel.push()
-        case .contactSheet: if let flag { toggleMark(flag) } else { model.setFlag(nil) }
-        default: model.setFlag(flag)
+        default: if let flag { toggleMark(flag) } else { model.setFlag(nil) }
         }
     }
 

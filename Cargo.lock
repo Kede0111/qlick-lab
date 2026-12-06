@@ -2677,7 +2677,6 @@ dependencies = [
  "anyhow",
  "cc",
  "crc32fast",
- "flate2",
  "image",
  "rawler",
  "rayon",
@@ -2685,6 +2684,7 @@ dependencies = [
  "serde_json",
  "spektrafilm-math",
  "web-time",
+ "weezl",
 ]
 
 [[package]]

@@ -1056,26 +1056,45 @@ struct RollStats: Equatable, Sendable {
 
     func countAll() { for roll in projects.flatMap(\.rolls) { count(roll) } }
 
-    /// Counts a Folder's photographs and marks off the main thread.
-    func count(_ roll: LabRoll) {
+    /// Counts a Folder's photographs and marks off the main thread. A read that failed for a passing reason
+    /// (the Mac out of files to open during a big import, a share slow to answer) keeps the count shown and is
+    /// tried again a little later: the Folder isn't missing.
+    func count(_ roll: LabRoll, attempt: Int = 0) {
         counting[roll.id]?.cancel()
         let store = sidecars, url = roll.url, id = roll.id
         counting[id] = Task { [weak self] in
-            let (counted, card) = await Task.detached(priority: .utility) {
-                let counted = Self.stats(of: url, store: store)
+            let read = await Task.detached(priority: .utility) { () -> (RollStats, RollCardFile?)? in
+                guard let counted = Self.readStats(of: url, store: store) else { return nil }
                 return (counted, counted.missing ? nil : RollCardFile.read(in: url))
             }.value
             guard !Task.isCancelled, let self else { return }
+            guard let read else {
+                guard attempt < Self.recountDelays.count else { return }
+                try? await Task.sleep(for: Self.recountDelays[attempt])
+                guard !Task.isCancelled else { return }
+                if let roll = self.projects.lazy.flatMap(\.rolls).first(where: { $0.id == id }) { self.count(roll, attempt: attempt + 1) }
+                return
+            }
+            let (counted, card) = read
             if self.stats[id] != counted { self.stats[id] = counted }
             if !counted.missing { self.reconcile(id, card: card) }
         }
     }
 
-    /// A folder's photographs and those of every folder under it.
+    /// The waits before a Folder whose read failed for a passing reason is counted again.
+    nonisolated static let recountDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
+
+    /// A folder's photographs and those of every folder under it; missing when it can't be read.
     nonisolated static func stats(of folder: URL, store: SidecarStore?) -> RollStats {
+        readStats(of: folder, store: store) ?? RollStats(missing: true)
+    }
+
+    /// `stats(of:store:)`, or nil when the read failed for a passing reason (`FileLimit.isTransient`): not known yet.
+    nonisolated static func readStats(of folder: URL, store: SidecarStore?) -> RollStats? {
         // A disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
         guard VolumeReach.answers(folder.path) else { return RollStats(missing: true) }
-        guard let listing = try? PhotoFolder.listing(in: folder) else { return RollStats(missing: true) }
+        let listing: (photos: [PhotoFile], sidecars: [String: PhotoFile])
+        do { listing = try PhotoFolder.listing(in: folder) } catch where FileLimit.isTransient(error) { return nil } catch { return RollStats(missing: true) }
         var stats = RollStats()
         func add(_ listing: (photos: [PhotoFile], sidecars: [String: PhotoFile]), prefix: String) {
             stats.total += listing.photos.count
