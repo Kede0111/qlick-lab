@@ -454,6 +454,33 @@ final class LabWordsTests: XCTestCase {
         XCTAssertEqual(try JSONDecoder().decode(SheetOptions.self, from: JSONEncoder().encode(options)), options)
     }
 
+    /// The pointer is the first tool. Options saved before, with the pencil (the old first tool), move to the pointer
+    /// once; the pencil chosen afterwards stays.
+    func testThePointerIsTheFirstTool() throws {
+        let suite = "qlick.tests.pointer-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(SheetOptions().tool, .pointer)
+        XCTAssertEqual(SheetOptions.load(defaults).tool, .pointer)
+
+        let old = try XCTUnwrap(UserDefaults(suiteName: suite + ".old"))
+        defer { old.removePersistentDomain(forName: suite + ".old") }
+        var saved = SheetOptions(); saved.tool = .pencil; saved.style = .compact
+        saved.save(old)
+        let moved = SheetOptions.load(old)
+        XCTAssertEqual(moved.tool, .pointer)
+        XCTAssertEqual(moved.style, .compact, "Only the tool moves")
+        // Chosen again afterwards, the pencil stays.
+        saved.save(old)
+        XCTAssertEqual(SheetOptions.load(old).tool, .pencil)
+        // A loupe saved before stays too.
+        let loupe = try XCTUnwrap(UserDefaults(suiteName: suite + ".loupe"))
+        defer { loupe.removePersistentDomain(forName: suite + ".loupe") }
+        var looking = SheetOptions(); looking.tool = .loupe
+        looking.save(loupe)
+        XCTAssertEqual(SheetOptions.load(loupe).tool, .loupe)
+    }
+
     func testExposureLineReadsAsAPhotographerWritesIt() {
         let facts = FrameFacts(iso: 400, exposure: 1.0 / 250, aperture: 2.8, focalLength: 35)
         XCTAssertEqual(facts.exposureLine, "1/250 s · f/2.8 · ISO 400 · 35 mm")
