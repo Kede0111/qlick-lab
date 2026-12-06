@@ -273,6 +273,18 @@ final class LibraryFormatTests: XCTestCase {
         return model
     }
 
+    func testJPEGsBesideARawOfTheSameNameCanBeHidden() {
+        let dir = URL(fileURLWithPath: "/photos/roll", isDirectory: true)
+        let other = URL(fileURLWithPath: "/photos/other", isDirectory: true)
+        let files = [dir.appendingPathComponent("L100.DNG"), dir.appendingPathComponent("L100.JPG"),
+                     dir.appendingPathComponent("L101.jpg"), dir.appendingPathComponent("IMG_2.CR3"),
+                     dir.appendingPathComponent("img_2.jpeg"), other.appendingPathComponent("L100.JPG")].map { PhotoFile(url: $0) }
+        let names = { (items: [PhotoFile]) in items.map { $0.url.deletingLastPathComponent().lastPathComponent + "/" + $0.name } }
+        XCTAssertEqual(names(PhotoLibrary.withoutRawJPEGs(files)), ["roll/L100.DNG", "roll/L101.jpg", "roll/IMG_2.CR3", "other/L100.JPG"],
+                       "a JPEG alone or in another folder stays")
+        XCTAssertEqual(PhotoLibrary.withoutRawJPEGs(files, keeping: files[1].url).count, 5, "the open photograph is never hidden")
+    }
+
     func testPickAndRejectKeysTakeTheirMarkOffWhenPressedAgainInDevelop() async throws {
         let dir = try folder()
         defer { try? FileManager.default.removeItem(at: dir) }
