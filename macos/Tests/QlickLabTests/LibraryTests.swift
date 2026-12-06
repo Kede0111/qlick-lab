@@ -352,6 +352,66 @@ final class LibraryFormatTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: PhotoSidecar.url(for: other).path), "nothing left, no file")
     }
 
+    /// On a share, edits wait 10 s (or the photograph changing) before they're written, kept on the Mac meanwhile:
+    /// a lab that stops before writing them writes them at its next launch.
+    func testOnAShareEditsWaitKeptOnTheMacAndComeBackAfterACrash() async throws {
+        let dir = try folder(), journal = try folder()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: journal) }
+        PendingEdits.directory = journal
+        PendingEdits.forceWaiting = true
+        PendingEdits.reset()
+        defer { PendingEdits.forceWaiting = nil; PendingEdits.reset() }
+        let photo = try fixture(in: dir, "photo.png")
+        let store = SidecarStore()
+        let model = try await model(store: store)
+        model.open(photo)
+        model.set("prep.lift", .number(7))
+        try await Task.sleep(for: .seconds(1.5))
+        PendingEdits.settle()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path), "not written after 1 s")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path).count, 1, "kept on the Mac")
+        model.set("prep.lift", .number(9))
+        PendingEdits.settle()
+
+        // The lab stops here. The next launch queues what was kept before reading anything, then writes it.
+        PendingEdits.reset()
+        let relaunched = SidecarStore()
+        let queued = PendingEdits.replay(into: relaunched)
+        XCTAssertEqual(queued.count, 1)
+        await PendingEdits.finish(queued, in: relaunched)
+        PendingEdits.settle()
+        let saved = try XCTUnwrap(try relaunched.read(photo: photo))
+        XCTAssertEqual(saved.variants.first?.edits?["params"]["prep"]["lift"], .number(9), "the last change")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [], "gone once written")
+
+        // Changing photograph writes at once, and nothing is left waiting.
+        let other = try fixture(in: dir, "other.png")
+        model.set("prep.lift", .number(11))
+        model.open(other)
+        await store.flush()
+        try await Task.sleep(for: .milliseconds(100))
+        PendingEdits.settle()
+        XCTAssertEqual(try store.read(photo: photo)?.variants.first?.edits?["params"]["prep"]["lift"], .number(11))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [])
+    }
+
+    /// On the Mac's own disks, edits are written 1 s after the last one, and nothing is kept aside.
+    func testOnALocalDiskEditsAreWrittenAfterOneSecond() async throws {
+        let dir = try folder(), journal = try folder()
+        defer { try? FileManager.default.removeItem(at: dir); try? FileManager.default.removeItem(at: journal) }
+        PendingEdits.directory = journal
+        PendingEdits.forceWaiting = false
+        defer { PendingEdits.forceWaiting = nil }
+        let photo = try fixture(in: dir, "photo.png")
+        let store = SidecarStore()
+        let model = try await model(store: store)
+        model.open(photo)
+        model.set("prep.lift", .number(7))
+        try await waitUntil { FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path) }
+        PendingEdits.settle()
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [])
+    }
+
     func testAReadOnlyFolderKeepsRatingsForTheSessionAndSaysSo() async throws {
         let dir = try folder()
         let photo = try fixture(in: dir, "photo.png"), other = try fixture(in: dir, "other.png")

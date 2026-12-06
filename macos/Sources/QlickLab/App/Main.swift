@@ -57,6 +57,26 @@ import SwiftUI
             store = SessionStore(file: URL(fileURLWithPath: path))
         }
         #endif
+        // Edits a lab that stopped left waiting are queued before any photograph is read, then written; DNGs left
+        // half written are put back first.
+        if let sidecars = model.sidecars, sidecars.writes {
+            let queued = PendingEdits.replay(into: sidecars)
+            Task.detached(priority: .utility) {
+                DNGJournal.recoverAll()
+                await PendingEdits.finish(queued, in: sidecars)
+            }
+        }
+        // A disk that comes back has its half-written DNGs put back.
+        NotificationCenter.default.addObserver(forName: VolumeReach.changed, object: nil, queue: nil) { _ in
+            guard DNGJournal.anyPending else { return }
+            DispatchQueue.global(qos: .utility).async { DNGJournal.recoverAll() }
+        }
+        // What waits for a photograph on a share is written when the lab goes to the background.
+        for name in [NSApplication.willResignActiveNotification, NSWindow.didResignKeyNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [model] _ in
+                MainActor.assumeIsolated { model.flushWaitingSidecar() }
+            }
+        }
         var restoration: Task<EditorSession?, Error>?
         // The last photograph's sidecar is read with the session, a few kilobytes more.
         let sidecars = model.sidecarLookup

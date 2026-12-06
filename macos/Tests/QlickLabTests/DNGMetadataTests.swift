@@ -244,3 +244,187 @@ final class DNGMetadataTests: XCTestCase {
         XCTAssertEqual(try DNGMetadata.sidecar(of: photo), raw)
     }
 }
+
+/// Writes made in the DNG itself, as on a share or a disk that can't clone: the same bytes as through a copy, the
+/// old bytes kept on the Mac until the write is read back, and put back when it's cut short.
+final class DNGInPlaceTests: XCTestCase {
+    private var journal: URL!
+
+    override func setUpWithError() throws {
+        journal = try folder()
+        DNGJournal.directory = journal
+        DNGJournal.reset()
+    }
+
+    override func tearDown() {
+        DNGMetadata.forceInPlace = nil
+        DNGMetadata.failAfter = nil
+        try? FileManager.default.removeItem(at: journal)
+        DNGJournal.reset()
+    }
+
+    /// Both ways on copies of the same file, the same changes in turn: the same bytes each time.
+    private func compare(xmp: Data?) throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let cloned = dir.appendingPathComponent("clone.DNG"), placed = dir.appendingPathComponent("place.DNG")
+        _ = try makeDNG(at: cloned, xmp: xmp)
+        _ = try makeDNG(at: placed, xmp: xmp)
+        try setDates(cloned); try setDates(placed)
+        var second = try json(sidecar)
+        second["variants"] = .array([try json(#"{"id":"v1","rating":2,"flag":"reject"}"#)])
+        let now = Date(timeIntervalSince1970: 1_750_000_000)
+        for raw in [try json(sidecar), second, nil] {
+            DNGMetadata.forceInPlace = false
+            XCTAssertTrue(try DNGMetadata.write(raw, to: cloned, now: now))
+            DNGMetadata.forceInPlace = true
+            XCTAssertTrue(try DNGMetadata.write(raw, to: placed, now: now))
+            XCTAssertEqual(try Data(contentsOf: placed), try Data(contentsOf: cloned))
+            XCTAssertEqual(try dates(placed).0, Date(timeIntervalSince1970: 1_700_000_000))
+            XCTAssertEqual(try dates(placed).1, Date(timeIntervalSince1970: 1_700_000_100))
+            XCTAssertEqual(try DNGMetadata.sidecar(of: placed), raw)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DNGMetadata.temporaryURL(for: placed).path), "no copy made")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [], "nothing left in the journal")
+    }
+
+    func testInPlaceWritesTheSameBytesAsThroughACopy() throws {
+        try compare(xmp: nil)
+        try compare(xmp: foreignPacket(rating: "3"))
+        try compare(xmp: foreignPacket(padding: 10))
+    }
+
+    func testAWriteThatFailsIsPutBackAtOnce() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("A.DNG")
+        _ = try makeDNG(at: photo)
+        try setDates(photo)
+        let before = try Data(contentsOf: photo)
+        DNGMetadata.forceInPlace = true
+        // Packet at the end, then the header's pointer: cut after the packet.
+        DNGMetadata.failAfter = (1, true)
+        XCTAssertThrowsError(try DNGMetadata.write(try json(sidecar), to: photo))
+        XCTAssertEqual(try Data(contentsOf: photo), before, "old size, old bytes")
+        XCTAssertEqual(try dates(photo).1, Date(timeIntervalSince1970: 1_700_000_100))
+        XCTAssertFalse(DNGJournal.pending(photo.resolvingSymlinksInPath().path))
+    }
+
+    func testAWriteCutShortIsPutBackFromTheJournal() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("B.DNG")
+        _ = try makeDNG(at: photo, xmp: foreignPacket(rating: "3", padding: 10))
+        try setDates(photo)
+        let before = try Data(contentsOf: photo)
+        DNGMetadata.forceInPlace = true
+        // The packet doesn't fit: it goes at the end, then its entry changes. The disk goes between the two.
+        DNGMetadata.failAfter = (1, false)
+        XCTAssertThrowsError(try DNGMetadata.write(try json(sidecar), to: photo))
+        XCTAssertNotEqual(try Data(contentsOf: photo), before, "left half written")
+        let path = photo.resolvingSymlinksInPath().path
+        XCTAssertTrue(DNGJournal.pending(path))
+
+        // The next launch reads the journal from its folder, and puts the file back before reading it.
+        DNGJournal.reset()
+        DNGMetadata.failAfter = nil
+        XCTAssertEqual(try DNGMetadata.sidecar(of: photo)?["variants"].array.first?["rating"], .number(3))
+        XCTAssertEqual(try Data(contentsOf: photo), before)
+        XCTAssertEqual(try dates(photo).1, Date(timeIntervalSince1970: 1_700_000_100))
+        XCTAssertFalse(DNGJournal.pending(path))
+
+        // And the write goes through after.
+        XCTAssertTrue(try DNGMetadata.write(try json(sidecar), to: photo))
+        XCTAssertEqual(try DNGMetadata.sidecar(of: photo), try json(sidecar))
+    }
+
+    func testRecoverAllPutsBackEveryFileWhoseDiskIsThere() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("C.DNG")
+        _ = try makeDNG(at: photo)
+        let before = try Data(contentsOf: photo)
+        DNGMetadata.forceInPlace = true
+        DNGMetadata.failAfter = (2, false)
+        XCTAssertThrowsError(try DNGMetadata.write(try json(sidecar), to: photo))
+        DNGMetadata.failAfter = nil
+        DNGJournal.reset()
+        DNGJournal.recoverAll()
+        XCTAssertEqual(try Data(contentsOf: photo), before)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: journal.path), [])
+    }
+
+    func testOnTheStartupDiskWritesGoThroughAClone() {
+        XCTAssertFalse(DNGMetadata.writesInPlace(FileManager.default.temporaryDirectory))
+    }
+
+    /// The network's bytes in and out so far, on every interface.
+    private func traffic() -> (in: UInt64, out: UInt64) {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0 else { return (0, 0) }
+        defer { freeifaddrs(list) }
+        var total: (in: UInt64, out: UInt64) = (0, 0)
+        var item = list
+        while let entry = item?.pointee {
+            if entry.ifa_addr?.pointee.sa_family == UInt8(AF_LINK), let data = entry.ifa_data?.assumingMemoryBound(to: if_data.self).pointee,
+               String(cString: entry.ifa_name).hasPrefix("en") {
+                total.in += UInt64(data.ifi_ibytes); total.out += UInt64(data.ifi_obytes)
+            }
+            item = entry.ifa_next
+        }
+        return total
+    }
+
+    /// Bytes and time of a save into a real DNG (`QLICK_TEST_DNG`) copied into a scratch folder on a share
+    /// (`QLICK_NAS_BENCH_DIR`), through a copy and in place. The copy is removed after.
+    func testSaveOnAShareMeasured() throws {
+        let environment = ProcessInfo.processInfo.environment
+        guard let source = environment["QLICK_TEST_DNG"], let folder = environment["QLICK_NAS_BENCH_DIR"] else {
+            throw XCTSkip("QLICK_TEST_DNG and QLICK_NAS_BENCH_DIR not set")
+        }
+        let photo = URL(fileURLWithPath: folder).appendingPathComponent("bench-\(UUID().uuidString.prefix(8)).DNG")
+        try FileManager.default.copyItem(at: URL(fileURLWithPath: source), to: photo)
+        defer { try? FileManager.default.removeItem(at: photo) }
+        var raw = try json(sidecar)
+        var report = "DNG \((try FileManager.default.attributesOfItem(atPath: photo.path)[.size] as? Int ?? 0) / 1_000_000) MB\n"
+        // A copy through a hidden name is refused by some shares: what it costs is measured with a name in view,
+        // the copy and the check byte for byte, as a write through a copy makes them.
+        for _ in 0..<2 {
+            let copy = URL(fileURLWithPath: folder).appendingPathComponent("bench-copy-\(UUID().uuidString.prefix(8)).DNG")
+            let before = traffic(), start = Date()
+            let copied = copyfile(photo.path, copy.path, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_CLONE))
+            if copied == 0 { try? DNGMetadata.verify(original: photo, copy: copy, unchanged: (try? Data(contentsOf: photo, options: .alwaysMapped).count) ?? 0, except: []) }
+            let seconds = Date().timeIntervalSince(start), after = traffic()
+            unlink(copy.path)
+            report += "copy + check (as through a copy): \(String(format: "%.3f", seconds)) s, in \((after.in - before.in) / 1000) kB, out \((after.out - before.out) / 1000) kB\n"
+        }
+        DNGMetadata.forceInPlace = false
+        let hidden = (try? DNGMetadata.write(raw, to: photo)) == nil
+        report += "write through a hidden copy: \(hidden ? "refused by the share" : "made")\n"
+        DNGMetadata.forceInPlace = true
+        for index in 0..<4 {
+            raw["variants"] = .array([try json(#"{"id":"v1","rating":\#(index + 1)}"#)])
+            let before = traffic(), start = Date()
+            XCTAssertTrue(try DNGMetadata.write(raw, to: photo))
+            let seconds = Date().timeIntervalSince(start), after = traffic()
+            report += "save in place: \(String(format: "%.3f", seconds)) s, in \((after.in - before.in) / 1000) kB, out \((after.out - before.out) / 1000) kB\n"
+        }
+        // A read of the XMP of a file the lab hasn't seen.
+        let other = URL(fileURLWithPath: folder).appendingPathComponent("bench-read-\(UUID().uuidString.prefix(8)).DNG")
+        try FileManager.default.copyItem(at: photo, to: other)
+        defer { try? FileManager.default.removeItem(at: other) }
+        let before = traffic(), start = Date()
+        XCTAssertEqual(try DNGMetadata.sidecar(of: other), raw)
+        let after = traffic()
+        report += "read XMP: \(String(format: "%.3f", Date().timeIntervalSince(start))) s, in \((after.in - before.in) / 1000) kB\n"
+        print(report)
+        try report.write(toFile: (environment["QLICK_BENCH_REPORT"] ?? NSTemporaryDirectory() + "dng-save-bench.txt"), atomically: true, encoding: .utf8)
+    }
+
+    func testOneReadTakesTheHeadAndPacket() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("D.DNG")
+        _ = try makeDNG(at: photo, xmp: foreignPacket(rating: "3"))
+        let fd = open(photo.path, O_RDONLY); defer { close(fd) }
+        let head = try DNGMetadata.head(fd)
+        let layout = try DNGMetadata.layout(fd, head: head)
+        XCTAssertEqual(layout, try DNGMetadata.layout(fd))
+        XCTAssertEqual(try DNGMetadata.packet(fd, layout, head: head), try DNGMetadata.packet(fd, layout))
+    }
+}

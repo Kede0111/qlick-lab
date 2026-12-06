@@ -94,6 +94,24 @@ enum DNGMetadata {
         }
     }
 
+    /// How much of a DNG's start one read takes: its header, first directory and, most often, its XMP packet. On a
+    /// share each read is a trip over the network, so the rest is read only when it lies further on.
+    static let headLength = 128 * 1024
+
+    /// The file's first `headLength` bytes (fewer when it's shorter), in one read.
+    static func head(_ fd: Int32) throws -> [UInt8] {
+        var buffer = [UInt8](repeating: 0, count: headLength)
+        let read = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress, headLength, 0) }
+        guard read >= 0 else { throw EngineError(message: String(cString: strerror(errno))) }
+        return Array(buffer.prefix(read))
+    }
+
+    /// `count` bytes at `offset`, from `head` when they lie in it.
+    static func read(_ fd: Int32, at offset: Int, count: Int, head: [UInt8]?) throws -> [UInt8] {
+        if let head, offset >= 0, offset + count <= head.count { return Array(head[offset..<offset + count]) }
+        return try read(fd, at: offset, count: count)
+    }
+
     static func read(_ fd: Int32, at offset: Int, count: Int) throws -> [UInt8] {
         var buffer = [UInt8](repeating: 0, count: count)
         let read = buffer.withUnsafeMutableBytes { pread(fd, $0.baseAddress, count, off_t(offset)) }
@@ -106,12 +124,12 @@ enum DNGMetadata {
         guard written == bytes.count else { throw EngineError(message: String(cString: strerror(errno))) }
     }
 
-    static func layout(_ fd: Int32) throws -> Layout {
+    static func layout(_ fd: Int32, head: [UInt8]? = nil) throws -> Layout {
         var info = stat()
         guard fstat(fd, &info) == 0 else { throw EngineError(message: String(cString: strerror(errno))) }
         let size = Int(info.st_size)
         guard size >= 16 else { throw Unsupported(reason: "it isn’t a DNG") }
-        let header = try read(fd, at: 0, count: 8)
+        let header = try read(fd, at: 0, count: 8, head: head)
         let little: Bool
         switch (header[0], header[1], header[2], header[3]) {
         case (0x49, 0x49, 0x2A, 0x00): little = true
@@ -121,9 +139,9 @@ enum DNGMetadata {
         var layout = Layout(little: little, size: size, ifd0: 0, entries: [], next: [])
         layout.ifd0 = Int(layout.u32(header[4..<8]))
         guard layout.ifd0 >= 8, layout.ifd0 + 2 <= size else { throw Unsupported(reason: "its first directory is out of place") }
-        let count = Int(layout.u16(try read(fd, at: layout.ifd0, count: 2)[...]))
+        let count = Int(layout.u16(try read(fd, at: layout.ifd0, count: 2, head: head)[...]))
         guard count > 0, count < 1000, layout.ifd0 + 2 + count * 12 + 4 <= size else { throw Unsupported(reason: "its first directory is damaged") }
-        let table = try read(fd, at: layout.ifd0 + 2, count: count * 12 + 4)
+        let table = try read(fd, at: layout.ifd0 + 2, count: count * 12 + 4, head: head)
         for index in 0..<count {
             let raw = Array(table[index * 12..<index * 12 + 12])
             layout.entries.append(Layout.Entry(tag: layout.u16(raw[0..<2]), type: layout.u16(raw[2..<4]), count: layout.u32(raw[4..<8]),
@@ -137,10 +155,10 @@ enum DNGMetadata {
     }
 
     /// The DNG's XMP packet; nil when it has none.
-    static func packet(_ fd: Int32, _ layout: Layout) throws -> Data? {
+    static func packet(_ fd: Int32, _ layout: Layout, head: [UInt8]? = nil) throws -> Data? {
         guard let xmp = layout.xmp else { return nil }
         guard xmp.count <= 16 * 1024 * 1024 else { throw Unsupported(reason: "its XMP is too large") }
-        return Data(try read(fd, at: Int(xmp.value), count: Int(xmp.count)))
+        return Data(try read(fd, at: Int(xmp.value), count: Int(xmp.count), head: head))
     }
 
     // MARK: XMP
@@ -365,19 +383,28 @@ enum DNGMetadata {
     /// The sidecar a DNG holds, as `SidecarStore` reads a `.qlick` file; nil
     /// when it holds nothing of the lab's or isn't a DNG the lab can read.
     static func sidecar(of photo: URL) throws -> JSONValue? {
+        // A write cut short is put back before the file is read.
+        if DNGJournal.anyPending {
+            let file = photo.resolvingSymlinksInPath().path
+            if DNGJournal.pending(file), !DNGJournal.recover(file) { return nil }
+        }
+        // Known already: one look at the file, no opening it (each is a trip over the network on a share).
+        var info = stat()
+        guard stat(photo.path, &info) == 0 else { return nil }
+        let key = photo.labStandardized.path
+        cache.lock.lock()
+        if let cached = cache.entries[key], cached.signature == signature(info) { cache.lock.unlock(); return try cached.value.get() }
+        cache.lock.unlock()
         let fd = open(photo.path, O_RDONLY)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
-        var info = stat()
         guard fstat(fd, &info) == 0 else { return nil }
-        let key = photo.labStandardized.path, signature = signature(info)
-        cache.lock.lock()
-        if let cached = cache.entries[key], cached.signature == signature { cache.lock.unlock(); return try cached.value.get() }
-        cache.lock.unlock()
+        let signature = signature(info)
         let value: Result<JSONValue?, PhotoSidecar.Problem>
         do {
-            let layout = try layout(fd)
-            let managed = try packet(fd, layout).map(managed(in:)) ?? Managed()
+            let head = try head(fd)
+            let layout = try layout(fd, head: head)
+            let managed = try packet(fd, layout, head: head).map(managed(in:)) ?? Managed()
             value = .success(try sidecar(from: managed))
         } catch let problem as PhotoSidecar.Problem {
             value = .failure(problem)
@@ -391,6 +418,7 @@ enum DNGMetadata {
         return try value.get()
     }
 
+
     // MARK: Writing
 
     /// The hidden copy a write goes through, which folder scans and the watcher skip.
@@ -398,15 +426,96 @@ enum DNGMetadata {
         photo.deletingLastPathComponent().appendingPathComponent(".\(photo.lastPathComponent).qlick-tmp")
     }
 
+    /// Whether a write into `file` goes in the file itself rather than through a copy: on a share on the network,
+    /// where a copy is the whole photograph sent over the wire, and on a disk that can't clone a file (exFAT, HFS),
+    /// where it is the whole photograph written again.
+    static func writesInPlace(_ file: URL) -> Bool {
+        #if DEBUG
+        if let forced = forceInPlace { return forced }
+        #endif
+        var info = Darwin.statfs()
+        if statfs(file.path, &info) == 0, info.f_flags & UInt32(MNT_LOCAL) == 0 { return true }
+        return (try? file.resourceValues(forKeys: [.volumeSupportsFileCloningKey]))?.volumeSupportsFileCloning != true
+    }
+
+    #if DEBUG
+    /// For the tests: every write in place (true) or through a copy (false), whatever the disk.
+    nonisolated(unsafe) static var forceInPlace: Bool?
+    /// For the tests: a write in place stops after this many pieces are written, as a share that drops; `restores`
+    /// says whether the old bytes can be put back at once (false: the disk is gone, the journal stays).
+    nonisolated(unsafe) static var failAfter: (pieces: Int, restores: Bool)?
+    #endif
+
+    /// What a write changes: the bytes written and where, the ranges of the original file they change (what
+    /// lies past its end isn't the original's), and the file's size after.
+    struct Plan: Equatable {
+        struct Piece: Equatable { var at: Int; var bytes: [UInt8] }
+        var pieces: [Piece] = []
+        var changed: [Range<Int>] = []
+        var size: Int
+    }
+
+    /// The packet rewritten in its own place when it fits, so the file keeps its size; otherwise at the end of the
+    /// file, with only its directory entry changed (or a new first directory, when the file had no XMP).
+    static func plan(_ layout: Layout, body: Data) throws -> Plan {
+        var plan = Plan(size: layout.size)
+        func put(_ bytes: [UInt8], at offset: Int) {
+            plan.pieces.append(Plan.Piece(at: offset, bytes: bytes))
+            plan.size = max(plan.size, offset + bytes.count)
+        }
+        if let xmp = layout.xmp, let fitted = padded(body, to: Int(xmp.count)) {
+            put(Array(fitted), at: Int(xmp.value))
+            plan.changed.append(Int(xmp.value)..<Int(xmp.value) + Int(xmp.count))
+            return plan
+        }
+        // At the end of the file, word aligned, with room to grow in place.
+        var end = layout.size
+        if end % 2 == 1 { put([0], at: end); end += 1 }
+        guard let fitted = padded(body, to: body.count + 32 + padding), end + fitted.count < Int(UInt32.max) else {
+            throw Unsupported(reason: "it is too large")
+        }
+        put(Array(fitted), at: end)
+        var after = end + fitted.count
+        if let xmp = layout.xmp {
+            put(layout.bytes32(UInt32(fitted.count)) + layout.bytes32(UInt32(end)), at: xmp.at + 4)
+            plan.changed.append(xmp.at + 4..<xmp.at + 12)
+        } else {
+            // A new first directory with the XMP entry, written after the packet.
+            if after % 2 == 1 { put([0], at: after); after += 1 }
+            let entry = layout.bytes16(700) + layout.bytes16(7) + layout.bytes32(UInt32(fitted.count)) + layout.bytes32(UInt32(end))
+            var raws = layout.entries.map(\.raw)
+            let index = layout.entries.firstIndex { $0.tag > 700 } ?? raws.count
+            raws.insert(entry, at: index)
+            put(layout.bytes16(UInt16(raws.count)) + raws.flatMap { $0 } + layout.next, at: after)
+            put(layout.bytes32(UInt32(after)), at: 4)
+            plan.changed.append(4..<8)
+        }
+        return plan
+    }
+
+    static func sync(_ fd: Int32) throws {
+        guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else { throw EngineError(message: String(cString: strerror(errno))) }
+    }
+
+    /// Sets the open file's creation and modification dates.
+    static func setDates(_ fd: Int32, created: timespec, modified: timespec) throws {
+        var times = [created, modified]
+        try times.withUnsafeMutableBytes { buffer in
+            var list = attrlist(bitmapcount: u_short(ATTR_BIT_MAP_COUNT), reserved: 0,
+                                commonattr: attrgroup_t(ATTR_CMN_CRTIME | ATTR_CMN_MODTIME), volattr: 0, dirattr: 0, fileattr: 0, forkattr: 0)
+            guard fsetattrlist(fd, &list, buffer.baseAddress, buffer.count, 0) == 0 else {
+                throw EngineError(message: String(cString: strerror(errno)))
+            }
+        }
+    }
+
     /// Writes `raw` into the DNG's XMP (removes the lab's fields for nil).
     /// Returns false when the file already says so and is left untouched.
     ///
-    /// The change is made on a copy (an APFS clone, sharing the image's
-    /// blocks), which is checked byte for byte against the original outside
-    /// the XMP before it replaces it with a rename. The packet is rewritten in
-    /// its own place when it fits, so the file keeps its size; otherwise it
-    /// goes at the end of the file and only its directory entry changes. The
-    /// file keeps its creation and modification dates.
+    /// On a disk that clones files (APFS), the change is made on a copy (a clone, sharing the image's blocks), which
+    /// is checked byte for byte against the original outside the XMP before it replaces it with a rename. Elsewhere
+    /// it is made in the file itself, its old bytes kept on the Mac first (`DNGJournal`) and put back if anything
+    /// goes wrong; only what changed is read back. Either way the file keeps its creation and modification dates.
     @discardableResult static func write(_ raw: JSONValue?, to photo: URL, now: Date = Date()) throws -> Bool {
         // Another app changing the file meanwhile gets one more try.
         do { return try attempt(raw, photo, now) } catch is Changed { return try attempt(raw, photo, now) }
@@ -419,6 +528,8 @@ enum DNGMetadata {
     private static func attempt(_ raw: JSONValue?, _ photo: URL, _ now: Date) throws -> Bool {
         guard isDNG(photo) else { throw Unsupported(reason: "it isn’t a DNG") }
         let file = photo.resolvingSymlinksInPath()
+        // A write cut short before is put back first; while it can't be, the file isn't touched.
+        guard DNGJournal.recover(file.path) else { throw EngineError(message: "\(photo.lastPathComponent) can’t be reached to finish an earlier write.") }
         var before = stat()
         guard lstat(file.path, &before) == 0 else { throw EngineError(message: String(cString: strerror(errno))) }
         guard before.st_mode & S_IFMT == S_IFREG else { throw Unsupported(reason: "it isn’t a regular file") }
@@ -433,74 +544,50 @@ enum DNGMetadata {
         let layout: Layout, old: Data?
         do {
             defer { close(source) }
-            layout = try self.layout(source)
+            let head = try self.head(source)
+            layout = try self.layout(source, head: head)
             guard layout.isDNG else { throw Unsupported(reason: "it isn’t a DNG") }
-            old = try packet(source, layout)
+            old = try packet(source, layout, head: head)
         }
         let current = old.map(managed(in:)) ?? Managed()
         if current.damaged { throw EngineError(message: "\(photo.lastPathComponent) holds edits this version can’t read; they are left as they are.") }
         let wanted = standard(for: raw)
         if current.sidecar == raw, (current.rating ?? 0, current.pick ?? 0) == wanted { return false }
-        let body = try updated(old, raw: raw, now: now)
+        let plan = try self.plan(layout, body: try updated(old, raw: raw, now: now))
+        let expected = Managed(sidecar: raw, rating: wanted.rating, pick: wanted.pick)
+        if writesInPlace(file) {
+            try inPlace(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected)
+        } else {
+            try throughCopy(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected)
+        }
+        return true
+    }
 
-        // The copy, changed and checked.
+    private static func throughCopy(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
         let temporary = temporaryURL(for: file)
         unlink(temporary.path)
         guard copyfile(file.path, temporary.path, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_CLONE)) == 0 else {
-            throw EngineError(message: String(cString: strerror(errno)))
+            let reason = String(cString: strerror(errno))
+            // A copy refused half way leaves an empty file behind.
+            unlink(temporary.path)
+            throw EngineError(message: reason)
         }
         var renamed = false
         defer { if !renamed { unlink(temporary.path) } }
         let fd = open(temporary.path, O_RDWR)
         guard fd >= 0 else { throw EngineError(message: String(cString: strerror(errno))) }
-        var changed: [Range<Int>] = []
         do {
             defer { close(fd) }
             guard try self.layout(fd) == layout else { throw Changed() }
-            if let xmp = layout.xmp, let fitted = padded(body, to: Int(xmp.count)) {
-                try write(fd, Array(fitted), at: Int(xmp.value))
-                changed.append(Int(xmp.value)..<Int(xmp.value) + Int(xmp.count))
-            } else {
-                // At the end of the file, word aligned, with room to grow in place.
-                var end = layout.size
-                if end % 2 == 1 { try write(fd, [0], at: end); end += 1 }
-                guard let fitted = padded(body, to: body.count + 32 + padding), end + fitted.count < Int(UInt32.max) else {
-                    throw Unsupported(reason: "it is too large")
-                }
-                try write(fd, Array(fitted), at: end)
-                var after = end + fitted.count
-                if let xmp = layout.xmp {
-                    try write(fd, layout.bytes32(UInt32(fitted.count)) + layout.bytes32(UInt32(end)), at: xmp.at + 4)
-                    changed.append(xmp.at + 4..<xmp.at + 12)
-                } else {
-                    // A new first directory with the XMP entry, written after the packet.
-                    if after % 2 == 1 { try write(fd, [0], at: after); after += 1 }
-                    let entry = layout.bytes16(700) + layout.bytes16(7) + layout.bytes32(UInt32(fitted.count)) + layout.bytes32(UInt32(end))
-                    var raws = layout.entries.map(\.raw)
-                    let index = layout.entries.firstIndex { $0.tag > 700 } ?? raws.count
-                    raws.insert(entry, at: index)
-                    let directory = layout.bytes16(UInt16(raws.count)) + raws.flatMap { $0 } + layout.next
-                    try write(fd, directory, at: after)
-                    try write(fd, layout.bytes32(UInt32(after)), at: 4)
-                    changed.append(4..<8)
-                }
-            }
-            guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else { throw EngineError(message: String(cString: strerror(errno))) }
-            try verify(original: file, copy: temporary, unchanged: layout.size, except: changed)
+            for piece in plan.pieces { try write(fd, piece.bytes, at: piece.at) }
+            try sync(fd)
+            try verify(original: file, copy: temporary, unchanged: layout.size, except: plan.changed)
             let written = try self.layout(fd)
-            guard managed(in: try packet(fd, written) ?? Data()) == Managed(sidecar: raw, rating: wanted.rating, pick: wanted.pick) else {
+            guard managed(in: try packet(fd, written) ?? Data()) == expected else {
                 throw EngineError(message: "The XMP written into \(photo.lastPathComponent) didn’t read back the same, so the photograph was left as it was.")
             }
-        }
-
-        // The photograph's own dates, then the swap, unless it changed meanwhile.
-        var times = [before.st_birthtimespec, before.st_mtimespec]
-        try times.withUnsafeMutableBytes { buffer in
-            var list = attrlist(bitmapcount: u_short(ATTR_BIT_MAP_COUNT), reserved: 0,
-                                commonattr: attrgroup_t(ATTR_CMN_CRTIME | ATTR_CMN_MODTIME), volattr: 0, dirattr: 0, fileattr: 0, forkattr: 0)
-            guard setattrlist(temporary.path, &list, buffer.baseAddress, buffer.count, 0) == 0 else {
-                throw EngineError(message: String(cString: strerror(errno)))
-            }
+            // The photograph's own dates, then the swap, unless it changed meanwhile.
+            try setDates(fd, created: before.st_birthtimespec, modified: before.st_mtimespec)
         }
         var now = stat()
         guard lstat(file.path, &now) == 0, signature(now) == signature(before) else { throw Changed() }
@@ -508,7 +595,73 @@ enum DNGMetadata {
         renamed = true
         let folder = open(file.deletingLastPathComponent().path, O_RDONLY)
         if folder >= 0 { fsync(folder); close(folder) }
-        return true
+    }
+
+    /// The write made in the file itself: its old bytes kept on the Mac, the new ones written and synced, read back
+    /// (only what changed, and the packet as the lab reads it), the dates put back. Anything wrong puts the old
+    /// bytes back; a disk gone meanwhile has them put back when it returns (`DNGJournal.recover`).
+    private static func inPlace(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
+        let fd = open(file.path, O_RDWR)
+        guard fd >= 0 else { throw EngineError(message: String(cString: strerror(errno))) }
+        defer { close(fd) }
+        var opened = stat()
+        guard fstat(fd, &opened) == 0, signature(opened) == signature(before) else { throw Changed() }
+        // What goes over the original, as it is now.
+        var pieces: [DNGJournal.Piece] = []
+        for piece in plan.pieces where piece.at < layout.size {
+            let count = min(piece.bytes.count, layout.size - piece.at)
+            pieces.append(DNGJournal.Piece(at: piece.at, bytes: Data(try read(fd, at: piece.at, count: count))))
+        }
+        let entry = DNGJournal.Entry(path: file.path, size: layout.size, newSize: plan.size,
+                                     created: [before.st_birthtimespec.tv_sec, before.st_birthtimespec.tv_nsec],
+                                     modified: [before.st_mtimespec.tv_sec, before.st_mtimespec.tv_nsec], pieces: pieces)
+        try DNGJournal.save(entry)
+        do {
+            // The last look before the first byte changes: another app's write wins, and this one tries again.
+            var now = stat()
+            guard fstat(fd, &now) == 0, signature(now) == signature(before) else { throw Changed() }
+            for (index, piece) in plan.pieces.enumerated() {
+                try stopForTests(at: index)
+                try write(fd, piece.bytes, at: piece.at)
+            }
+            // The dates with the bytes, and one sync for both: on a share each is a wait for the server's disk.
+            try setDates(fd, created: before.st_birthtimespec, modified: before.st_mtimespec)
+            try sync(fd)
+            // Read back from the disk, not from what the Mac kept of it.
+            _ = fcntl(fd, F_NOCACHE, 1)
+            for piece in plan.pieces where try read(fd, at: piece.at, count: piece.bytes.count) != piece.bytes {
+                throw EngineError(message: "Writing into \(photo.lastPathComponent) didn’t read back the same, so it was put back as it was.")
+            }
+            var after = stat()
+            guard fstat(fd, &after) == 0, Int(after.st_size) == plan.size else {
+                throw EngineError(message: "\(photo.lastPathComponent) didn’t keep the size it was written with, so it was put back as it was.")
+            }
+            let written = try self.layout(fd)
+            guard managed(in: try packet(fd, written) ?? Data()) == expected else {
+                throw EngineError(message: "The XMP written into \(photo.lastPathComponent) didn’t read back the same, so it was put back as it was.")
+            }
+        } catch is Changed {
+            // Nothing was written yet.
+            DNGJournal.remove(file.path)
+            throw Changed()
+        } catch is Vanished {
+            throw EngineError(message: "The disk of \(photo.lastPathComponent) stopped answering; it will be put back as it was when it returns.")
+        } catch {
+            if (try? DNGJournal.restore(entry, into: fd)) != nil { DNGJournal.remove(file.path) }
+            throw error
+        }
+        DNGJournal.remove(file.path)
+    }
+
+    /// For the tests: the disk went away mid-write, so nothing can be put back now.
+    private struct Vanished: Error {}
+
+    @inline(__always) private static func stopForTests(at index: Int) throws {
+        #if DEBUG
+        guard let fail = failAfter, index == fail.pieces else { return }
+        if !fail.restores { throw Vanished() }
+        throw EngineError(message: "The disk stopped answering.")
+        #endif
     }
 
     /// Throws unless `copy`'s first `length` bytes are `original`'s, outside `ranges`.

@@ -240,15 +240,28 @@ extension EditorModel {
         return PhotoSidecar.encodeEdits(saved, matchSolved: solved, table: table)
     }
 
-    /// Writes the open photograph's sidecar 1 s after the last edit.
+    /// Writes the open photograph's sidecar 1 s after the last edit. On a share on the network, 10 s after, or
+    /// sooner when the photograph changes or closes, the window or the app goes to the background, or the lab quits;
+    /// meanwhile each change is kept on the Mac (`PendingEdits`), so a lab that stops loses none.
     func scheduleSidecarWrite() {
-        guard photoSidecar != nil, !closing else { return }
+        guard let context = photoSidecar, !closing else { return }
         sidecarWrite?.cancel()
+        let waits = PendingEdits.waits(context.photo)
+        if waits {
+            // Back to what the sidecar holds: nothing waits.
+            if let send = sidecarPatchToSend() { PendingEdits.keep(send.patch, for: send.photo) } else { PendingEdits.forget(context.photo) }
+        }
         sidecarWrite = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(1))
+            try? await Task.sleep(for: waits ? PendingEdits.delay : PendingEdits.localDelay)
             guard !Task.isCancelled else { return }
             self?.flushSidecar()
         }
+    }
+
+    /// Writes now what waits for the open photograph (on a share), as the window or the app goes to the background.
+    func flushWaitingSidecar() {
+        guard sidecarWrite != nil, let context = photoSidecar, PendingEdits.waits(context.photo) else { return }
+        flushSidecar()
     }
 
     /// The edits the open photograph's sidecar would be sent now: once the
@@ -273,15 +286,8 @@ extension EditorModel {
     /// Back where it started, edits this visit saved are removed again.
     @discardableResult func flushSidecar() -> Task<Void, Never>? {
         sidecarWrite?.cancel(); sidecarWrite = nil
-        guard sidecarsEnabled, let sidecars, sidecars.writes, var context = photoSidecar, context.blocked == nil, !context.awaitingCatalog,
-              context.photo == source, hasCatalog, !closing, let edits = sidecarEditsToSend(context) else { return nil }
-        let photo = context.photo
-        let known: [String: [JSONValue]]
-        if let data = sidecarLookup?.data, let table = try? SidecarDefaults.load(version: context.defaultsVersion, data: data) {
-            known = ["params": [table.params, defaults], "crop": [table.crop], "border": [table.border]]
-        } else { return nil }
-        sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: edits, known: known,
-                                      defaultsVersion: context.defaultsVersion, app: Self.appVersion), for: photo)
+        guard let sidecars, var context = photoSidecar, let (photo, patch, edits) = sidecarPatchToSend().map({ ($0.photo, $0.patch, $0.edits) }) else { return nil }
+        sidecars.enqueue(patch, for: photo)
         var summary = library.summary(for: photo)
         summary.edited = edits != nil
         library.set(summary, for: photo)
@@ -290,10 +296,24 @@ extension EditorModel {
         context.written = edits; context.migrating = false
         context.exists = edits != nil || summary.rating > 0 || summary.flag != nil || !summary.words.isEmpty
         photoSidecar = context
+        let waited = PendingEdits.waits(photo)
         return Task { [weak self] in
             let failures = await sidecars.flush()
             for (failed, reason) in failures { self?.sidecarFailed(failed, reason) }
+            // Kept on the Mac until written: a write that failed for a passing reason stays queued, and kept.
+            if waited, !sidecars.isPending(photo) { PendingEdits.written(patch, for: photo) }
         }
+    }
+
+    /// The change the open photograph's sidecar would be sent now, and its edits; nil when there's none to send.
+    func sidecarPatchToSend() -> (photo: URL, patch: SidecarPatch, edits: JSONValue?)? {
+        guard sidecarsEnabled, let sidecars, sidecars.writes, let context = photoSidecar, context.blocked == nil, !context.awaitingCatalog,
+              context.photo == source, hasCatalog, !closing, let edits = sidecarEditsToSend(context) else { return nil }
+        guard let data = sidecarLookup?.data, let table = try? SidecarDefaults.load(version: context.defaultsVersion, data: data) else { return nil }
+        let known: [String: [JSONValue]] = ["params": [table.params, defaults], "crop": [table.crop], "border": [table.border]]
+        let patch = SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: edits, known: known,
+                                 defaultsVersion: context.defaultsVersion, app: Self.appVersion)
+        return (context.photo, patch, edits)
     }
 
     /// Writes the open photograph's last edits and everything still waiting,
