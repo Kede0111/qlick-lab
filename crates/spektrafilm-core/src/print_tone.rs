@@ -35,12 +35,6 @@ pub struct PrintToneParams {
     pub shadows: f64,
     #[serde(default)]
     pub highlights: f64,
-    /// The app sets Contrast and Brightness from the print meter
-    /// ([`PrintMeter`]) while these are on; the render reads the sliders.
-    #[serde(default)]
-    pub auto_contrast: bool,
-    #[serde(default)]
-    pub auto_brightness: bool,
 }
 
 fn default_mode() -> String {
@@ -55,8 +49,6 @@ impl Default for PrintToneParams {
             brightness: 0.0,
             shadows: 0.0,
             highlights: 0.0,
-            auto_contrast: false,
-            auto_brightness: false,
         }
     }
 }
@@ -327,11 +319,13 @@ impl ToneTable {
     }
 }
 
-/// What the print meter proposes for Auto Contrast and Auto Brightness.
+/// What the print meter proposes for Auto, as a printer sets the enlarger
+/// after reading a negative: the paper's grade (Contrast) and the change of
+/// exposure time, in stops (less time prints lighter on a negative paper).
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct PrintMeter {
     pub contrast: f64,
-    pub brightness: f64,
+    pub exposure_stops: f64,
 }
 
 /// Cells of the meter, on the long edge.
@@ -371,22 +365,22 @@ pub fn meter_cells(image: &ImageBuf) -> ImageBuf {
 const TEXTURE: f64 = 0.05;
 
 /// The print meter on the paper's log exposure of each cell (`log_paper`,
-/// the mean of its three channels is read). Only textured areas vote: a 2×2
-/// group of cells whose values differ by more than [`TEXTURE`]; if fewer than
-/// 5 % of the groups do, every cell votes. Of the votes: the lightest (2nd
-/// percentile), the darkest (98th) and the middle (the average of the 5–95 %
-/// window's mean and its midpoint). Auto Contrast picks the grade that lays
-/// the textured range between 7 % and 93 % lightness: softer as far as it
-/// takes, harder only a third of the way. Auto Brightness brings the middle
-/// 40 % of the way to mid-grey, at most 0.3 in log exposure. `contrast` is
-/// the grade Brightness reckons with when Auto Contrast is off.
-pub fn meter(
-    log_paper: &ImageBuf,
-    curves: &[[f64; 3]],
-    log_exposure: &[f64],
-    contrast: f64,
-    auto_contrast: bool,
-) -> Option<PrintMeter> {
+/// the mean of its three channels is read), as a printer reads a negative
+/// before the first test strip.
+///
+/// The grade: only textured areas vote (a 2×2 group of cells whose values
+/// differ by more than [`TEXTURE`]; if fewer than 5 % of the groups do,
+/// every cell votes), and the grade lays their range, 2nd to 98th
+/// percentile, between 7 % and 93 % lightness: softer as far as it takes,
+/// harder half the way, up to a slope of 1.4, so a flat negative gets
+/// visibly more contrast without turning hard.
+///
+/// The time: the whole frame's key (the mean of its 5–95 % window,
+/// sky included) is brought 60 % of the way to mid-grey, at most 1.5 stops
+/// of time, and never so far that the frame's lightest 2 % pass 95 %
+/// lightness or its darkest 2 % pass 5 %: a night or low-key frame keeps
+/// its mood, a high-key one its whites.
+pub fn meter(log_paper: &ImageBuf, curves: &[[f64; 3]], log_exposure: &[f64]) -> Option<PrintMeter> {
     let (w, h) = (log_paper.width as usize, log_paper.height as usize);
     let values: Vec<f64> =
         log_paper.data.chunks_exact(3).map(|p| (to_f64(p[0]) + to_f64(p[1]) + to_f64(p[2])) / 3.0).collect();
@@ -407,53 +401,64 @@ pub fn meter(
         }
     }
     let everyone = groups == 0 || (textured as f64) < 0.05 * groups as f64;
-    let mut voted: Vec<f64> =
-        values.iter().zip(&votes).filter(|(v, vote)| v.is_finite() && (everyone || **vote)).map(|(v, _)| *v).collect();
-    if voted.is_empty() {
+    let sorted = |keep: &dyn Fn(usize) -> bool| {
+        let mut v: Vec<f64> = values.iter().enumerate().filter(|&(i, v)| v.is_finite() && keep(i)).map(|(_, v)| *v).collect();
+        v.sort_by(f64::total_cmp);
+        v
+    };
+    let voted = sorted(&|i| everyone || votes[i]);
+    let all = sorted(&|_| true);
+    if voted.is_empty() || all.is_empty() {
         return None;
     }
-    voted.sort_by(f64::total_cmp);
-    let pick = |q: f64| {
-        let at = q * (voted.len() - 1) as f64;
+    let pick = |v: &[f64], q: f64| {
+        let at = q * (v.len() - 1) as f64;
         let i = at.floor() as usize;
-        voted[i] + (voted[(i + 1).min(voted.len() - 1)] - voted[i]) * at.fract()
+        v[i] + (v[(i + 1).min(v.len() - 1)] - v[i]) * at.fract()
     };
-    let (lightest, darkest) = (pick(0.02), pick(0.98));
-    let (low, high) = (pick(0.05), pick(0.95));
-    let window: Vec<f64> = voted.iter().copied().filter(|v| (low..=high).contains(v)).collect();
-    let window_mean = if window.is_empty() { (low + high) / 2.0 } else { window.iter().sum::<f64>() / window.len() as f64 };
-    let middle = (window_mean + (low + high) / 2.0) / 2.0;
 
     let scale = PaperScale::new(curves)?;
     let mean: Vec<[f64; 3]> = curves.iter().map(|r| [(r[0] + r[1] + r[2]) / 3.0; 3]).collect();
     let lightness_at = |x: f64, slope: f64| scale.lightness(interp(log_exposure, &mean, 0, x * slope));
-
-    // The log exposures where the ungraded paper prints 93 % and 7 %.
+    // Lightness falls with exposure on a negative paper.
     let positive_paper = lightness_at(log_exposure[0], 1.0) < lightness_at(log_exposure[log_exposure.len() - 1], 1.0);
-    let find = |target: f64| {
-        let (mut lo, mut hi) = (log_exposure[0], log_exposure[log_exposure.len() - 1]);
+    // The log exposure where the paper at `slope` prints `target` lightness.
+    let find = |target: f64, slope: f64| {
+        let (mut lo, mut hi) = (log_exposure[0] / slope, log_exposure[log_exposure.len() - 1] / slope);
         for _ in 0..60 {
             let mid = (lo + hi) / 2.0;
-            // Lightness falls with exposure on a negative paper.
-            if (lightness_at(mid, 1.0) > target) != positive_paper { lo = mid } else { hi = mid }
+            if (lightness_at(mid, slope) > target) != positive_paper { lo = mid } else { hi = mid }
         }
         (lo + hi) / 2.0
     };
-    let span = (find(0.07) - find(0.93)).abs();
-    let range = darkest - lightest;
-    let auto_slope = if range > 1e-3 && span > 1e-3 {
+
+    // The grade.
+    let span = (find(0.07, 1.0) - find(0.93, 1.0)).abs();
+    let range = pick(&voted, 0.98) - pick(&voted, 0.02);
+    let slope = if range > 1e-3 && span > 1e-3 {
         let wanted = span / range;
-        if wanted < 1.0 { wanted.max(grade_slope(-100.0)) } else { (1.0 + (wanted - 1.0) / 3.0).min(1.3) }
+        if wanted < 1.0 { wanted.max(grade_slope(-100.0)) } else { (1.0 + (wanted - 1.0) / 2.0).min(1.4) }
     } else {
         1.0
     };
-    let slope = if auto_contrast { auto_slope } else { grade_slope(contrast) };
-    let shift = (-0.4 * middle).clamp(-0.3, 0.3);
-    let lift = lightness_at(middle + shift, slope) - lightness_at(middle, slope);
-    let zones = Zones::new(&scale, interp(log_exposure, &mean, 0, 0.0));
-    let reach = BRIGHTNESS_REACH * zones.brightness(lightness_at(middle, slope)).max(0.5);
-    Some(PrintMeter {
-        contrast: grade_contrast(auto_slope).round(),
-        brightness: (lift / reach * 100.0).clamp(-100.0, 100.0).round(),
-    })
+
+    // The time, at that grade. On a negative paper the lightest tones
+    // had the least exposure.
+    let (low, high) = (pick(&all, 0.05), pick(&all, 0.95));
+    let window: Vec<f64> = all.iter().copied().filter(|v| (low..=high).contains(v)).collect();
+    let key = if window.is_empty() { (low + high) / 2.0 } else { window.iter().sum::<f64>() / window.len() as f64 };
+    let (least, most) = (pick(&all, 0.02), pick(&all, 0.98));
+    let (lightest, darkest) = if positive_paper { (most, least) } else { (least, most) };
+    let mut shift = (-0.6 * key).clamp(-0.45, 0.45);
+    let lighter = |x: f64| if positive_paper { x > 0.0 } else { x < 0.0 };
+    if lighter(shift) {
+        // The lightest tones stop at 95 %.
+        let room = find(0.95, slope) - lightest;
+        shift = if lighter(room) { if positive_paper { shift.min(room) } else { shift.max(room) } } else { 0.0 };
+    } else if shift != 0.0 {
+        // The darkest stop at 5 %.
+        let room = find(0.05, slope) - darkest;
+        shift = if !lighter(room) && room != 0.0 { if positive_paper { shift.max(room) } else { shift.min(room) } } else { 0.0 };
+    }
+    Some(PrintMeter { contrast: grade_contrast(slope).round(), exposure_stops: shift / std::f64::consts::LOG10_2 })
 }

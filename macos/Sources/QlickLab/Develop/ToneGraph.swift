@@ -12,7 +12,7 @@ enum ToneGraphPaths {
     static let gamma = "\(morph).gamma_factor"
     static let fast = "\(morph).gamma_factor_fast"
     static let slow = "\(morph).gamma_factor_slow"
-    static let exposureRange = 0.1...5.0
+    static let exposureRange = 0.1...8.0
     static let gammaRange = 0.5...2.0
 }
 

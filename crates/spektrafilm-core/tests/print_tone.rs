@@ -202,8 +202,9 @@ fn each_control_works_in_its_own_zone() {
     assert!(lightness_change(&highlights, mid_l).abs() < 0.01, "{}", lightness_change(&highlights, mid_l));
 }
 
-/// The meter: a frame with too much range is printed softer; a flat one only
-/// a little harder; a dark middle is brightened, a light one darkened.
+/// The meter: a frame with too much range is printed softer, a flat one
+/// harder; a dense print gets less time, a thin one more, but a night frame
+/// whose lights already print near white keeps its dark.
 #[test]
 fn the_print_meter_grades_and_brightens() {
     let (log_exposure, plain) = curves(&RuntimeParams::default());
@@ -215,16 +216,20 @@ fn the_print_meter_grades_and_brightens() {
     let texture = |x: usize, y: usize| ((x * 7 + y * 13) % 5) as f64 * 0.03;
     let wide = frame(&|x, y| -1.2 + 2.4 * x as f64 / 63.0 + texture(x, y));
     let flat = frame(&|x, y| -0.1 + 0.2 * x as f64 / 63.0 + texture(x, y));
-    let meter = |f: &ImageBuf| print_tone::meter(f, &plain, &log_exposure, 0.0, true).unwrap();
+    let meter = |f: &ImageBuf| print_tone::meter(f, &plain, &log_exposure).unwrap();
     assert!(meter(&wide).contrast < -20.0, "{:?}", meter(&wide));
     let hard = meter(&flat).contrast;
-    assert!(hard > 0.0 && hard <= 50.0, "flat: {hard}");
+    assert!(hard > 30.0 && hard <= 67.0, "flat: {hard}");
 
     let dark = frame(&|x, y| 0.4 + 0.3 * x as f64 / 63.0 + texture(x, y));
     let light = frame(&|x, y| -0.7 + 0.3 * x as f64 / 63.0 + texture(x, y));
-    let off = |f: &ImageBuf| print_tone::meter(f, &plain, &log_exposure, 0.0, false).unwrap().brightness;
-    assert!(off(&dark) > 10.0, "a dense print is brightened: {}", off(&dark));
-    assert!(off(&light) < -10.0, "a thin print is darkened: {}", off(&light));
+    // Less time prints lighter on a negative paper.
+    let stops = |f: &ImageBuf| meter(f).exposure_stops;
+    assert!(stops(&dark) < -0.5, "a dense print gets less time: {}", stops(&dark));
+    assert!(stops(&light) > 0.5, "a thin print gets more: {}", stops(&light));
     let centred = frame(&|x, y| -0.21 + 0.3 * x as f64 / 63.0 + texture(x, y));
-    assert!(off(&centred).abs() < 10.0, "{}", off(&centred));
+    assert!(stops(&centred).abs() < 0.15, "{}", stops(&centred));
+    // Lights near paper white in one frame of twenty.
+    let night = frame(&|x, y| if (x + y * 3) % 20 == 0 { -1.6 } else { 0.4 + 0.3 * x as f64 / 63.0 + texture(x, y) });
+    assert!(stops(&night) > stops(&dark) / 2.0, "night {} dark {}", stops(&night), stops(&dark));
 }

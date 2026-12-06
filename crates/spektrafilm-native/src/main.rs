@@ -161,6 +161,10 @@ enum Command {
         /// whole frame), as without it in the request.
         #[serde(default)]
         region: Option<[f64; 4]>,
+        /// Qlick Lab: read the print meter on this render's metering frame
+        /// (Auto in Tone on the print) and answer with it in `print_meter`.
+        #[serde(default)]
+        print_meter: bool,
     },
     /// A small render of the current source with another film/paper or a
     /// preset, for the stock and preset previews. Independent of the main render: it never replaces the
@@ -1449,6 +1453,7 @@ impl Session {
                 crop,
                 read_long_side,
                 region,
+                print_meter: meter_asked,
             } => {
                 let started = Instant::now();
                 ensure!(
@@ -1600,7 +1605,7 @@ impl Session {
                 // RAW and decoded files are the engine's linear sRGB; manual
                 // pass-through keeps the params' input fields, as 0.8 did.
                 params.io.apply_input_colour(input_colour);
-                if (params.camera.auto_exposure || balance.is_some()) && self.metering.is_none() {
+                if (params.camera.auto_exposure || balance.is_some() || meter_asked) && self.metering.is_none() {
                     self.metering = Some(spektrafilm_core::stages::filming::metering_preview(source));
                 }
                 if balance.is_some() && self.metering.as_ref().is_some_and(is_grey) {
@@ -1699,10 +1704,9 @@ impl Session {
                     let counts = spektrafilm_core::tone_curve::film_histogram(&self.film_stops.as_ref().unwrap().1, ev, 128);
                     json!({"stops": spektrafilm_core::tone_curve::STOPS, "ev": ev, "counts": counts})
                 };
-                // Qlick Lab: the print meter, for Auto Contrast and Auto Brightness on the print, on the
-                // whole frame's metering frame; not while a slider moves.
-                let tone = &params.print_render.tone;
-                let print_meter = ((tone.auto_contrast || tone.auto_brightness) && interactive_scale.is_none_or(|s| s >= 1.0))
+                // Qlick Lab: the print meter, when Auto in Tone on the print asks for it, on the whole frame's
+                // metering frame (at whatever size the canvas shows the frame: the meter reads a coarse grid).
+                let print_meter = meter_asked
                     .then(|| balanced_metering.as_ref().or(self.metering.as_ref()).and_then(|m| pipeline.print_meter(m)))
                     .flatten();
                 let whole_frame = dimensions == photo_dimensions;
@@ -2280,7 +2284,7 @@ mod tests {
                     let rendered = session.handle(Request { id: 1, command: Command::Render {
                         input: input.clone(), source_generation: 1, film: "kodak_gold_200".into(),
                         paper: "kodak_supra_endura".into(), params: Box::new(params.clone()), limit_preview: false,
-                        preview_path: dir.join("render.rgba"), interactive_scale: None, crop: None, read_long_side: None, region: None,
+                        preview_path: dir.join("render.rgba"), interactive_scale: None, crop: None, read_long_side: None, region: None, print_meter: false,
                     } }, &data).unwrap();
                     (rendered["source_width"].as_u64().unwrap() as u32, rendered["source_height"].as_u64().unwrap() as u32)
                 };
@@ -2427,7 +2431,7 @@ mod tests {
         let command = |params: &RuntimeParams, region| Command::Render {
             input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(),
             paper: "kodak_portra_endura".into(), params: Box::new(params.clone()), limit_preview: false,
-            preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region,
+            preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region, print_meter: false,
         };
         for (name, grain, prep) in [("no grain", false, false), ("grain", true, false), ("grain and Prep", true, true)] {
             let mut params = (*params).clone();
@@ -2491,7 +2495,7 @@ mod tests {
         let command = |params: Box<RuntimeParams>| Command::Render {
             input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(),
             paper: "kodak_portra_endura".into(), params, limit_preview: false,
-            preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region: None,
+            preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region: None, print_meter: false,
         };
         let response = session.handle(Request { id: 1, command: command(params.clone()) }, &data).unwrap();
         assert_eq!(response["output_color_space"], "Display P3");
@@ -2532,8 +2536,36 @@ mod tests {
         Command::Render {
             input: input.into(), source_generation: 1, film: "kodak_portra_400".into(),
             paper: "kodak_portra_endura".into(), params: Box::new(params), limit_preview: false,
-            preview_path: preview.into(), interactive_scale, crop, read_long_side: None, region: None,
+            preview_path: preview.into(), interactive_scale, crop, read_long_side: None, region: None, print_meter: false,
         }
+    }
+
+    /// Auto in Tone on the print: a render that asks for the print meter answers with the grade and the time, at
+    /// the canvas's size too; one that doesn't, or a scene-toned one, answers with none.
+    #[test]
+    fn a_render_asked_for_the_print_meter_answers_with_it() {
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let dir = std::env::temp_dir().join(format!("qlick-print-meter-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (input, preview) = (dir.join("input.png"), dir.join("preview.rgba"));
+        let pixels = (0..64 * 48 * 3).map(|i| ((i * 37) % 255) as spektrafilm_math::Scalar / 255.0).collect();
+        spektrafilm_io::save_image(&ImageBuf::from_data(64, 48, pixels), &input, None).unwrap();
+        let mut session = Session::default();
+        let mut meter = |id, mode: &str, asked: bool, interactive_scale: Option<f32>| {
+            let Command::Render { mut params, .. } = render(&input, &preview, None, None, None) else { unreachable!() };
+            params.print_render.tone.mode = mode.into();
+            let command = Command::Render {
+                input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(), paper: "kodak_portra_endura".into(),
+                params, limit_preview: false, preview_path: preview.clone(), interactive_scale, crop: None, read_long_side: None,
+                region: None, print_meter: asked,
+            };
+            session.handle(Request { id, command }, &data).unwrap()["print_meter"].clone()
+        };
+        let read = meter(1, "print", true, Some(0.5));
+        assert!(read["contrast"].is_number() && read["exposure_stops"].is_number(), "{read}");
+        assert!(meter(2, "print", false, None).is_null());
+        assert!(meter(3, "scene", true, None).is_null());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// Show mask isn't written out with the params, so the last render must not
@@ -2552,7 +2584,7 @@ mod tests {
             params.film_render.halation.show_mask = mask;
             let command = Command::Render {
                 input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(), paper: "kodak_portra_endura".into(),
-                params, limit_preview: false, preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region: None,
+                params, limit_preview: false, preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region: None, print_meter: false,
             };
             session.handle(Request { id, command }, &data).unwrap();
             std::fs::read(&preview).unwrap()
@@ -2580,7 +2612,7 @@ mod tests {
             params.settings.serial_grain = false;
             Command::Render {
                 input: input.clone(), source_generation: 1, film: film.into(), paper: "kodak_portra_endura".into(),
-                params, limit_preview: false, preview_path: preview.clone(), interactive_scale, crop: None, read_long_side: None, region: None,
+                params, limit_preview: false, preview_path: preview.clone(), interactive_scale, crop: None, read_long_side: None, region: None, print_meter: false,
             }
         };
         let settled = |quick_first: bool| {
@@ -2620,7 +2652,7 @@ mod tests {
             params.settings.serial_grain = false;
             Command::Render {
                 input: input.clone(), source_generation: 1, film: "kodak_gold_200".into(), paper: "kodak_portra_endura".into(),
-                params, limit_preview: false, preview_path: preview.clone(), interactive_scale, crop: None, read_long_side: None, region: None,
+                params, limit_preview: false, preview_path: preview.clone(), interactive_scale, crop: None, read_long_side: None, region: None, print_meter: false,
             }
         };
         let settled = |decode_first: bool| {
@@ -2699,7 +2731,7 @@ mod tests {
             params.io.upscale_factor = 0.5;
             Command::Render { input: input.clone(), source_generation: 1, film: "kodak_portra_400".into(),
                 paper: "kodak_portra_endura".into(), params, limit_preview: false, preview_path: preview.clone(),
-                interactive_scale: None, crop: None, read_long_side: None, region: None }
+                interactive_scale: None, crop: None, read_long_side: None, region: None, print_meter: false }
         };
         assert!(send(5, mixed).unwrap_err().to_string().contains("factor must be 1"));
         drop(send);

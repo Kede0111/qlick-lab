@@ -40,8 +40,6 @@ enum ControlHelp {
         "print_render.tone.brightness": "Lightens or darkens the print’s mid-tones.",
         "print_render.tone.shadows": "Lightens or darkens the print’s shadows.",
         "print_render.tone.highlights": "Lightens or darkens the print’s highlights.",
-        "print_render.tone.auto_contrast": "Chooses the grade for this negative.",
-        "print_render.tone.auto_brightness": "Brings the print’s mid-tones toward mid-grey.",
 
         // Prep: how the file is read
         "io.input_interpretation.linear": "The file holds linear values.",

@@ -4,7 +4,7 @@ import XCTest
 /// Every inspector control and group explains itself in a tooltip.
 final class ControlHelpTests: XCTestCase {
     func testEveryControlAndGroupHasATooltip() {
-        let controls = adjustmentGroups.flatMap(\.controls) + prepToneControls + printToneControls + printToneAutos + prepColorControls + prepDetailControls
+        let controls = adjustmentGroups.flatMap(\.controls) + prepToneControls + printToneControls + prepColorControls + prepDetailControls
         var missing: [String] = []
         for control in controls {
             switch control {

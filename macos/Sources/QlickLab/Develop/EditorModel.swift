@@ -892,6 +892,8 @@ import UserNotifications
     @ObservationIgnored var balanceTask: Task<Void, Never>?
     @ObservationIgnored var refineRender: Task<Void, Never>?
     var balancingPrint = false
+    /// The photograph Auto in Tone on the print waits to meter (`autoPrint`).
+    var printMeterAsked: URL?
     /// Whether the popover is open: it clears a finished batch when it closes.
     @ObservationIgnored var batchPopoverShown = false
     /// Shows the batch's popover under a view; set by the window controller.

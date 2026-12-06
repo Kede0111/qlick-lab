@@ -84,6 +84,9 @@ extension EditorModel {
         return withPreferences(next)
     }
 
+    /// The Post settings Develop's Tone shows, which a photograph reopened keeps.
+    static let postToneKept = ["post.whites", "post.blacks"]
+
     /// Saved edits under the engine's current defaults. `legacy`: a schema 2
     /// session's, which may predate lens correction and the preview limit.
     func restoredState(_ saved: EditState, legacy: Bool, matchSolved: Bool = false) -> EditState {
@@ -101,9 +104,13 @@ extension EditorModel {
         // Sessions from before Image Size may carry the old working-resolution factor.
         let factor = defaults[ImageSize.factorPath]
         if factor != .null { restored.params[ImageSize.factorPath] = factor }
-        // The inspector no longer edits Post tone or colour; an older session's
-        // Post edits would otherwise stay applied with no control to undo them.
-        if defaults["post"] != .null { restored.params["post"] = defaults["post"] }
+        // Of Post, the inspector edits only Whites and Blacks (Tone); an older session's other Post
+        // edits would otherwise stay applied with no control to undo them.
+        if defaults["post"] != .null {
+            let kept = Self.postToneKept.map { ($0, restored.params[$0]) }
+            restored.params["post"] = defaults["post"]
+            for (path, value) in kept where value != .null { restored.params[path] = value }
+        }
         // Sessions from before it was a preference carried it per photograph.
         if legacy, UserDefaults.standard.object(forKey: "limitPreview") == nil, restored.limitPreview {
             adoptingPreference = true; limitsPreview = true; adoptingPreference = false

@@ -1253,8 +1253,7 @@ impl Pipeline {
         let mut ungraded = params.clone();
         ungraded.print_render.tone.contrast = 0.0;
         let curves = crate::print_tone::paper_curves(&self.print, &ungraded, &log_exposure);
-        let tone = &params.print_render.tone;
-        crate::print_tone::meter(&log_paper, &curves, &log_exposure, tone.contrast, tone.auto_contrast)
+        crate::print_tone::meter(&log_paper, &curves, &log_exposure)
     }
 
     /// The film's raw exposure of an auto-exposure metering frame
