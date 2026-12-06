@@ -150,6 +150,10 @@ import XCTest
         let applied = withoutBalance.applied(to: photo, photo: photo)
         XCTAssertEqual(applied.params["io.raw_white_balance.temperature"], .number(6100))
         XCTAssertEqual(applied.params["prep.highlights"], .number(-40))
+        // With its White Balance part ticked, the recipe brings its own over what the engine kept.
+        let balanced = develop.applied(to: photo, photo: photo)
+        XCTAssertEqual(balanced.params["io.raw_white_balance.mode"], .string("custom"))
+        XCTAssertEqual(balanced.params["io.raw_white_balance.temperature"], .number(4800))
         XCTAssertEqual(develop.describe(.whiteBalance), "4800 K")
         XCTAssertEqual(develop.describe(.tone), "Highlights −40")
     }

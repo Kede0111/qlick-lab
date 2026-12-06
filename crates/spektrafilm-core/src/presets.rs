@@ -120,6 +120,12 @@ pub const KEPT: [&str; 28] = [
 /// it when its Brightness is chosen. Kept by [`apply`] as [`KEPT`] is.
 pub const EXPOSURE_KEPT: [&str; 3] = ["camera.auto_exposure", "camera.auto_exposure_method", "camera.auto_exposure_headroom"];
 
+/// Qlick Lab: the photograph's white balance. A preset file holds one
+/// (`load_raw`), the balance of the photograph it was saved from; in the lab
+/// it belongs to the photograph, and a recipe carries one only in its Develop
+/// part, when its White Balance is chosen. Kept by [`apply`] as [`KEPT`] is.
+pub const WHITE_BALANCE_KEPT: [&str; 1] = ["io.raw_white_balance"];
+
 /// A preset as Negs settings: the stocks and the params, with Negs's
 /// defaults for [`KEPT`] (see [`apply`]).
 #[derive(Debug, Clone)]
@@ -157,7 +163,7 @@ fn listed_time(stock: &Profile, time: Option<f64>) -> Option<f64> {
 pub fn apply(preset: &RuntimeParams, current: &RuntimeParams) -> RuntimeParams {
     let mut params = serde_json::to_value(preset).expect("RuntimeParams serializes");
     let current = serde_json::to_value(current).expect("RuntimeParams serializes");
-    for path in KEPT.iter().chain(&EXPOSURE_KEPT) {
+    for path in KEPT.iter().chain(&EXPOSURE_KEPT).chain(&WHITE_BALANCE_KEPT) {
         let value = get(&current, path).expect("kept paths exist").clone();
         set(&mut params, path, value).expect("kept paths exist");
     }
@@ -751,6 +757,20 @@ mod tests {
         assert_eq!(applied.post.contrast, 0.3);
         assert_eq!(applied.prep.highlights, -65.0);
         assert_eq!(applied.camera.exposure_compensation_ev, 0.0);
+    }
+
+    /// A preset saved from a photograph balanced by hand carries that
+    /// balance; applying it keeps the photograph's own.
+    #[test]
+    fn applying_keeps_the_photograph_s_white_balance() {
+        let text = r#"{"simulation": {"film_stock": "kodak_gold_200", "print_paper": "kodak_portra_endura"},
+            "load_raw": {"white_balance": "custom", "temperature": 4770, "tint": 0.91}}"#;
+        let preset = import(text, &data_dir()).unwrap();
+        assert_eq!(preset.params.io.raw_white_balance.mode, spektrafilm_io::RawWhiteBalanceMode::Custom);
+        let mut current = RuntimeParams::default();
+        current.io.raw_white_balance.mode = spektrafilm_io::RawWhiteBalanceMode::AsShot;
+        let applied = apply(&preset.params, &current);
+        assert_eq!(applied.io.raw_white_balance, current.io.raw_white_balance);
     }
 
     #[test]

@@ -643,7 +643,7 @@ fn catalog(data: &Path) -> Result<Value> {
     catalog["protocol"] = json!(1);
     catalog["capabilities"] = json!({"save_options": true, "crop_after_post": true, "color_space": true, "presets": true, "input_interpretation": true, "preview_color_space": true, "tone_curve": true, "place_exposure": true, "brightness_reference": true});
     // What a preset leaves as it is: a preset's thumbnail changes only with these.
-    catalog["preset_kept"] = json!(presets::KEPT.iter().chain(&presets::EXPOSURE_KEPT).collect::<Vec<_>>());
+    catalog["preset_kept"] = json!(presets::KEPT.iter().chain(&presets::EXPOSURE_KEPT).chain(&presets::WHITE_BALANCE_KEPT).collect::<Vec<_>>());
     Ok(catalog)
 }
 

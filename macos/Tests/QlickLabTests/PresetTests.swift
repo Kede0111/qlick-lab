@@ -126,6 +126,8 @@ final class PresetLibraryTests: XCTestCase {
         model.set("settings.use_cat16", .bool(false))
         model.set("camera.exposure_compensation_ev", .number(1.5))
         let before = model.state
+        let balanceBefore = model.value("io.raw_white_balance.mode")
+        XCTAssertNotEqual(balanceBefore, .string("daylight"))
         // Only now: an undo registered outside a group aborts the test.
         let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
 
@@ -147,7 +149,8 @@ final class PresetLibraryTests: XCTestCase {
         // Listed by Double-X, so the Development picker shows it.
         XCTAssertEqual(model.value("film_render.development_time"), .number(9))
         XCTAssertEqual(model.value("film_render.dir_couplers.langmuir_donor_k_rgb.0"), .null)
-        XCTAssertEqual(model.value("io.raw_white_balance.mode"), .string("daylight"))
+        // The balance in the file is the one it was saved from: without a Develop White Balance part, the photograph keeps its own.
+        XCTAssertEqual(model.value("io.raw_white_balance.mode"), balanceBefore)
         for path in [ImageSize.targetPath, "io.rotate_cw", "post.contrast", "settings.use_cat16"] {
             XCTAssertEqual(model.value(path), before.params[path], path)
         }
