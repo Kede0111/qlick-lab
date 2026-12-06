@@ -50,6 +50,7 @@ extension EditorModel {
         if libraryRoot != nil, !library.items.contains(where: { $0.url == url || $0.url.photoFile == url.photoFile }) { libraryRoot = nil }
         // A folder opens on its first photograph, in the grid.
         if VolumeReach.isFolder(url) {
+            if Self.listsOverNetwork(url) { return openLater(url, list: false) }
             guard let first = Self.firstPhotograph(in: url) else {
                 error = "“\(url.lastPathComponent)” has no photographs Qlick Lab can open."
                 return
@@ -69,6 +70,7 @@ extension EditorModel {
     /// opened in the grid on its first photograph, the library listing the list. `allowEmpty`: a list with nothing in it
     /// opens too, no photograph open (a Box holding only Boxes and Rolls, shown on its shelf).
     func openList(_ list: URL, allowEmpty: Bool = false) {
+        if Self.listsOverNetwork(list) { return openLater(list, list: true, allowEmpty: allowEmpty) }
         guard let first = (try? PhotoFolder.listing(in: list))?.photos.first?.url else {
             guard allowEmpty, !cropping else {
                 error = "None of these photographs can be found. Their disk may not be connected."
@@ -85,6 +87,50 @@ extension EditorModel {
         guard source == first else { return }
         libraryRoot = list
         showGrid()
+    }
+
+    #if DEBUG
+    /// For the tests: every folder read as one on a share (true) or none (false).
+    nonisolated(unsafe) static var forceListingLater: Bool?
+    #endif
+
+    /// Whether listing `directory` (a folder, or a list's folders) goes over the network.
+    static func listsOverNetwork(_ directory: URL) -> Bool {
+        #if DEBUG
+        if let forced = forceListingLater { return forced }
+        #endif
+        return PhotoFolder.folders(of: directory).contains { folder in
+            VolumeReach.volume(of: folder.path).map { !VolumeReach.isLocal($0) } ?? false
+        }
+    }
+
+    /// A folder or a list on a share opens at once on its contact sheet, listed as its folders answer; its first
+    /// photograph, looked for away from the main actor, opens once it's found, unless another was opened meanwhile.
+    /// Read on the main actor, a share's thousands of photographs held the whole window for half a minute.
+    private func openLater(_ directory: URL, list: Bool, allowEmpty: Bool = false) {
+        guard !cropping else { return NSSound.beep() }
+        flushSidecar()
+        forgetPhotograph()
+        selection = LibrarySelection()
+        libraryRoot = directory
+        mode = .grid
+        Task { [weak self] in
+            let first = await Task.detached(priority: .userInitiated) {
+                (try? PhotoFolder.listing(in: directory))?.photos.first?.url
+            }.value
+            guard let self, self.libraryRoot == directory, self.source == nil else { return }
+            guard let first else {
+                if !allowEmpty {
+                    self.error = list ? "None of these photographs can be found. Their disk may not be connected."
+                        : "“\(directory.lastPathComponent)” has no photographs Qlick Lab can open."
+                }
+                return
+            }
+            self.open(first)
+            guard self.source == first else { return }
+            self.libraryRoot = list ? directory : nil
+            self.showGrid()
+        }
     }
 
     /// Opens a library item: a photograph, or a duplicate of one.

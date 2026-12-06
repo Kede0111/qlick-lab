@@ -22,13 +22,14 @@ import XCTest
         }
         PhotoFolder.excluded = []
         EditorSession.unnamedNeedCatalog = false
+        EditorModel.forceListingLater = nil
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func waitUntil(_ predicate: () -> Bool) async throws {
+    private func waitUntil(_ message: String = "", _ predicate: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(10)
         while !predicate() && Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
-        XCTAssertTrue(predicate(), "the removed Folder's photographs leave the Archive's sheet")
+        XCTAssertTrue(predicate(), message)
     }
 
     private func catalogue(_ name: String) -> URL { root.appendingPathComponent("\(name).qlicklab", isDirectory: true) }
@@ -201,7 +202,7 @@ import XCTest
         try await waitUntil { model.library.files.count == 5 }
         let rollA = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folderA.labStandardized.path })
         lab.removeRoll(rollA, from: archive.id)
-        try await waitUntil { model.library.files.count == 3 }
+        try await waitUntil("the removed Folder's photographs leave the Archive's sheet") { model.library.files.count == 3 }
         XCTAssertFalse(model.library.files.contains { $0.url.deletingLastPathComponent().labStandardized.path == folderA.labStandardized.path })
 
         // The Folder's own sheet: it closes.
@@ -211,6 +212,40 @@ import XCTest
         lab.removeRoll(rollB, from: archive.id)
         XCTAssertNil(model.libraryRoot ?? model.library.directory, "the removed Folder's sheet closes")
         XCTAssertNil(model.source)
+    }
+
+    func testAnArchiveOnAShareOpensAtOnceAndItsFirstPhotographFollows() async throws {
+        let frames = try photos("A", count: 3)
+        let other = try photos("Elsewhere", count: 1)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+
+        // On the Mac's own disk, as always: listed at once, the first photograph open.
+        lab.open(.archive(archive.id))
+        XCTAssertEqual(model.source?.lastPathComponent, "F0001.png")
+        model.forgetPhotograph()
+
+        EditorModel.forceListingLater = true
+        lab.open(.archive(archive.id))
+        let list = try XCTUnwrap(model.libraryRoot)
+        XCTAssertEqual(model.mode, .grid, "the contact sheet shows at once")
+        XCTAssertNil(model.source, "nothing is read on the main actor")
+        try await waitUntil("the first photograph opens once it's found") { model.source != nil }
+        XCTAssertEqual(model.source?.lastPathComponent, "F0001.png")
+        XCTAssertEqual(model.libraryRoot, list)
+        XCTAssertEqual(model.mode, .grid)
+
+        // A photograph opened meanwhile stays.
+        model.forgetPhotograph()
+        lab.open(.archive(archive.id))
+        model.open(other[0])
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.source?.lastPathComponent, other[0].lastPathComponent)
+        XCTAssertEqual(model.source?.deletingLastPathComponent().lastPathComponent, "Elsewhere")
     }
 
     func testTheLastPhotographIsReopenedOnlyInItsCatalogue() throws {
