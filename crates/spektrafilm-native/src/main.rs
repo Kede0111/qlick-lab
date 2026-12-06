@@ -1654,6 +1654,16 @@ impl Session {
                     response["photo_crop_height"] = json!(size.photo.1);
                     response["elapsed_ms"] = json!(started.elapsed().as_secs_f64() * 1000.0);
                     response["refining"] = json!(refining);
+                    // Qlick Lab: Auto asks for the meter on the very frame already developed, so this is where it
+                    // is read; never the answer the last render gave.
+                    response["print_meter"] = Value::Null;
+                    if meter_asked {
+                        let key = preview_pipeline_cache_key(&film, &paper, &params);
+                        let (calibrated, _) = self.pipelines.get_or_build(&key, true, || build_pipeline(data, &film, &paper, &params))?;
+                        let pipeline = calibrated.clone().with_params((*params).clone());
+                        let metering = balanced_metering.as_ref().or(self.metering.as_ref());
+                        response["print_meter"] = json!(metering.and_then(|m| pipeline.print_meter(m)));
+                    }
                     self.output = Some(Rendered {
                         id: request.id,
                         post,
@@ -2564,7 +2574,11 @@ mod tests {
         let read = meter(1, "print", true, Some(0.5));
         assert!(read["contrast"].is_number() && read["exposure_stops"].is_number(), "{read}");
         assert!(meter(2, "print", false, None).is_null());
-        assert!(meter(3, "scene", true, None).is_null());
+        // Auto on the frame just developed, the same edit: the engine reuses that frame and still meters it.
+        let again = meter(3, "print", true, None);
+        assert!(again["contrast"].is_number() && again["exposure_stops"].is_number(), "reused frame: {again}");
+        assert!(meter(4, "print", false, None).is_null(), "a reused answer never carries an old reading");
+        assert!(meter(5, "scene", true, None).is_null());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
