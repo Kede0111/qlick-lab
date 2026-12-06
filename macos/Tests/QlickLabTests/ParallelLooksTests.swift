@@ -38,4 +38,27 @@ final class ParallelLooksTests: XCTestCase {
         XCTAssertEqual(out, items.map(String.init))
         XCTAssertLessThanOrEqual(gauge.most, 3)
     }
+
+    /// Several Folders counted at once share the same few looks: a share is never asked more at a time.
+    func testCallsAtOnceShareTheirLooks() {
+        let gauge = Gauge()
+        DispatchQueue.concurrentPerform(iterations: 4) { _ in
+            _ = ParallelLooks.mapNow(Array(0..<30)) { item -> Int in
+                gauge.enter(); defer { gauge.leave() }
+                Thread.sleep(forTimeInterval: 0.002)
+                return item
+            }
+        }
+        XCTAssertLessThanOrEqual(gauge.most, ParallelLooks.width)
+    }
+
+    /// Told to stop, the items not looked at are left out.
+    func testAStoppedLookLeavesTheRestOut() {
+        let stop = StopFlag()
+        let out = ParallelLooks.mapNow(Array(0..<100), width: 2, stop: stop.isSet) { item -> Int in
+            if item == 10 { stop.set() }
+            return item
+        }
+        XCTAssertLessThan(out.compactMap { $0 }.count, 100)
+    }
 }

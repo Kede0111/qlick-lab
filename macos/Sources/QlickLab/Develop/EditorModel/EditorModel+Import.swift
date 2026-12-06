@@ -39,13 +39,15 @@ extension EditorModel {
     /// `develop`, the import's own development (its film, Auto Exposure), when it applies to `photo`
     /// (`labImportDevelops`): on top of its recipe, or of a new photograph's state with the film chosen.
     @discardableResult func labWriteImported(_ photo: URL, marks: ImportMarks, recipe: EditState?,
-                                             balance: (temperature: Double, tint: Double)? = nil, develop: ImportDevelop? = nil) -> Bool {
+                                             balance: (temperature: Double, tint: Double)? = nil, develop: ImportDevelop? = nil,
+                                             writable: Bool? = nil) -> Bool {
         let flag = marks.flag.flatMap(PhotoSidecar.Flag.init(rawValue:))
         let develop = develop.flatMap { $0.writesEdits || recipe != nil ? $0 : nil }
         let wantsEdits = recipe != nil || develop != nil || marks.rotation % 4 != 0
         let label = marks.label.flatMap(ColorLabel.init(word:))
         guard wantsEdits || marks.rating > 0 || flag != nil || label != nil else { return true }
-        guard sidecarsEnabled, let sidecars, sidecars.writes, PhotoLibrary.canWrite(beside: photo) else { return false }
+        // `writable`: the import asked the folder already, once (on a share each question is a trip).
+        guard sidecarsEnabled, let sidecars, sidecars.writes, writable ?? PhotoLibrary.canWrite(beside: photo) else { return false }
         var patch = SidecarPatch(variant: SidecarRestore.newVariantID(), primary: true, defaultsVersion: SidecarDefaults.latest, app: Self.appVersion)
         if marks.rating > 0 { patch.rating = marks.rating }
         if let flag { patch.flag = .some(flag) }
@@ -89,10 +91,23 @@ extension EditorModel {
     /// Whether the import develops `photo` itself: given a recipe, or with the import's own development
     /// chosen (`develop`) on a photograph that comes without one. A photograph that arrives developed (QLab's
     /// `.qsidecar`, edits already beside it) keeps its development: only a recipe given to it replaces it.
-    func labImportDevelops(_ photo: URL, recipe: EditState?, develop: ImportDevelop) -> Bool {
+    /// `arrivedDeveloped`, when the import read it already (`labArrivedDeveloped`), spares reading the sidecar here.
+    func labImportDevelops(_ photo: URL, recipe: EditState?, develop: ImportDevelop, arrivedDeveloped: Bool? = nil) -> Bool {
         if recipe != nil { return true }
         guard develop.any else { return false }
+        if let arrivedDeveloped { return !arrivedDeveloped }
         return readSidecar(photo, variant: nil)?.edits == nil
+    }
+
+    /// Which of `photos` arrive with edits beside them, read off the main thread a few at a time: on a share each
+    /// read is a trip over the network, and thousands of them one after another on the main thread hold the window.
+    /// Empty when the import develops nothing itself (nothing to ask).
+    func labArrivedDeveloped(_ photos: [URL], develop: ImportDevelop) async -> [URL: Bool] {
+        guard develop.any, let lookup = sidecarLookup, !photos.isEmpty else { return [:] }
+        let answers = await ParallelLooks.map(photos) { photo in
+            SidecarRestore.read(photo: photo, variant: nil, store: lookup.store, data: lookup.data).edits != nil
+        } ?? []
+        return Dictionary(zip(photos, answers), uniquingKeysWith: { a, _ in a })
     }
 
     /// Writes the queued sidecar changes; the photographs it couldn't write, with why.

@@ -730,6 +730,14 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertTrue(model.labWriteImported(recipe, marks: ImportMarks(recipe: "Ektar"), recipe: given, develop: develop))
         await store.flush()
 
+        // Read for a batch off the main thread, as the import does: the same answers as one at a time.
+        let arrived = await model.labArrivedDeveloped([plain, filmed], develop: develop)
+        XCTAssertEqual(arrived, [plain: false, filmed: true])
+        XCTAssertEqual(model.labImportDevelops(filmed, recipe: nil, develop: develop, arrivedDeveloped: arrived[filmed]),
+                       model.labImportDevelops(filmed, recipe: nil, develop: develop))
+        let none = await model.labArrivedDeveloped([plain], develop: ImportDevelop())
+        XCTAssertEqual(none, [:], "nothing chosen, nothing read")
+
         XCTAssertNil(try state(plain))
         let film = try XCTUnwrap(try state(filmed))
         XCTAssertEqual(film.film, "kodak_portra_400")

@@ -34,15 +34,23 @@ enum ParallelLooks {
         }
     }
 
-    /// `look` of each item, in their order, `width` at a time, waited for on this thread (never the main one).
-    static func mapNow<T: Sendable, R>(_ items: [T], width: Int = width, _ look: @Sendable (T) -> R) -> [R] {
-        guard items.count > 1 else { return items.map(look) }
+    /// Looks made by `mapNow`, all callers together: several Folders counted at once share these, so a share is
+    /// never asked more than this many questions at a time by them.
+    private static let gate = DispatchSemaphore(value: width)
+
+    /// `look` of each item, in their order, a few at a time (`gate`), waited for on this thread (never the main one).
+    /// Once `stop` says so, the items not yet looked at are left nil.
+    static func mapNow<T: Sendable, R>(_ items: [T], width: Int = width, stop: @Sendable () -> Bool = { false },
+                                       _ look: @Sendable (T) -> R) -> [R?] {
         let results = Slots<R>(count: items.count)
         let lanes = min(width, items.count)
+        guard lanes > 0 else { return [] }
         DispatchQueue.concurrentPerform(iterations: lanes) { lane in
             var index = lane
-            while index < items.count {
-                results.set(index, look(items[index]))
+            while index < items.count, !stop() {
+                gate.wait()
+                if !stop() { results.set(index, look(items[index])) }
+                gate.signal()
                 index += lanes
             }
         }
@@ -54,6 +62,6 @@ enum ParallelLooks {
         private var values: [R?]
         init(count: Int) { values = Array(repeating: nil, count: count) }
         func set(_ index: Int, _ value: R) { lock.withLock { values[index] = value } }
-        var all: [R] { lock.withLock { values.map { $0! } } }
+        var all: [R?] { lock.withLock { values } }
     }
 }

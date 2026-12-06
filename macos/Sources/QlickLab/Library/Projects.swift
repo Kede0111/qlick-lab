@@ -2,6 +2,7 @@
 import CryptoKit
 import Foundation
 import Observation
+import os
 
 /// One of an Archive's Folders: a folder of photographs where it lies, as it was imported or added. Nothing is copied
 /// or moved: the folder stays the library, and each photograph's marks and developments stay in its `.qlick` sidecar
@@ -1103,10 +1104,13 @@ struct RollStats: Equatable, Sendable {
         counting[roll.id]?.cancel()
         let store = sidecars, url = roll.url, id = roll.id
         counting[id] = Task { [weak self] in
-            let read = await Task.detached(priority: .utility) { () -> (RollStats, RollCardFile?)? in
-                guard let counted = Self.readStats(of: url, store: store) else { return nil }
+            // A count started again (a Folder filling during an import) stops the one before: they'd only queue on the disk.
+            let stop = StopFlag()
+            let reading = Task.detached(priority: .utility) { () -> (RollStats, RollCardFile?)? in
+                guard let counted = Self.readStats(of: url, store: store, stop: stop.isSet) else { return nil }
                 return (counted, counted.missing ? nil : RollCardFile.read(in: url))
-            }.value
+            }
+            let read = await withTaskCancellationHandler { await reading.value } onCancel: { stop.set() }
             guard !Task.isCancelled, let self else { return }
             guard let read else {
                 guard attempt < Self.recountDelays.count else { return }
@@ -1130,7 +1134,7 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// `stats(of:store:)`, or nil when the read failed for a passing reason (`FileLimit.isTransient`): not known yet.
-    nonisolated static func readStats(of folder: URL, store: SidecarStore?) -> RollStats? {
+    nonisolated static func readStats(of folder: URL, store: SidecarStore?, stop: @escaping @Sendable () -> Bool = { false }) -> RollStats? {
         // A disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
         guard VolumeReach.answers(folder.path) else { return RollStats(missing: true) }
         let listing: (photos: [PhotoFile], sidecars: [String: PhotoFile])
@@ -1142,7 +1146,7 @@ struct RollStats: Equatable, Sendable {
             guard let store else { return }
             // Read a few at a time: on a share, one after another, each read waits for the one before.
             let marked = listing.photos.filter { listing.sidecars[PhotoFolder.sidecarKey($0.url)] != nil }
-            for case let sidecar? in ParallelLooks.mapNow(marked, { try? store.read(photo: $0.url) }) {
+            for case let sidecar?? in ParallelLooks.mapNow(marked, stop: stop, { try? store.read(photo: $0.url) }) {
                 let summary = sidecar.summary
                 if summary.flag == .pick { stats.picks += 1 }
                 if summary.flag == .reject { stats.rejects += 1 }
@@ -1154,10 +1158,11 @@ struct RollStats: Equatable, Sendable {
         }
         add(listing, prefix: "")
         for sub in FolderTrees.read(folder)?.all.dropFirst() ?? [] where sub.photos > 0 {
+            if stop() { return nil }
             guard let inner = try? PhotoFolder.listing(in: sub.url) else { continue }
             add(inner, prefix: String(sub.url.path.dropFirst(folder.labStandardized.path.count + 1)) + "/")
         }
-        return stats
+        return stop() ? nil : stats
     }
 }
 
@@ -1285,4 +1290,11 @@ extension ProjectStore.Snapshot {
     private static func ids(of boxes: [LabBox]) -> Set<UUID> {
         Set(boxes.flatMap(\.all).flatMap { [$0.id] + $0.rolls.map(\.id) })
     }
+}
+
+/// Says a piece of work running off the main thread to stop, from a task's cancellation.
+final class StopFlag: Sendable {
+    private let stopped = OSAllocatedUnfairLock(initialState: false)
+    func set() { stopped.withLock { $0 = true } }
+    var isSet: @Sendable () -> Bool { { [stopped] in stopped.withLock { $0 } } }
 }

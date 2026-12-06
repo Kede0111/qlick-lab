@@ -94,9 +94,10 @@ enum DNGMetadata {
         }
     }
 
-    /// How much of a DNG's start one read takes: its header, first directory and, most often, its XMP packet. On a
-    /// share each read is a trip over the network, so the rest is read only when it lies further on.
-    static let headLength = 128 * 1024
+    /// How much of a DNG's start one read takes: its header and first directory (a few hundred bytes), and the XMP
+    /// packet when it lies that near. Kept small: many cameras put the packet near the end, and on a share every byte
+    /// read for nothing is sent over the network, for each photograph of a folder.
+    static let headLength = 8 * 1024
 
     /// The file's first `headLength` bytes (fewer when it's shorter), in one read.
     static func head(_ fd: Int32) throws -> [UInt8] {
