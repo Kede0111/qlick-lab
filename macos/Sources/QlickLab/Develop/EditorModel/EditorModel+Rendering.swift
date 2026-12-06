@@ -198,6 +198,8 @@ extension EditorModel {
         ]
         // The target describes the cropped photograph; the helper sizes the frame from the crop.
         if ImageSize.mode(of: snapshot.params) == .longestSide, let crop = Self.cropJSON(snapshot.crop) { command["crop"] = crop }
+        let meterAsked = printMeterAsked != nil
+        if meterAsked { command["print_meter"] = .bool(true) }
         let reuseKey = Self.reuseKey(command)
         // While a slider moves, render only as many pixels as the canvas
         // shows; the frame on release is the export-size one. A discrete
@@ -253,6 +255,8 @@ extension EditorModel {
         rendering = true
         defer {
             rendering = false
+            // Auto's reading, if this frame of the current edit brought none: asked again with a click.
+            if meterAsked, revision == currentRevision, generation == sourceGeneration { printMeterAsked = nil }
             // The quick frame is done: the next render settles. Once that
             // ran, failed or not, nothing waits to settle (no retries).
             if revision == currentRevision, generation == sourceGeneration {
@@ -310,6 +314,7 @@ extension EditorModel {
             // The brightness match reads these; the rest waits for the frame.
             sourceSize = CGSize(width: reply.sourceWidth, height: reply.sourceHeight)
             isRaw = reply.raw
+            if meterAsked, revision == currentRevision { finishPrintMeter(reply.printMeter) }
             let show = { [weak self] in
                 guard let self else { return }
                 if part.count == 4 {
@@ -355,7 +360,6 @@ extension EditorModel {
                     prepareBalanceSoon()
                     // Opened before its turn in an Auto White Balance batch: its own, now.
                     applyPendingAutoBalance()
-                    applyPrintMeter(reply.printMeter)
                     renderAtExportSize = reply.exportResolution && !masked
                     renderOnGPU = ExportEngine.ranOnGPU(backend: reply.backend)
                     if let cacheKey { previewCache.save(developed, photoSize: imageSize, sourceSize: sourceSize, workingSize: workingSize, raw: isRaw, key: cacheKey) }

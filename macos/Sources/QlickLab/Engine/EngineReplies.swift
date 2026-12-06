@@ -62,7 +62,7 @@ struct RenderReply: EngineReply, Equatable, Sendable {
     var region: [Double]
     var filmHistogram: JSONValue
     var inputColour: JSONValue
-    /// Auto Contrast and Auto Brightness on the print (`print_meter`): null unless one is on.
+    /// The print meter, for Auto in Tone on the print (`print_meter`): null unless the render asked for it.
     var printMeter: JSONValue
 
     init(_ json: JSONValue) {

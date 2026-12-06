@@ -583,7 +583,8 @@ struct CurveSection: View {
                               editing: { $0 ? model.beginInteraction() : model.endInteraction() },
                               help: ControlHelp.text(Self.filmGamma))
             }
-            if !scanning {
+            // On the print, Tone has it, in stops.
+            if !scanning, !PrintTone.onPrint(model) {
                 SliderRow(model: model, title: "Print exposure", path: ToneGraphPaths.printExposure, range: ToneGraphPaths.exposureRange, step: 0.01)
             }
         }

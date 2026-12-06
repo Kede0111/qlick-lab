@@ -52,16 +52,13 @@ let prepToneControls: [Adjustment] = [
 /// Lift and Gain overlap Blacks and Whites: shown with all controls, or once changed.
 let prepAdvancedTonePaths: Set<String> = ["prep.lift", "prep.gain"]
 /// Tone on the print (`print_render.tone`): the paper's grade and the print's lightness, after the negative.
-/// Whites and Blacks are the same as on the scene.
+/// Whites and Blacks are the same as on the scene. Print Exposure (the enlarger's time, in stops) and Auto show above
+/// them (`PrintToneHead`).
 let printToneControls: [Adjustment] = [
     .slider("Contrast", PrintTone.contrast, -100...100, 1),
     .slider("Brightness", PrintTone.brightness, -100...100, 1),
     .slider("Shadows", PrintTone.shadows, -100...100, 1),
     .slider("Highlights", PrintTone.highlights, -100...100, 1)
-]
-let printToneAutos: [Adjustment] = [
-    .toggle("Auto Contrast", PrintTone.autoContrast),
-    .toggle("Auto Brightness", PrintTone.autoBrightness)
 ]
 let prepColorControls: [Adjustment] = [
     .slider("Color Boost", "prep.color_boost", -100...100, 1),
@@ -344,6 +341,42 @@ struct AdjustmentControl: View {
             ChoiceRow(title: "Shifts move", items: FilterLink.allCases.map { .option($0.title, tag: $0.rawValue) },
                       selection: model.filterLink.rawValue, help: help) { model.filterLink = FilterLink(rawValue: $0) ?? .separate }
         }
+    }
+}
+
+/// Tone on the print's first rows: Auto, which meters the negative and sets the grade and the time as a printer
+/// does before the first strip, then Print Exposure, the enlarger's time in stops.
+struct PrintToneHead: View {
+    let model: EditorModel
+
+    var body: some View {
+        HStack {
+            Spacer()
+            Button { model.autoPrint() } label: {
+                if model.printMeterAsked != nil {
+                    VStack(spacing: 2) {
+                        Text("Metering").italic()
+                        RunningLine().frame(width: 44)
+                    }
+                } else {
+                    Text("Auto")
+                }
+            }
+            .buttonStyle(OutlinedButtonStyle())
+            .disabled(!model.canAutoPrint)
+            .inkFocus { if model.canAutoPrint { model.autoPrint() } }
+            .help(PrintTone.autoHelp)
+        }
+        .padding(.horizontal, Theme.Size.gutter)
+        .padding(.vertical, 4)
+        let path = PrintTone.printExposure
+        LabeledSlider(title: "Print Exposure",
+                      value: Binding(get: { PrintTone.stops(ofMultiplier: model.value(path).double) },
+                                     set: { model.set(path, .number((PrintTone.multiplier(ofStops: EditorModel.snap($0, to: PrintTone.stopsRange, step: 0.05)) * 1000).rounded() / 1000)) }),
+                      range: PrintTone.stopsRange, step: 0.05, defaultValue: PrintTone.stops(ofMultiplier: model.defaults[path].double),
+                      modified: model.isModified(path), reset: { model.resetValue(path) },
+                      editing: { $0 ? model.beginInteraction() : model.endInteraction() },
+                      help: PrintTone.printExposureHelp)
     }
 }
 
@@ -814,7 +847,7 @@ extension AdjustmentInspector {
     }
     static func prepCount(_ model: EditorModel) -> Int {
         var count = brightnessCount(model)
-        count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls + printToneAutos)
+        count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
         if model.isModified(PrintTone.mode) { count += 1 }
         count += ColorMixer.paths.filter(model.isModified).count
@@ -1110,14 +1143,16 @@ struct AdjustmentInspector: View {
         let scene = prepToneControls.filter { control in
             allControls || !prepAdvancedTonePaths.contains(control.id) || InspectorEdits.isModified(control, model)
         }
-        let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } + printToneAutos : scene
-        InkSection(title: "Tone", edited: model.isModified(PrintTone.mode) || shown.contains { InspectorEdits.isModified($0, model) }) {
+        let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } : scene
+        let timed = onPrint && model.isModified(PrintTone.printExposure)
+        InkSection(title: "Tone", edited: model.isModified(PrintTone.mode) || timed || shown.contains { InspectorEdits.isModified($0, model) }) {
             if !scanning {
                 ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
                           selection: onPrint ? PrintTone.print : PrintTone.scene, changed: model.isModified(PrintTone.mode),
                           help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
                     .resettable(model, PrintTone.mode)
             }
+            if onPrint { PrintToneHead(model: model) }
             ForEach(shown) { control($0) }
         }
     }

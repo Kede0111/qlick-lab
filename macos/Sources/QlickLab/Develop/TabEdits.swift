@@ -57,7 +57,7 @@ struct TabEdit: Identifiable, Equatable {
         path("Metering", "camera.auto_exposure_method")
         path("Tone on", PrintTone.mode)
         for control in prepToneControls + prepColorControls + prepDetailControls { append(control, group: nil, model, &out) }
-        for control in printToneControls + printToneAutos { append(control, group: "Print", model, &out) }
+        for control in printToneControls { append(control, group: "Print", model, &out) }
         for (index, band) in ColorMixer.bands.enumerated() {
             for (name, base) in ColorMixer.properties {
                 path("\(band) \(name.lowercased())", "\(base).\(index)")
