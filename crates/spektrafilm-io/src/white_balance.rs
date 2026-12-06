@@ -14,10 +14,15 @@ pub enum RawWhiteBalanceMode {
     Daylight,
     Tungsten,
     Custom,
+    /// Qlick Lab: balanced for the light the film is made for, which the
+    /// engine writes into `temperature` from the film (see
+    /// [`RawWhiteBalance::film_light`]): daylight films see D55 as white,
+    /// tungsten films a 3200 K lamp.
+    FilmLight,
 }
 
 impl RawWhiteBalanceMode {
-    pub const ALL: [Self; 4] = [Self::AsShot, Self::Daylight, Self::Tungsten, Self::Custom];
+    pub const ALL: [Self; 5] = [Self::AsShot, Self::Daylight, Self::Tungsten, Self::Custom, Self::FilmLight];
 
     /// Stable command-line spelling, matching the serialized mode.
     pub fn as_str(self) -> &'static str {
@@ -26,6 +31,7 @@ impl RawWhiteBalanceMode {
             Self::Daylight => "daylight",
             Self::Tungsten => "tungsten",
             Self::Custom => "custom",
+            Self::FilmLight => "film_light",
         }
     }
 
@@ -35,6 +41,7 @@ impl RawWhiteBalanceMode {
             Self::Daylight => "Daylight",
             Self::Tungsten => "Tungsten (2850 K)",
             Self::Custom => "Custom",
+            Self::FilmLight => "Film light",
         }
     }
 }
@@ -60,14 +67,22 @@ impl Default for RawWhiteBalance {
 }
 
 impl RawWhiteBalance {
-    /// What the decoder uses: the temperature and tint only in Custom mode.
-    /// Two settings with the same effective value decode identically.
+    /// What the decoder uses: the temperature and tint only in Custom mode,
+    /// and Film light's temperature (its light's kind, tint 1). Two settings
+    /// with the same effective value decode identically.
     pub fn effective(self) -> Self {
-        if self.mode == RawWhiteBalanceMode::Custom {
-            self
-        } else {
-            Self { mode: self.mode, ..Self::default() }
+        match self.mode {
+            RawWhiteBalanceMode::Custom => self,
+            RawWhiteBalanceMode::FilmLight => Self::film_light(self.temperature),
+            _ => Self { mode: self.mode, ..Self::default() },
         }
+    }
+
+    /// Qlick Lab: Film light for a film made for `kelvin`: below 4000 K a
+    /// tungsten lamp (3200 K on the Planckian locus), else daylight (D55).
+    pub fn film_light(kelvin: f64) -> Self {
+        let temperature = if kelvin.is_finite() && kelvin < 4000.0 { FILM_TUNGSTEN_K } else { FILM_DAYLIGHT_K };
+        Self { mode: RawWhiteBalanceMode::FilmLight, temperature, tint: 1.0 }
     }
 
     pub fn validate(self) -> Result<()> {
@@ -89,9 +104,30 @@ impl RawWhiteBalance {
             RawWhiteBalanceMode::AsShot | RawWhiteBalanceMode::Daylight => None,
             RawWhiteBalanceMode::Tungsten => Some((2850.0, 1.0)),
             RawWhiteBalanceMode::Custom => Some((self.temperature, self.tint)),
+            RawWhiteBalanceMode::FilmLight => Some((self.effective().temperature, 1.0)),
         }
     }
+
+    /// The matrix [`finish`] and [`finish_rgb`] apply, None when the decode
+    /// needs none.
+    fn matrix(self) -> Option<Matrix> {
+        if self.mode == RawWhiteBalanceMode::FilmLight {
+            let light = self.effective().temperature;
+            let white = if light == FILM_DAYLIGHT_K { D55 } else { whitepoint(light) };
+            return Some(adjustment_matrix_from(white, 1.0));
+        }
+        let (temperature, tint) = self.adjustment()?;
+        (temperature != 6504.0 || tint != 1.0).then(|| adjustment_matrix(temperature, tint))
+    }
 }
+
+/// Qlick Lab: Film light's lamp for tungsten films, a blackbody.
+pub const FILM_TUNGSTEN_K: f64 = 3200.0;
+/// Qlick Lab: Film light's daylight, which stands for D55's chromaticity
+/// ([`D55`]) rather than a temperature on either locus.
+pub const FILM_DAYLIGHT_K: f64 = 5500.0;
+/// CIE D55 as XYZ with Y = 1 (x 0.33242, y 0.34743).
+const D55: [f64; 3] = [0.33242 / 0.34743, 1.0, (1.0 - 0.33242 - 0.34743) / 0.34743];
 
 /// Leave As-shot entirely untouched (including rawler's missing-WB fallback).
 /// Other modes start with a camera-matrix-derived daylight development.
@@ -246,7 +282,12 @@ fn adjustment_matrix(temperature: f64, tint: f64) -> Matrix {
     if temperature == 6504.0 && tint == 1.0 {
         return IDENTITY;
     }
-    let temperature_adjust = adaptation(whitepoint(temperature), whitepoint(6504.0));
+    adjustment_matrix_from(whitepoint(temperature), tint)
+}
+
+/// [`adjustment_matrix`] for a light given as its white (XYZ, Y = 1).
+fn adjustment_matrix_from(white: [f64; 3], tint: f64) -> Matrix {
+    let temperature_adjust = adaptation(white, whitepoint(6504.0));
     // Upstream operates in ACES2065-1 (D60). Move our linear sRGB (D65)
     // into the same space, apply its XYZ adaptation and ACES green tint,
     // then return to sRGB. colour.RGB_to_RGB defaults to CAT02 adaptation.
@@ -278,13 +319,9 @@ pub(crate) fn finish(
     if monochrome {
         return Ok(());
     }
-    let Some((temperature, tint)) = settings.adjustment() else {
+    let Some(matrix) = settings.matrix() else {
         return Ok(());
     };
-    if temperature == 6504.0 && tint == 1.0 {
-        return Ok(());
-    }
-    let matrix = adjustment_matrix(temperature, tint);
     match image {
         Intermediate::ThreeColor(pixels) => pixels.data.par_iter_mut().for_each(|p| {
             *p = mv(matrix, p.map(f64::from)).map(|v| v as f32);
@@ -302,7 +339,7 @@ pub fn daylight_adjustment(settings: RawWhiteBalance) -> Option<[[f64; 3]; 3]> {
     match settings.mode {
         RawWhiteBalanceMode::AsShot => None,
         RawWhiteBalanceMode::Daylight => Some(IDENTITY),
-        _ => settings.adjustment().map(|(temperature, tint)| adjustment_matrix(temperature, tint)),
+        _ => Some(settings.matrix().unwrap_or(IDENTITY)),
     }
 }
 
@@ -316,13 +353,9 @@ pub(crate) fn finish_rgb(
     if monochrome {
         return Ok(());
     }
-    let Some((temperature, tint)) = settings.adjustment() else {
+    let Some(matrix) = settings.matrix() else {
         return Ok(());
     };
-    if temperature == 6504.0 && tint == 1.0 {
-        return Ok(());
-    }
-    let matrix = adjustment_matrix(temperature, tint);
     rgb.par_chunks_exact_mut(3).for_each(|p| {
         let out = mv(matrix, [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])]);
         for (v, result) in p.iter_mut().zip(out) {
@@ -411,5 +444,43 @@ mod tests {
         assert_eq!(adjustment_matrix(6504.0, 1.0), IDENTITY);
         let warm = mv(adjustment_matrix(2850.0, 1.0), [0.2; 3]);
         assert!(warm[2] > warm[0]); // tungsten WB cools a daylight image
+    }
+
+    /// Film light sees the film's own light as white: D55's chromaticity for
+    /// a daylight film, a 3200 K blackbody for a tungsten one.
+    #[test]
+    fn film_light_balances_for_the_films_light() {
+        let daylight = RawWhiteBalance::film_light(5500.0);
+        assert_eq!(daylight.effective().temperature, FILM_DAYLIGHT_K);
+        assert_eq!(RawWhiteBalance::film_light(6504.0), daylight);
+        let tungsten = RawWhiteBalance::film_light(3200.0);
+        assert_eq!(tungsten.effective().temperature, FILM_TUNGSTEN_K);
+        assert_eq!(RawWhiteBalance::film_light(2850.0), tungsten);
+        // A setting whose temperature the film never wrote still balances for daylight.
+        let unset = RawWhiteBalance { mode: RawWhiteBalanceMode::FilmLight, temperature: f64::NAN, tint: -1.0 };
+        assert_eq!(unset.effective(), daylight);
+        assert!(unset.validate().is_ok());
+
+        // D55 lands on white; a 5500 K blackbody (warmer, greener) does not.
+        let to_srgb = inverse(SRGB_TO_XYZ);
+        let neutral = |m: Matrix, white: [f64; 3]| {
+            let rgb = mv(m, mv(to_srgb, mv(adaptation(whitepoint(6504.0), white), mv(SRGB_TO_XYZ, [1.0; 3]))));
+            rgb.map(|v| v / rgb[1])
+        };
+        let d55 = daylight.matrix().unwrap();
+        for v in neutral(d55, D55) {
+            assert!((v - 1.0).abs() < 1e-9, "{v}");
+        }
+        let t = mv(tungsten.matrix().unwrap(), [0.2; 3]);
+        assert!(t[2] > t[0], "a tungsten film's light cools a neutral");
+        for v in neutral(tungsten.matrix().unwrap(), whitepoint(3200.0)) {
+            assert!((v - 1.0).abs() < 1e-9, "{v}");
+        }
+        // D55 is not where 5500 K sits on either locus' formula at 5500 K.
+        assert_ne!(D55, whitepoint(5500.0));
+        // Daylight balanced for D55 is a touch warmer than the camera's D65 daylight.
+        let warm = mv(d55, [0.2; 3]);
+        assert!(warm[2] > warm[0], "D55 cools a neutral slightly");
+        assert_eq!(daylight_adjustment(daylight), Some(d55));
     }
 }

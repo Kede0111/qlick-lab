@@ -601,6 +601,7 @@ enum LabExposure: Sendable, Equatable {
         if self == .auto {
             state.params[EditorModel.autoExposurePath] = .bool(true)
             state.params[EditorModel.meteringPath] = .string(EditorModel.autoMetering)
+            state.params[EditorModel.headroomPath] = .bool(true)
         }
     }
 }

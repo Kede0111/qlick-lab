@@ -179,3 +179,57 @@ fn scene_exposure_moves_part_of_the_way_from_as_shot() {
     assert!((filming::scene_exposure_ev(-1.0, 1.0) - 0.0).abs() < 1e-12);
     assert!((filming::scene_exposure_ev(0.9, 0.9) - 0.9).abs() < 1e-12);
 }
+
+fn stock(name: &str) -> spektrafilm_core::profile::Profile {
+    let data = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    spektrafilm_core::profile::load_profile_by_name(&data, name).unwrap()
+}
+
+/// Qlick Lab: a slide film holds fewer stops over mid-grey than a colour
+/// negative, and none holds less than a stop.
+#[test]
+fn film_headroom_is_shorter_on_slide_film() {
+    let slide = filming::film_headroom_stops(&stock("fujifilm_velvia_50"));
+    let negative = filming::film_headroom_stops(&stock("kodak_portra_400"));
+    assert!(slide >= 1.0 && slide < negative, "slide {slide}, negative {negative}");
+    assert!(negative > 4.0, "negative {negative}");
+}
+
+/// Qlick Lab: the headroom cap keeps the brightest half-percent of a frame
+/// half a stop under the film's headroom.
+#[test]
+fn headroom_cap_keeps_the_highlights_on_the_film() {
+    let field: Vec<f64> = (0..1000).map(|i| if i < 990 { 1.0 } else { 8.0 }).collect();
+    let cap = filming::headroom_ev_cap(&field, 3.0).unwrap();
+    assert!((cap - (2.5 - 3.0)).abs() < 1e-12, "cap {cap}");
+    assert!(filming::headroom_ev_cap(&[0.0; 4], 3.0).is_none());
+}
+
+/// Qlick Lab: under a harsh sun Auto Exposure brightens a dark subject less
+/// on a short slide film; a frame with nothing bright exposes as before.
+#[test]
+fn harsh_sun_is_held_back_on_slide_film_and_a_plain_frame_is_unchanged() {
+    // A dark subject (a stop and a half under) with a sunlit area three
+    // stops over it on a fifth of the frame.
+    let (w, h) = (200u32, 120u32);
+    let mut data = Vec::with_capacity((w * h * 3) as usize);
+    for y in 0..h {
+        for x in 0..w {
+            let texture = 2f64.powf(((x * 7 + y * 13) % 11) as f64 / 20.0 - 0.25);
+            let v = if y < h / 5 { 2.8 * texture } else { 0.35 * texture };
+            data.extend([from_f64(v); 3]);
+        }
+    }
+    let sun = ImageBuf::from_data(w, h, data);
+    let slide = filming::film_headroom_stops(&stock("fujifilm_velvia_50"));
+    let free = filming::scene_autoexposure_ev(&sun, 0.0, None);
+    let held = filming::scene_autoexposure_ev(&sun, 0.0, Some(slide));
+    assert!(free > 0.0, "the meter brightens the subject: {free}");
+    assert!(held < free - 0.1, "held {held} against {free}");
+
+    let plain = harsh_light(0.0, 0.0);
+    let negative = filming::film_headroom_stops(&stock("kodak_portra_400"));
+    let before = filming::scene_exposure_ev(filming::measure_raw_autoexposure_ev(&plain, "scene", 1.0), 0.0);
+    assert_eq!(filming::scene_autoexposure_ev(&plain, 0.0, None), before);
+    assert_eq!(filming::scene_autoexposure_ev(&plain, 0.0, Some(negative)), before);
+}

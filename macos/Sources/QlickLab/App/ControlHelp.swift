@@ -34,6 +34,15 @@ enum ControlHelp {
         "prep.saturation": "Strengthens or mutes every colour.",
         "prep.midtone_detail": "Local contrast in the mid-tones.",
 
+        // Develop: tone on the print, after the negative.
+        "print_render.tone.mode": "Scene works before the film; Print works on the print, as at the enlarger.",
+        "print_render.tone.contrast": "The paper’s grade: softer or harder.",
+        "print_render.tone.brightness": "Lightens or darkens the print’s mid-tones.",
+        "print_render.tone.shadows": "Lightens or darkens the print’s shadows.",
+        "print_render.tone.highlights": "Lightens or darkens the print’s highlights.",
+        "print_render.tone.auto_contrast": "Chooses the grade for this negative.",
+        "print_render.tone.auto_brightness": "Brings the print’s mid-tones toward mid-grey.",
+
         // Prep: how the file is read
         "io.input_interpretation.linear": "The file holds linear values.",
         "io.input_color_space": "The colour space the file’s values are in.",

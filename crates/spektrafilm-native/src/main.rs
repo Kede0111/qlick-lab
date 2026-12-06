@@ -933,6 +933,8 @@ impl Session {
             params = Box::new(presets::apply(&preset.params, &params));
             (film, paper) = (preset.film, preset.paper);
         }
+        // Qlick Lab: Film light balances for this thumbnail's film.
+        spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
         if let Some(crop) = &crop {
             crop.validate()?;
         }
@@ -1296,6 +1298,7 @@ impl Session {
                 Ok(json!({"temperature": temperature, "tint": tint}))
             }
             Command::PlaceExposure { input, source_generation, film, paper, mut params, reference_path } => {
+                spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
                 let started = Instant::now();
                 params.prep.validate().map_err(anyhow::Error::msg)?;
                 params.io.raw_white_balance.validate()?;
@@ -1468,6 +1471,8 @@ impl Session {
                     "Unknown output colour space: {}",
                     params.io.output_color_space
                 );
+                // Qlick Lab: Film light balances for this film.
+                spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
                 params.io.raw_white_balance.validate()?;
                 params.settings.serial_grain = false;
                 params.prep.validate().map_err(anyhow::Error::msg)?;
@@ -1694,6 +1699,12 @@ impl Session {
                     let counts = spektrafilm_core::tone_curve::film_histogram(&self.film_stops.as_ref().unwrap().1, ev, 128);
                     json!({"stops": spektrafilm_core::tone_curve::STOPS, "ev": ev, "counts": counts})
                 };
+                // Qlick Lab: the print meter, for Auto Contrast and Auto Brightness on the print, on the
+                // whole frame's metering frame; not while a slider moves.
+                let tone = &params.print_render.tone;
+                let print_meter = ((tone.auto_contrast || tone.auto_brightness) && interactive_scale.is_none_or(|s| s >= 1.0))
+                    .then(|| balanced_metering.as_ref().or(self.metering.as_ref()).and_then(|m| pipeline.print_meter(m)))
+                    .flatten();
                 let whole_frame = dimensions == photo_dimensions;
                 let backend = self
                     .backend
@@ -1832,6 +1843,7 @@ impl Session {
                     "display_color_space": DisplaySpace::of(encoding).name(),
                     "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0,
                     "film_histogram": histogram,
+                    "print_meter": print_meter,
                     "cached_pipeline": cached_pipeline, "pipeline_ms": pipeline_ms,
                     "refining": refining,
                 });

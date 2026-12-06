@@ -27,7 +27,7 @@ final class EngineTests: XCTestCase {
         XCTAssertEqual(catalog["protocol"], .number(1))
         let defaults = catalog["defaults"]
         XCTAssertEqual(defaults["prep.exposure_ev"], .number(0), "Neutral Prep exposure")
-        for control in prepToneControls + prepColorControls + prepDetailControls {
+        for control in prepToneControls + printToneControls + prepColorControls + prepDetailControls {
             XCTAssertEqual(defaults[control.id], .number(0), "Neutral Prep control: \(control.id)")
         }
         let stocks = catalog["profiles"].array.map(Stock.init)

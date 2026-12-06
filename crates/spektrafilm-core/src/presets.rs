@@ -79,10 +79,12 @@ const SKIPPED: [&str; 3] = ["grain.micro_sublayers", "camera.diffusion_filter", 
 /// What a preset doesn't carry: applying one keeps the photograph's values.
 /// How the source is read, its colour space and size, the output encoding,
 /// crop and rotation, the speed and memory settings, CAT16 and the colour
-/// management settings (the lab's own switches), the Prep/Post tabs and the lab's lens effects (chromatic aberration).
+/// management settings (the lab's own switches), the Prep/Post tabs, Develop's tone on the print and the lab's lens
+/// effects (chromatic aberration).
 /// Every other params value comes from the preset or, where Python's GUI has no such setting, the lab's default.
-pub const KEPT: [&str; 27] = [
+pub const KEPT: [&str; 28] = [
     "prep",
+    "print_render.tone",
     "io.as_shot_exposure",
     "io.lens_correction",
     "io.input_interpretation",
@@ -116,7 +118,7 @@ pub const KEPT: [&str; 27] = [
 /// every setting, but in the lab the exposure belongs to the photograph: a
 /// recipe never turns the meter on (or off); a recipe's Develop part carries
 /// it when its Brightness is chosen. Kept by [`apply`] as [`KEPT`] is.
-pub const EXPOSURE_KEPT: [&str; 2] = ["camera.auto_exposure", "camera.auto_exposure_method"];
+pub const EXPOSURE_KEPT: [&str; 3] = ["camera.auto_exposure", "camera.auto_exposure_method", "camera.auto_exposure_headroom"];
 
 /// A preset as Negs settings: the stocks and the params, with Negs's
 /// defaults for [`KEPT`] (see [`apply`]).
@@ -591,7 +593,7 @@ mod tests {
     /// setting and renders with the same default.
     /// Qlick Lab's own: a preset (a Python file) can't hold colourless grain or
     /// no film, so applying one sets the film's grain and the film back.
-    const QLICK_DEFAULTS: [&str; 14] = [
+    const QLICK_DEFAULTS: [&str; 15] = [
         "film_render.grain.monochrome",
         "film_render.halation.highlights_only",
         "film_render.halation.threshold_ev",
@@ -606,6 +608,7 @@ mod tests {
         "enlarger.c_filter_neutral",
         "enlarger.lens_blur",
         "io.input_gamut_compress.center",
+        "camera.auto_exposure_headroom",
     ];
 
     #[test]

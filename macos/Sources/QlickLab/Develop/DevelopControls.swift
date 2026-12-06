@@ -191,9 +191,13 @@ struct WhiteBalanceSection: View {
         case "custom": (model.value(Self.temperature).double, model.value(Self.tint).double)
         case "daylight": (6504, 1)
         case "tungsten": (2850, 1)
+        case "film_light": (filmLight, 1)
         default: model.source.flatMap { model.lab.asShot.get($0) } ?? (5500, 1)
         }
     }
+
+    /// The light the loaded film is balanced for: daylight (D55) or a 3200 K lamp.
+    private var filmLight: Double { model.films.first { $0.id == model.film }?.lightKelvin ?? 5500 }
 
     var body: some View {
         let mode = model.value(Self.mode).string
@@ -202,13 +206,16 @@ struct WhiteBalanceSection: View {
         InkSection(title: "White Balance", edited: edited) {
             HStack(spacing: 6) {
             ChoiceRow(title: "Preset", items: [.option("As Shot", tag: "as_shot"), .option(autoBusy ? "Auto…" : "Auto", tag: "auto"), .divider,
-                                               .option("Daylight", tag: "daylight"), .option("Tungsten", tag: "tungsten"), .divider,
+                                               .option("Daylight", tag: "daylight"), .option("Tungsten", tag: "tungsten"),
+                                               .option("Film Light", tag: "film_light"), .divider,
                                                .option("Custom", tag: "custom")],
                       selection: mode.isEmpty ? "as_shot" : mode, changed: model.isModified(Self.mode),
-                      help: "As Shot is the camera’s balance; Auto neutralises the mid-tones.") { tag in
+                      help: "As Shot: the camera’s. Auto: neutral mid-tones. Film Light: the light the film is made for.") { tag in
                 switch tag {
                 case "auto": auto()
                 case "custom": set(temperature: shown.temperature, tint: shown.tint)
+                // The engine balances for the film it develops with; the pair is what the sliders show.
+                case "film_light": model.setParams([(Self.mode, .string(tag)), (Self.temperature, .number(filmLight)), (Self.tint, .number(1))])
                 default: model.set(Self.mode, .string(tag))
                 }
             }

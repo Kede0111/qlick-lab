@@ -209,6 +209,82 @@ pub fn scene_exposure_ev(ev: f64, as_shot_ev: f64) -> f64 {
     as_shot_ev + correction * if correction > 0.0 { 0.8 } else { 0.5 }
 }
 
+/// Qlick Lab: how far above mid-grey, in stops, `film` still records
+/// highlight detail. The mean of its three normalized density curves is
+/// followed along the log exposure axis (mid-grey sits at 0) to where it has
+/// covered 95 % of its range (a slide film: where its density has fallen to
+/// 5 %). Never less than a stop.
+pub fn film_headroom_stops(film: &Profile) -> f64 {
+    let log_exposure = film.log_exposure_f64();
+    let curves = spektrafilm_model::density_curves::normalize_density_curves_f64(&film.density_curves_f64());
+    let mean: Vec<(f64, f64)> = log_exposure
+        .iter()
+        .zip(&curves)
+        .map(|(&x, row)| (x, (row[0] + row[1] + row[2]) / 3.0))
+        .filter(|(x, d)| x.is_finite() && d.is_finite())
+        .collect();
+    let Some(&(first, _)) = mean.first() else { return 1.0 };
+    let (low, high) = mean.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), &(_, d)| (lo.min(d), hi.max(d)));
+    let positive = film.is_positive();
+    let level = if positive { low + 0.05 * (high - low) } else { low + 0.95 * (high - low) };
+    let reached = |d: f64| if positive { d <= level } else { d >= level };
+    let mut at = mean.last().map_or(first, |p| p.0);
+    for pair in mean.windows(2) {
+        let ((x0, d0), (x1, d1)) = (pair[0], pair[1]);
+        if reached(d1) && !reached(d0) {
+            at = if d1 != d0 { x0 + (level - d0) / (d1 - d0) * (x1 - x0) } else { x1 };
+            break;
+        }
+        if reached(d0) {
+            at = x0;
+            break;
+        }
+    }
+    (at / std::f64::consts::LOG10_2).max(1.0)
+}
+
+/// The `q` quantile (0…1) of the finite values in `field`, interpolated
+/// between neighbours; None when there are none.
+fn quantile(field: &[f64], q: f64) -> Option<f64> {
+    let mut values: Vec<f64> = field.iter().copied().filter(|v| v.is_finite()).collect();
+    if values.is_empty() {
+        return None;
+    }
+    values.sort_by(f64::total_cmp);
+    let at = q.clamp(0.0, 1.0) * (values.len() - 1) as f64;
+    let (i, frac) = (at.floor() as usize, at.fract());
+    let next = values[(i + 1).min(values.len() - 1)];
+    Some(values[i] + (next - values[i]) * frac)
+}
+
+/// Qlick Lab: the most Auto Exposure may brighten a metering `field` on a
+/// film holding `headroom_stops` above mid-grey (a field value of 1): its
+/// brightest half-percent stays half a stop under where the film's
+/// highlights stop separating. None when the field has nothing bright.
+pub fn headroom_ev_cap(field: &[f64], headroom_stops: f64) -> Option<f64> {
+    let bright = quantile(field, 0.995).filter(|v| *v > 0.0)?;
+    let cap = (headroom_stops - 0.5) - bright.log2();
+    cap.is_finite().then_some(cap)
+}
+
+/// Qlick Lab: Auto Exposure's `scene` EV on a metering frame's film `raw`:
+/// the meter, corrected from the exposure as shot ([`scene_exposure_ev`]),
+/// and, given the film's headroom ([`film_headroom_stops`]), never so
+/// bright that the frame's highlights pass it ([`headroom_ev_cap`]).
+pub fn scene_autoexposure_ev(raw: &ImageBuf, as_shot_ev: f64, headroom_stops: Option<f64>) -> f64 {
+    let field: Vec<f64> = raw
+        .data
+        .par_chunks_exact(3)
+        .map(|p| raw_field_value([to_f64(p[0]), to_f64(p[1]), to_f64(p[2])]))
+        .collect();
+    let metered = measure_field_autoexposure_ev(&field, raw.width as usize, raw.height as usize, "scene", 1.0);
+    let ev = scene_exposure_ev(metered, as_shot_ev);
+    match headroom_stops.and_then(|stops| headroom_ev_cap(&field, stops)) {
+        Some(cap) => ev.min(cap),
+        None => ev,
+    }
+}
+
 /// Auto-exposure compensation on film raw, upstream experimental's
 /// `measure_raw_autoexposure_ev` (`utils/autoexposure.py`): the field is the
 /// mean of the raw channels, metered with `method`, and the EV brings it to
@@ -744,8 +820,13 @@ pub fn process(
     let autoexposure_ev = if params.camera.auto_exposure {
         let preview = metering_preview(&image);
         let raw = encoded_rgb_to_film_raw(&preview, params, backend, tc_lut, &ref_illuminant);
-        let ev = measure_raw_autoexposure_ev(raw.as_ref().unwrap_or(&preview), &params.camera.auto_exposure_method, 1.0);
-        if params.camera.auto_exposure_method == "scene" { scene_exposure_ev(ev, params.io.as_shot_ev) } else { ev }
+        let raw = raw.as_ref().unwrap_or(&preview);
+        if params.camera.auto_exposure_method == "scene" {
+            let headroom = params.camera.auto_exposure_headroom.then(|| film_headroom_stops(film));
+            scene_autoexposure_ev(raw, params.io.as_shot_ev, headroom)
+        } else {
+            measure_raw_autoexposure_ev(raw, &params.camera.auto_exposure_method, 1.0)
+        }
     } else {
         params.io.as_shot_base_ev()
     };

@@ -38,10 +38,12 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         case "io": io[key] ?? .file
         case "prep", "post": .prep
         case "camera" where exposureKeys.contains(key): .prep
+        // Develop's tone on the print goes with Prep's tone.
+        case "print_render" where key == "tone": .prep
         default: .lab
         }
     }
-    private static let exposureKeys: Set<String> = ["auto_exposure", "auto_exposure_method"]
+    private static let exposureKeys: Set<String> = ["auto_exposure", "auto_exposure_method", "auto_exposure_headroom"]
 
     /// `target` with `groups` taken from `source`. Rating and flag aren't
     /// edits and stay.
@@ -55,7 +57,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         if groups.contains(.prep) { merged.brightnessMatch = source.brightnessMatch.map { _ in BrightnessMatch() } }
         guard case .object(let sections) = source.params else { return merged }
         for (section, values) in sections {
-            if case .object(let keys) = values, section == "io" || section == "prep" || section == "post" || section == "camera" {
+            if case .object(let keys) = values, ["io", "prep", "post", "camera", "print_render"].contains(section) {
                 for (key, value) in keys where groups.contains(of(section: section, key: key)) {
                     merged.params["\(section).\(key)"] = value
                 }

@@ -29,6 +29,8 @@ pub fn catalog(data: &Path, stocks: impl IntoIterator<Item = String>) -> Result<
             "target_print": p.info.target_print, "development_times": p.data.development_time,
             // The film's anti-halation layer ("strong", "weak", "no"), which sets its halation.
             "antihalation": p.info.antihalation,
+            // Qlick Lab: the light the film is balanced for, in kelvin (White Balance's Film light).
+            "light_kelvin": crate::film_light::film_light_kelvin(&p),
             // Where the profile comes from, for Settings' Fotufilm films choice.
             "fotufilm": p.metadata.version.starts_with("fotufilm-port"),
             "manufacturer_data": p.metadata.manufacturer_data,

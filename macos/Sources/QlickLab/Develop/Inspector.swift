@@ -51,6 +51,18 @@ let prepToneControls: [Adjustment] = [
 ]
 /// Lift and Gain overlap Blacks and Whites: shown with all controls, or once changed.
 let prepAdvancedTonePaths: Set<String> = ["prep.lift", "prep.gain"]
+/// Tone on the print (`print_render.tone`): the paper's grade and the print's lightness, after the negative.
+/// Whites and Blacks are the same as on the scene.
+let printToneControls: [Adjustment] = [
+    .slider("Contrast", PrintTone.contrast, -100...100, 1),
+    .slider("Brightness", PrintTone.brightness, -100...100, 1),
+    .slider("Shadows", PrintTone.shadows, -100...100, 1),
+    .slider("Highlights", PrintTone.highlights, -100...100, 1)
+]
+let printToneAutos: [Adjustment] = [
+    .toggle("Auto Contrast", PrintTone.autoContrast),
+    .toggle("Auto Brightness", PrintTone.autoBrightness)
+]
 let prepColorControls: [Adjustment] = [
     .slider("Color Boost", "prep.color_boost", -100...100, 1),
     .slider("Saturation", "prep.saturation", -100...100, 1)
@@ -802,7 +814,9 @@ extension AdjustmentInspector {
     }
     static func prepCount(_ model: EditorModel) -> Int {
         var count = brightnessCount(model)
-        count += (prepToneControls + prepColorControls + prepDetailControls).filter { isModified($0, model) }.count
+        count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls + printToneAutos)
+            .filter { isModified($0, model) }.count
+        if model.isModified(PrintTone.mode) { count += 1 }
         count += ColorMixer.paths.filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
@@ -1069,9 +1083,7 @@ struct AdjustmentInspector: View {
                 }
             }
         }
-        controlSection("Tone", prepToneControls.filter { control in
-            allControls || !prepAdvancedTonePaths.contains(control.id) || InspectorEdits.isModified(control, model)
-        })
+        toneSection
         controlSection("Color", prepColorControls)
         ColorMixerSection(model: model)
         controlSection("Detail", prepDetailControls)
@@ -1088,6 +1100,25 @@ struct AdjustmentInspector: View {
             }
         } else {
             InkSection(title: nil) { inputColour }
+        }
+    }
+
+    /// Tone, on the scene before the film or on the print after it. Each keeps its own values when the other shows.
+    @ViewBuilder private var toneSection: some View {
+        let scanning = model.value("io.scan_film").bool
+        let onPrint = PrintTone.onPrint(model)
+        let scene = prepToneControls.filter { control in
+            allControls || !prepAdvancedTonePaths.contains(control.id) || InspectorEdits.isModified(control, model)
+        }
+        let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } + printToneAutos : scene
+        InkSection(title: "Tone", edited: model.isModified(PrintTone.mode) || shown.contains { InspectorEdits.isModified($0, model) }) {
+            if !scanning {
+                ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
+                          selection: onPrint ? PrintTone.print : PrintTone.scene, changed: model.isModified(PrintTone.mode),
+                          help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
+                    .resettable(model, PrintTone.mode)
+            }
+            ForEach(shown) { control($0) }
         }
     }
 

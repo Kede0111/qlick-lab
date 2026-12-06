@@ -27,6 +27,9 @@ extension EditorModel {
     /// A RAW as bright as its camera made it (`io.as_shot_exposure`), on for every new edit; edits from
     /// before it keep their brightness.
     nonisolated static let asShotExposurePath = "io.as_shot_exposure"
+    /// Auto Exposure keeps the frame's highlights within the film's headroom (`camera.auto_exposure_headroom`):
+    /// on for every new edit and wherever Auto Exposure is applied; edits from before keep the exposure they had.
+    nonisolated static let headroomPath = "camera.auto_exposure_headroom"
     /// Apply Auto Exposure's meter: in stops, from the exposure as shot (`scene`, the engine's).
     nonisolated static let autoMetering = "scene"
     func dropStaleOriginal() {
