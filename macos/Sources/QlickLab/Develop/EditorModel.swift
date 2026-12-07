@@ -205,7 +205,12 @@ import UserNotifications
     var mode = LibraryMode.photo {
         // The sheet stays drawn while it folds back into the strip; the
         // window clears this once it has (`SheetFlight`).
-        didSet { if oldValue == .grid, mode == .photo { sheetFolding = true } }
+        didSet {
+            if oldValue == .grid, mode == .photo {
+                sheetFolding = true
+                backgroundYields()
+            }
+        }
     }
     /// The grid is folding back into the strip (§4.6).
     var sheetFolding = false

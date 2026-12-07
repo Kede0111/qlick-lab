@@ -134,9 +134,35 @@ import Observation
         cancel()
     }
 
+    /// A photograph on a share opens in Develop: the proxies being made over the network stop now and go back first
+    /// in line, so its RAW has the network to itself. Their helpers quit; the work starts again a moment later and
+    /// waits, as always, until the editor has shown the photograph.
+    func yieldToOpened() {
+        guard !current.isEmpty else { return }
+        let interrupted = Array(current)
+        runs += 1
+        workers.values.forEach { $0.cancel() }
+        workers = [:]
+        current = []
+        stopEngines()
+        queue = interrupted + queue.filter { !interrupted.contains($0) }
+        yields += 1
+        let run = runs
+        Task { [weak self] in
+            // The stopped helpers' last words come first.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, run == self.runs else { return }
+            self.start()
+        }
+    }
+
+    /// How many times the work gave way to an opened photograph.
+    @ObservationIgnored private(set) var yields = 0
+
     /// Stops it all: nothing more is queued, the proxies being made stop now, and their helpers quit.
     func cancel() {
         generation += 1
+        runs += 1
         queue = []; balancing = []; front = []; leftOut = []
         workers.values.forEach { $0.cancel() }
         workers = [:]
@@ -158,13 +184,16 @@ import Observation
         start()
     }
 
+    /// Moves on every stop and every pause: a worker of before leaves the new ones alone.
+    @ObservationIgnored private var runs = 0
+
     private func start() {
         idle?.cancel(); idle = nil
         for slot in 0..<helpersNow where workers[slot] == nil && !queue.isEmpty {
-            let generation = generation
+            let run = runs
             workers[slot] = Task { [weak self] in
                 await self?.work(slot: slot)
-                guard let self, generation == self.generation else { return }
+                guard let self, run == self.runs else { return }
                 self.workers[slot] = nil
                 if self.workers.isEmpty { self.finished() }
             }
@@ -196,7 +225,8 @@ import Observation
     private func work(slot: Int) async {
         while !Task.isCancelled, let photo = next() {
             current.insert(photo)
-            defer { current.remove(photo) }
+            let run = runs
+            defer { if run == runs { current.remove(photo) } }
             // The editor goes first.
             while !Task.isCancelled, !model.backgroundMayRun { try? await Task.sleep(for: .milliseconds(300)) }
             guard !Task.isCancelled else { return }
