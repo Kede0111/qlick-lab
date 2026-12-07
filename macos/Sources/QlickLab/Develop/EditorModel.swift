@@ -205,7 +205,12 @@ import UserNotifications
     var mode = LibraryMode.photo {
         // The sheet stays drawn while it folds back into the strip; the
         // window clears this once it has (`SheetFlight`).
-        didSet { if oldValue == .grid, mode == .photo { sheetFolding = true } }
+        didSet {
+            if oldValue == .grid, mode == .photo {
+                sheetFolding = true
+                backgroundYields()
+            }
+        }
     }
     /// The grid is folding back into the strip (§4.6).
     var sheetFolding = false
@@ -832,7 +837,10 @@ import UserNotifications
     /// Moves when an item's edited thumbnail is made, so its cells read it.
     var thumbnailVersions: [URL: Int] = [:]
     /// Items in the strip or grid now: developed first.
-    @ObservationIgnored var thumbnailsOnScreen: Set<URL> = []
+    @ObservationIgnored var thumbnailsOnScreen: Set<URL> = [] {
+        // On a share, the proxies made ahead follow what's shown.
+        didSet { if thumbnailsOnScreen != oldValue { lab.proxyMaker.follow() } }
+    }
     /// Each item's look last checked for a thumbnail, and whether it had one.
     @ObservationIgnored var thumbnailsChecked: [URL: (look: String, present: Bool)] = [:]
     /// Looks that failed to develop this session, not tried again.

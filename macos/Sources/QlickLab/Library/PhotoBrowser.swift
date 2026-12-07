@@ -91,22 +91,31 @@ enum PhotoFolder {
         guard let sources = sources(ofList: directory) else { return try listing(in: directory, own: true) }
         // Each folder is listed once, however many of its photographs the list names. A folder gone (a disk not
         // connected) leaves its photographs out.
-        var listed: [String: (photos: [PhotoFile], sidecars: [String: PhotoFile])] = [:]
+        typealias Listed = (photos: [PhotoFile], sidecars: [String: PhotoFile], byPath: [String: PhotoFile])
+        var listed: [String: Listed] = [:]
         var unread: Error?
-        func folder(_ url: URL) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
+        func folder(_ url: URL) throws -> Listed {
             let key = url.labStandardized.path
             if let known = listed[key] { return known }
             let read: (photos: [PhotoFile], sidecars: [String: PhotoFile])
             do { read = try listing(in: url, own: false) } catch is CancellationError { throw CancellationError() } catch { unread = unread ?? error; read = ([], [:]) }
-            listed[key] = read
-            return read
+            // Each photograph found by its path at once: a list of thousands from one folder (an import, a Box) once
+            // looked through the whole folder for each of them.
+            var byPath: [String: PhotoFile] = [:]
+            for photo in read.photos {
+                let path = photo.url.labStandardized.path
+                if byPath[path] == nil { byPath[path] = photo }
+            }
+            let entry: Listed = (read.photos, read.sidecars, byPath)
+            listed[key] = entry
+            return entry
         }
         var photos: [PhotoFile] = [], sidecars: [String: PhotoFile] = [:], seen: Set<String> = []
         for source in sources {
+            try Task.checkCancellation()
             let listing = try folder(source.hasDirectoryPath ? source : source.deletingLastPathComponent())
             // Both sides standardized: a path through a link (/private/tmp, /tmp) is still the photograph.
-            let wanted = source.labStandardized.path
-            let chosen = source.hasDirectoryPath ? listing.photos : listing.photos.filter { $0.url.labStandardized.path == wanted }
+            let chosen = source.hasDirectoryPath ? listing.photos : listing.byPath[source.labStandardized.path].map { [$0] } ?? []
             for photo in chosen where seen.insert(photo.url.path).inserted {
                 photos.append(photo)
                 if let sidecar = listing.sidecars[sidecarKey(photo.url)] { sidecars[sidecarKey(photo.url)] = sidecar }

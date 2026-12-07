@@ -133,6 +133,22 @@ extension EditorModel {
         }
     }
 
+    /// A photograph on a share shown in Develop goes before the work in the background: the proxies being made over
+    /// the network stop and wait (`ProxyMaker.yieldToOpened`), so its own RAW isn't read behind theirs. On the Mac's
+    /// own disks, nothing changes.
+    func backgroundYields(to photo: URL? = nil) {
+        guard mode == .photo, let photo = photo ?? source, Self.onShare(photo) else { return }
+        lab.proxyMaker.yieldToOpened()
+    }
+
+    /// Whether `photo` lies on a share on the network (the mounts as the Mac lists them: no disk is asked).
+    static func onShare(_ photo: URL) -> Bool {
+        #if DEBUG
+        if let forced = forceListingLater { return forced }
+        #endif
+        return VolumeReach.volume(of: photo.path).map { !VolumeReach.isLocal($0) } ?? false
+    }
+
     /// Opens a library item: a photograph, or a duplicate of one.
     func open(_ item: URL, restoring session: EditorSession?) {
         let item = session?.variant.map { item.photoFile.variant($0) } ?? item
@@ -150,6 +166,8 @@ extension EditorModel {
         }
         // Forward or back through the photographs shown: what's read ahead follows.
         noteWalk(to: item)
+        backgroundYields(to: url)
+        defer { if Self.onShare(url) { lab.proxyMaker.follow() } }
         // A stock being tried is kept, as by a click outside the tray.
         endTray(keep: true)
         trialImage = nil

@@ -13,11 +13,21 @@ import Observation
 ///
 /// A few at a time, each in a helper of its own at utility priority (`helpers`), waiting while the editor works.
 /// Stopping it kills its helpers, so a proxy being made stops at once rather than being finished unseen.
+///
+/// On a share, each proxy reads a whole RAW over the network: a folder of thousands would keep the share busy for
+/// hours. There, one helper makes only those near the open photograph (`window` on each side) and those on screen;
+/// the others wait (`later`), their thumbnails the camera's, and are made as the photographs near them are opened.
 @MainActor @Observable final class ProxyMaker {
     @ObservationIgnored unowned let model: EditorModel
     /// Photographs done (made, or that couldn't be) since the work started, and how many it has had to do.
     private(set) var done = 0
     private(set) var total = 0
+    /// On a share: the photographs known to need their proxy (or their Auto white balance) that aren't near the
+    /// open photograph; made as it comes near them.
+    @ObservationIgnored private(set) var later: Set<URL> = []
+    /// How many photographs on each side of the open one get their proxy ahead, on a share.
+    static let window = 10
+
     /// The photographs being made now.
     private(set) var current: Set<URL> = []
     /// The photographs left without a proxy ahead because the cache keeps no more: they get theirs as they open.
@@ -57,7 +67,7 @@ import Observation
         guard PreviewStorage.buildsProxiesAhead, NSClassFromString("XCTestCase") == nil else { return }
         // Stopped by hand in this folder: only what's asked for, until another folder opens.
         if first { heldIn = nil } else if held { return }
-        let candidates = Self.candidates(items, skipping: Set(queue).union(current).union(failed).union(have).union(leftOut))
+        let candidates = Self.candidates(items, skipping: Set(queue).union(current).union(failed).union(have).union(leftOut).union(later))
         if first { prioritise(items) }
         guard !candidates.isEmpty else { return }
         let asked = Set(Self.candidates(items, skipping: []))
@@ -82,8 +92,11 @@ import Observation
             let average = found.stats.count > 20 ? found.stats.bytes / found.stats.count : Self.typicalSize
             let room = Self.room(limit: limit, averageSize: average,
                                  queued: self.queue.count + self.current.count + self.have.intersection(asked).count)
-            let taken = Array(missing.prefix(room))
-            self.leftOut.formUnion(missing.dropFirst(room))
+            // On a share, those far from the open photograph wait until it comes near them.
+            let near = found.remote ? self.near() : nil
+            let (taken, far) = Self.split(missing, near: near, room: room)
+            self.leftOut.formUnion(missing.filter { near?.contains($0) ?? true }.dropFirst(room))
+            self.later.formUnion(far)
             if found.remote { self.helpersNow = 1 } else if self.workers.isEmpty { self.helpersNow = Self.helpers() }
             self.enqueue(taken)
             if self.queue.isEmpty, self.current.isEmpty, self.checking == 0 { self.model.pumpThumbnails() }
@@ -99,7 +112,46 @@ import Observation
         // A proxy that couldn't be made is still balanced, from the RAW.
         failed.subtract(photos)
         let waiting = Set(queue).union(current)
-        enqueue(photos.filter { !waiting.contains($0) })
+        let asked = photos.filter { !waiting.contains($0) }
+        // On a share: kept on the Mac until each is balanced, and only those near the open photograph now.
+        let shared = asked.filter(EditorModel.onShare)
+        if !shared.isEmpty { PendingBalance.add(shared) }
+        let near = shared.isEmpty ? nil : self.near()
+        let (now, far) = Self.split(asked, near: near, room: .max, shared: Set(shared))
+        later.formUnion(far)
+        if !shared.isEmpty { helpersNow = 1 }
+        enqueue(now)
+    }
+
+    /// On a share, the open photograph moved (opened, stepped to, scrolled to on the contact sheet): those near it
+    /// that were waiting are queued, the nearest first, and those queued that are far from it now wait again.
+    /// Those still to balance from an import before (`PendingBalance`) come back here as they come near.
+    func follow() {
+        let waiting = PendingBalance.among(model.library.items.map(\.url)).filter { !balancing.contains($0) }
+        guard !later.isEmpty || !waiting.isEmpty || queue.contains(where: EditorModel.onShare) else { return }
+        if !waiting.isEmpty {
+            balancing.formUnion(waiting)
+            later.formUnion(waiting.filter { !current.contains($0) && !queue.contains($0) })
+        }
+        let near = near()
+        let leaving = queue.filter { !near.contains($0) && !front.contains($0) && EditorModel.onShare($0) }
+        if !leaving.isEmpty {
+            let gone = Set(leaving)
+            queue.removeAll { gone.contains($0) }
+            later.formUnion(leaving)
+            total = max(done, total - leaving.count)
+        }
+        let coming = Self.order(Array(later.intersection(near)), around: centre(), in: model.library.items.map(\.url), direction: model.aheadDirection)
+        guard !coming.isEmpty else { return }
+        later.subtract(coming)
+        helpersNow = 1
+        enqueue(coming.filter { !current.contains($0) && !queue.contains($0) })
+        if let open = model.sourceItem?.photoFile, coming.contains(open) { prioritise([open]) }
+    }
+
+    /// The photographs near the open one (`window` on each side, in the contact sheet's order) and those on screen.
+    private func near() -> Set<URL> {
+        Self.near(model.library.items.map(\.url), centre: centre(), onScreen: Set(model.thumbnailsOnScreen.map(\.photoFile)), window: Self.window)
     }
 
     /// The cache's limit changed: those left out for want of room are looked at again.
@@ -108,8 +160,14 @@ import Observation
         make(model.library.items.map(\.url))
     }
 
+    /// These photographs were balanced elsewhere (before an export): not again.
+    func balanced(_ photos: [URL]) { balancing.subtract(photos.map(\.photoFile)) }
+
     /// Stops the balancing still to come; the proxies are still made.
-    func stopBalancing() { balancing = [] }
+    func stopBalancing() {
+        balancing = []
+        PendingBalance.clear()
+    }
 
     /// Puts these photographs' proxies first, if they're waiting.
     func prioritise(_ items: [URL]) {
@@ -120,8 +178,14 @@ import Observation
         queue = first + queue.filter { !photos.contains($0) }
     }
 
+    /// Whether `photo` waits for its proxy or its Auto white balance, far from the open photograph on a share.
+    func waits(_ photo: URL) -> Bool {
+        let photo = photo.photoFile
+        return later.contains(photo) || (balancing.contains(photo) && !current.contains(photo) && !queue.contains(photo))
+    }
+
     /// The photographs whose proxy is waiting or being made: their thumbnails wait for it.
-    var pending: Set<URL> { Set(queue).union(balancing).union(current) }
+    var pending: Set<URL> { Set(queue).union(balancing).union(current).union(later) }
 
     /// Stopped by hand (the background work's Stop): the open folder's proxies aren't made ahead again until
     /// they're asked for, or another folder opens.
@@ -134,10 +198,36 @@ import Observation
         cancel()
     }
 
+    /// A photograph on a share opens in Develop: the proxies being made over the network stop now and go back first
+    /// in line, so its RAW has the network to itself. Their helpers quit; the work starts again a moment later and
+    /// waits, as always, until the editor has shown the photograph.
+    func yieldToOpened() {
+        guard !current.isEmpty else { return }
+        let interrupted = Array(current)
+        runs += 1
+        workers.values.forEach { $0.cancel() }
+        workers = [:]
+        current = []
+        stopEngines()
+        queue = interrupted + queue.filter { !interrupted.contains($0) }
+        yields += 1
+        let run = runs
+        Task { [weak self] in
+            // The stopped helpers' last words come first.
+            try? await Task.sleep(for: .milliseconds(500))
+            guard let self, run == self.runs else { return }
+            self.start()
+        }
+    }
+
+    /// How many times the work gave way to an opened photograph.
+    @ObservationIgnored private(set) var yields = 0
+
     /// Stops it all: nothing more is queued, the proxies being made stop now, and their helpers quit.
     func cancel() {
         generation += 1
-        queue = []; balancing = []; front = []; leftOut = []
+        runs += 1
+        queue = []; balancing = []; front = []; leftOut = []; later = []
         workers.values.forEach { $0.cancel() }
         workers = [:]
         current = []
@@ -158,13 +248,16 @@ import Observation
         start()
     }
 
+    /// Moves on every stop and every pause: a worker of before leaves the new ones alone.
+    @ObservationIgnored private var runs = 0
+
     private func start() {
         idle?.cancel(); idle = nil
         for slot in 0..<helpersNow where workers[slot] == nil && !queue.isEmpty {
-            let generation = generation
+            let run = runs
             workers[slot] = Task { [weak self] in
                 await self?.work(slot: slot)
-                guard let self, generation == self.generation else { return }
+                guard let self, run == self.runs else { return }
                 self.workers[slot] = nil
                 if self.workers.isEmpty { self.finished() }
             }
@@ -196,7 +289,8 @@ import Observation
     private func work(slot: Int) async {
         while !Task.isCancelled, let photo = next() {
             current.insert(photo)
-            defer { current.remove(photo) }
+            let run = runs
+            defer { if run == runs { current.remove(photo) } }
             // The editor goes first.
             while !Task.isCancelled, !model.backgroundMayRun { try? await Task.sleep(for: .milliseconds(300)) }
             guard !Task.isCancelled else { return }
@@ -225,9 +319,14 @@ import Observation
                 have.insert(photo)
             }
             // An import's photograph: its own white balance, read from the proxy just made.
-            if balancing.remove(photo) != nil, let engine = engine(slot) {
-                await model.labBalance(photo, with: engine)
-                guard !Task.isCancelled else { return }
+            // Left waiting when stopped half way (`yieldToOpened`): balanced the next time.
+            if balancing.contains(photo) {
+                if let engine = engine(slot) {
+                    await model.labBalance(photo, with: engine)
+                    guard !Task.isCancelled else { return }
+                }
+                balancing.remove(photo)
+                PendingBalance.remove([photo])
             }
             done += 1
             // Its thumbnail can be developed now, from it.
@@ -304,6 +403,33 @@ import Observation
         // Those not listed last, in the order given.
         let ranked = photos.enumerated().map { (index: index[$0.element].map { $0 * 2 } ?? Int.max / 4 + $0.offset, item: $0.element) }
         return RenderAhead.walkOrder(ranked, from: middle * 2, direction: direction)
+    }
+
+    /// The photographs within `window` places of `centre` in `all` (the contact sheet's order), and those on screen.
+    nonisolated static func near(_ all: [URL], centre: URL?, onScreen: Set<URL>, window: Int) -> Set<URL> {
+        var near = onScreen
+        let photos = all.map(\.photoFile)
+        if let centre, let middle = photos.firstIndex(of: centre.photoFile) {
+            near.formUnion(photos[max(0, middle - window)...min(photos.count - 1, middle + window)])
+        } else if onScreen.isEmpty {
+            near.formUnion(photos.prefix(window + 1))
+        }
+        return near
+    }
+
+    /// `photos` (the nearest first) split into those made now, at most `room`, and those that wait: with `near`, the
+    /// photographs of `shared` (all of them when nil) far from the open one wait. Without `near`, none waits.
+    nonisolated static func split(_ photos: [URL], near: Set<URL>?, room: Int, shared: Set<URL>? = nil) -> (now: [URL], later: [URL]) {
+        guard let near else { return (Array(photos.prefix(room)), []) }
+        var now: [URL] = [], later: [URL] = []
+        for photo in photos {
+            if near.contains(photo) || shared.map({ !$0.contains(photo) }) == true {
+                if now.count < room { now.append(photo) }
+            } else {
+                later.append(photo)
+            }
+        }
+        return (now, later)
     }
 
     /// Whether `photo` has its proxy, with either lens correction (the app keeps one).

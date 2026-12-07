@@ -403,6 +403,22 @@ extension EditorModel {
         }
     }
 
+    /// An import's photographs on a share still waiting for their own Auto white balance (`PendingBalance`) get it
+    /// now, before they're exported: never exported with the recipe's alone. Read from the RAW, which the export
+    /// reads anyway.
+    func balanceBeforeExport(_ targets: [URL]) async {
+        let waiting = PendingBalance.among(targets)
+        guard !waiting.isEmpty else { return }
+        let photos = Set(waiting)
+        let items = targets.filter { photos.contains($0.photoFile) }
+        status = waiting.count == 1 ? "Balancing before the export…" : "Balancing \(waiting.count) photographs before the export…"
+        let balances = await autoBalances(waiting)
+        await writeBalances(balances, to: items)
+        PendingBalance.remove(waiting)
+        lab.proxyMaker.balanced(waiting)
+        status = ""
+    }
+
     /// One photograph's Auto white balance, through a helper already running (its proxy answers at once),
     /// written to its edits.
     func labBalance(_ photo: URL, with helper: EngineClient) async {
