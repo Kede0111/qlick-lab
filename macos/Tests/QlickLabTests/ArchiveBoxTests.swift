@@ -26,6 +26,20 @@ import XCTest
         try Data(json.utf8).write(to: catalogue.appendingPathComponent(id.uuidString + ".json"))
     }
 
+    /// A list of thousands of photographs from one folder (the last import, a Box) is read in one pass: each found by
+    /// its path, never by looking through the whole folder again.
+    func testAListOfThousandsFromOneFolderIsReadAtOnce() throws {
+        let names = (1...3500).map { String(format: "L%04d.DNG", $0) }
+        let card = try photos("Card", names)
+        let list = root.appendingPathComponent("Views/import", isDirectory: true)
+        PhotoFolder.register(list: list, sources: names.reversed().map { card.appendingPathComponent($0, isDirectory: false) })
+        let start = Date()
+        let listed = try PhotoFolder.listing(in: list).photos
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2, "one pass, not one per photograph")
+        XCTAssertEqual(listed.count, 3500)
+        XCTAssertEqual(listed.first?.name, "L3500.DNG", "in the list's order")
+    }
+
     func testACatalogueFromBeforeIsConvertedOnceAndNothingOnDiskMoves() throws {
         let card = try photos("Card", ["L1.DNG", "L2.DNG"])
         let arrivals = UUID(), portfolio = UUID(), trip = UUID()
