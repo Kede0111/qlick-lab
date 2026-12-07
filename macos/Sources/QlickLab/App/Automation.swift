@@ -177,6 +177,13 @@ import AppKit
                 if fields.count == 2, let archive = lab.projects.project(named: fields[0]) {
                     lab.projects.addRolls([URL(fileURLWithPath: fields[1], isDirectory: true)], to: archive.id)
                 }
+            case "removefolder":
+                // archive removefolder <archive>|<folder path>: Remove the Folder from the Archive, as its menu does.
+                let fields = name.split(separator: "|").map(String.init)
+                if fields.count == 2, let archive = lab.projects.project(named: fields[0]),
+                   let entry = archive.rolls.first(where: { $0.folder == URL(fileURLWithPath: fields[1], isDirectory: true).labStandardized.path }) {
+                    lab.removeRoll(entry, from: archive.id)
+                }
             case "open": if let archive = lab.projects.project(named: name) { lab.open(.archive(archive.id)) }
             case "rename":
                 let fields = name.split(separator: "|").map(String.init)

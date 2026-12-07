@@ -471,15 +471,58 @@ struct LibraryFilter: Codable, Equatable, Sendable {
             watchers.forEach { $0.stop() }; forwards.forEach { $0.cancel() }; continuation.finish()
             rescans[id] = nil
         }
-        await refresh(directory)
-        for await _ in requests {
-            guard !Task.isCancelled else { return }
-            await refresh(directory)
+        // Listings never pile up behind one another. One asked for while another runs over the same photographs waits
+        // for it, then lists once more (on a slow share, starting again each time would never end); one reading its
+        // sidecars (its photographs already shown), or over photographs that changed (a Box emptied, a Folder
+        // removed), is stopped and a new one starts: on a share, thousands of sidecars take minutes, and the sheet
+        // would show what's gone meanwhile. A listing stopped changes nothing.
+        let listings = Listings()
+        func start() {
+            listingGeneration += 1
+            let generation = listingGeneration
+            listings.sources = PhotoFolder.sources(ofList: directory)
+            listings.running = true
+            listings.task = Task {
+                await refresh(directory, generation: generation)
+                guard !Task.isCancelled else { return }
+                listings.running = false
+                if listings.again { listings.again = false; start() }
+            }
+        }
+        start()
+        await withTaskCancellationHandler {
+            for await _ in requests {
+                guard !Task.isCancelled else { break }
+                if !listings.running { start(); continue }
+                if PhotoFolder.sources(ofList: directory) != listings.sources || readingGeneration == listingGeneration {
+                    listings.task?.cancel()
+                    listings.again = false
+                    start()
+                } else {
+                    listings.again = true
+                }
+            }
+            listings.task?.cancel()
+        } onCancel: {
+            Task { @MainActor in listings.task?.cancel() }
         }
     }
 
-    private func refresh(_ directory: URL) async {
+    /// The listings of `watch`: the one under way, what it lists, and whether to list once more after it.
+    @MainActor private final class Listings {
+        var task: Task<Void, Never>?
+        var sources: [URL]?
+        var running = false
+        var again = false
+    }
+
+    /// The listings made in turn, and the one reading its sidecars (its photographs already shown), if any.
+    @ObservationIgnored private var listingGeneration = 0
+    @ObservationIgnored private var readingGeneration: Int?
+
+    private func refresh(_ directory: URL, generation: Int = 0) async {
         let filesBefore = files, looksBefore = looks, summariesBefore = summaries
+        if files.isEmpty, self.directory == directory { loading = true }
         defer {
             if self.directory == directory, files != filesBefore || looks != looksBefore || summaries != summariesBefore { looksChanged?() }
         }
@@ -524,7 +567,9 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         if !known.isEmpty { adopt(known, sidecars: changed, started: revisions) }
         guard !unread.isEmpty else { summariesLoaded = true; return }
         let started = revisions
+        readingGeneration = generation
         let read = await Self.read(unread, store: store)
+        if readingGeneration == generation { readingGeneration = nil }
         guard self.directory == directory, self.store === store, !Task.isCancelled else { return }
         adopt(read, sidecars: changed, started: started)
         summariesLoaded = true
@@ -590,3 +635,4 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     nonisolated static func canWrite(beside photo: URL) -> Bool { canWrite(in: photo.deletingLastPathComponent()) }
     nonisolated static func canWrite(in folder: URL) -> Bool { Darwin.access(folder.path, W_OK) == 0 }
 }
+
