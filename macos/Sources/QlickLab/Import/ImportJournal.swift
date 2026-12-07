@@ -191,23 +191,43 @@ final class ImportLedger: @unchecked Sendable {
         return paths.reversed()
     }
 
-    /// Forgets what was imported into `folders` (their paths), so a later import takes it again.
-    func forget(folders: Set<String>) {
-        guard !folders.isEmpty else { return }
+    /// Forgets what was imported into `folders` (their paths), so a later import takes it again. Returns what it
+    /// forgot, for `restore` (an undone removal).
+    @discardableResult
+    func forget(folders: Set<String>) -> [Entry] {
+        guard !folders.isEmpty else { return [] }
+        return lock.withLock {
+            let gone = entries.filter { folders.contains((($0.value.destination as NSString).deletingLastPathComponent as NSString).standardizingPath) }
+            guard !gone.isEmpty else { return [] }
+            for key in gone.keys { entries[key] = nil }
+            rewrite()
+            return Array(gone.values)
+        }
+    }
+
+    /// Puts back what `forget` forgot; a file imported again since keeps its newer entry.
+    func restore(_ forgotten: [Entry]) {
+        guard !forgotten.isEmpty else { return }
+        lock.withLock {
+            for entry in forgotten {
+                let key = Self.key(entry.name, entry.size, entry.captured)
+                if entries[key] == nil { entries[key] = entry }
+            }
+            rewrite()
+        }
+    }
+
+    /// The whole ledger written again, under the lock.
+    private func rewrite() {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.withoutEscapingSlashes]
-        lock.withLock {
-            let before = entries.count
-            entries = entries.filter { !folders.contains((($0.value.destination as NSString).deletingLastPathComponent as NSString).standardizingPath) }
-            guard entries.count != before else { return }
-            var text = Data()
-            for entry in entries.values.sorted(by: { $0.imported < $1.imported }) {
-                guard let line = try? encoder.encode(entry) else { continue }
-                text.append(line); text.append(10)
-            }
-            try? text.write(to: url, options: .atomic)
+        var text = Data()
+        for entry in entries.values.sorted(by: { $0.imported < $1.imported }) {
+            guard let line = try? encoder.encode(entry) else { continue }
+            text.append(line); text.append(10)
         }
+        try? text.write(to: url, options: .atomic)
     }
 
     func record(_ file: ImportFile, captured: CaptureTime?, hash: String?, destination: URL) {

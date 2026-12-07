@@ -660,7 +660,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     var wholeProject: LabProject? { projects.project(viewFolder: model.library.directory) }
 
     /// Removes an Archive from the catalogue, once asked. Its photographs leave the catalogue and its Boxes; the files
-    /// and their sidecars stay where they are. Its contact sheet closes, its previews leave the cache and the import
+    /// and their sidecars stay where they are. Its contact sheet closes and the import
     /// forgets it, so it can come back whole. One undo step brings it back, in its Boxes too.
     func removeProject(_ project: LabProject) {
         Task {
@@ -715,21 +715,23 @@ struct SheetOptions: Codable, Equatable, Sendable {
         undo.setActionName("Remove Archive")
     }
 
-    /// The previews and proxies of photographs the catalogue let go, off the main thread (a disk on the network answers
-    /// slowly), and the import's memory of their folders. A folder another Archive still holds keeps them.
+    /// The import's memory of folders the catalogue let go, so an import takes them again. Part of the removal's undo
+    /// step: Undo puts that memory back (and the import dates the index shows). Their previews and proxies stay in the
+    /// cache, which drops the oldest past its size: an undone removal finds them there. A folder another Archive still
+    /// holds is kept.
     private func letGo(_ folders: [URL]) {
-        let folders = folders.filter { projects.place(of: $0.labStandardized.path) == nil }
-        guard !folders.isEmpty else { return }
-        importer.ledger.forget(folders: Set(folders.map { $0.labStandardized.path }))
-        let archive = model.renderArchive
-        Task.detached(priority: .utility) {
-            for folder in folders {
-                guard let photos = try? PhotoFolder.listing(in: folder).photos else { continue }
-                for photo in photos {
-                    archive.removePreview(of: photo)
-                    for lens in [false, true] { if let proxy = PreviewStorage.proxyFile(for: photo.url, as: photo.url, lensCorrection: lens) { try? FileManager.default.removeItem(at: proxy) } }
-                }
-            }
+        let folders = Set(folders.map { $0.labStandardized.path }.filter { projects.place(of: $0) == nil })
+        let ledger = importer.ledger
+        Self.forget(folders, in: ledger, undo: model.undoManager, target: libraryEdits)
+    }
+
+    /// `forget` with its undo, and the undo's redo, each registering the other.
+    private static func forget(_ folders: Set<String>, in ledger: ImportLedger, undo: UndoManager?, target: LibraryEditsUndoTarget) {
+        let forgotten = ledger.forget(folders: folders)
+        guard !forgotten.isEmpty, let undo else { return }
+        undo.registerUndo(withTarget: target) { target in
+            ledger.restore(forgotten)
+            undo.registerUndo(withTarget: target) { target in forget(folders, in: ledger, undo: undo, target: target) }
         }
     }
 

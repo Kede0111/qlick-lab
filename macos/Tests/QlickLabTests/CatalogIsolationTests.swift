@@ -266,9 +266,13 @@ import XCTest
         let entry = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folder.labStandardized.path })
         let gone = try photos("A", count: 5).last!
         lab.projects.replaceRemoved([gone.labStandardized.path])
+        let card = ImportFile(url: URL(fileURLWithPath: "/card/\(frames[2].lastPathComponent)"), size: 100, modified: nil)
+        let ledger = lab.importer.ledger
+        ledger.record(card, captured: nil, hash: nil, destination: frames[2])
 
         undo.beginUndoGrouping(); lab.removeRoll(entry, from: archive.id); undo.endUndoGrouping()
         XCTAssertTrue(lab.projects.removed.isEmpty, "what was removed from the lab there is forgotten with the Folder")
+        XCTAssertNil(ledger.imported(card, captured: nil), "an import takes the Folder's photographs again")
         XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 2, "the sidebar counts what's left: the other Folder's")
         XCTAssertEqual(lab.projects.frames(of: .roll(roll.id, box: box.id)).count, 1)
         XCTAssertEqual(lab.projects.ownFrames(of: .box(box.id)).count, 1, "the Box's sheet lists the same")
@@ -277,6 +281,11 @@ import XCTest
         XCTAssertEqual(lab.projects.archive(archive.id)?.rolls.count, 2, "the Folder is back in its Archive")
         XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 6, "and its photographs in their Boxes")
         XCTAssertEqual(lab.projects.removed, [gone.labStandardized.path])
+        XCTAssertNotNil(ledger.imported(card, captured: nil), "the import remembers them again")
+        undo.redo()
+        XCTAssertNil(ledger.imported(card, captured: nil))
+        undo.undo()
+        XCTAssertNotNil(ledger.imported(card, captured: nil))
     }
 
     func testABoxSheetFollowsAFolderRemovedFromItsArchive() async throws {
