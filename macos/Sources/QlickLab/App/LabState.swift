@@ -726,7 +726,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             for folder in folders {
                 guard let photos = try? PhotoFolder.listing(in: folder).photos else { continue }
                 for photo in photos {
-                    archive.removePreview(of: PhotoFile(url: photo.url))
+                    archive.removePreview(of: photo)
                     for lens in [false, true] { if let proxy = PreviewStorage.proxyFile(for: photo.url, as: photo.url, lensCorrection: lens) { try? FileManager.default.removeItem(at: proxy) } }
                 }
             }

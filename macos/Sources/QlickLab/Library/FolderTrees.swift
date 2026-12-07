@@ -150,7 +150,7 @@ struct FolderNode: Identifiable, Equatable, Sendable {
             if values?.isDirectory == true {
                 if values?.isPackage != true, values?.isSymbolicLink != true { folders.append(entry) }
             } else if PhotoFolder.extensions.contains(entry.pathExtension.lowercased()),
-                      excluded.isEmpty || !excluded.contains(folder.appendingPathComponent(entry.lastPathComponent).labStandardized.path) {
+                      excluded.isEmpty || !excluded.contains(folder.appendingPathComponent(entry.lastPathComponent, isDirectory: false).labStandardized.path) {
                 photos += 1
             }
         }

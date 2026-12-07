@@ -129,30 +129,70 @@ enum PhotoFolder {
     private static func listing(in directory: URL, own: Bool) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
         // A disk that doesn't answer (a NAS gone away) isn't waited for (`VolumeReach`).
         guard VolumeReach.answers(directory.path) else { throw CocoaError(.fileReadUnknown, userInfo: [NSFilePathErrorKey: directory.path]) }
+        var (photos, sidecars) = try sharedRead(directory)
+        try Task.checkCancellation()
+        // What was removed from the lab isn't listed (its file is still there).
+        let excluded = excluded
+        if !excluded.isEmpty { photos.removeAll { excluded.contains($0.url.labStandardized.path) } }
+        // A DNG without a .qlick file may keep its ratings and edits inside it: it is read as its own sidecar.
+        for photo in photos where DNGMetadata.isDNG(photo.url) && sidecars[sidecarKey(photo.url)] == nil { sidecars[sidecarKey(photo.url)] = photo }
+        return (photos, sidecars)
+    }
+
+    /// A folder on a share read once at a time: what asks for it while it's being read (the sheet, the catalogue's
+    /// index, the counts, after an Undo) waits for that reading instead of starting another. On a share, each listing of a
+    /// folder of thousands of photographs is long, and several at once only make each one longer.
+    private final class Reading: @unchecked Sendable {
+        let done = DispatchGroup()
+        var result: Result<(photos: [PhotoFile], sidecars: [String: PhotoFile]), Error>?
+    }
+    nonisolated(unsafe) private static var readings: [String: Reading] = [:]
+    private static let readingsLock = NSLock()
+
+    private static func sharedRead(_ directory: URL) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
+        // On this Mac's own disks a reading is quick: each asks the disk as it is now.
+        guard let volume = VolumeReach.volume(of: directory.path), !VolumeReach.isLocal(volume) else { return try readFolder(directory) }
+        let key = directory.path
+        readingsLock.lock()
+        if let reading = readings[key] {
+            readingsLock.unlock()
+            reading.done.wait()
+            return try reading.result!.get()
+        }
+        let reading = Reading()
+        reading.done.enter()
+        readings[key] = reading
+        readingsLock.unlock()
+        let result = Result { try readFolder(directory) }
+        readingsLock.lock()
+        reading.result = result
+        readings[key] = nil
+        readingsLock.unlock()
+        reading.done.leave()
+        return try result.get()
+    }
+
+    /// The folder's photographs in name order and the sidecars beside them, as the disk lists them now.
+    private static func readFolder(_ directory: URL) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
         let files = try FileManager.default.contentsOfDirectory(at: directory,
             includingPropertiesForKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey], options: [.skipsHiddenFiles])
         var photos: [PhotoFile] = [], sidecars: [String: PhotoFile] = [:]
         for url in files {
-            try Task.checkCancellation()
             let ext = url.pathExtension.lowercased()
             let sidecar = PhotoSidecar.extensions.contains(ext)
             guard sidecar || extensions.contains(ext),
                   let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .contentModificationDateKey, .fileSizeKey]),
                   values.isRegularFile == true else { continue }
             // Preserve the opened folder's spelling through symlinks.
-            let file = PhotoFile(url: directory.appendingPathComponent(url.lastPathComponent), values: values)
+            // Said to be a file: asked, the name would cost a look at the disk for each (a round trip on a share).
+            let file = PhotoFile(url: directory.appendingPathComponent(url.lastPathComponent, isDirectory: false), values: values)
             if sidecar {
                 // A .qsidecar wins over the former .qlick of the same photograph.
-                let key = directory.appendingPathComponent(url.deletingPathExtension().lastPathComponent).path
+                let key = directory.appendingPathComponent(url.deletingPathExtension().lastPathComponent, isDirectory: false).path
                 if ext == PhotoSidecar.fileExtension || sidecars[key] == nil { sidecars[key] = file }
             } else { photos.append(file) }
         }
         photos.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-        // What was removed from the lab isn't listed (its file is still there).
-        let excluded = excluded
-        if !excluded.isEmpty { photos.removeAll { excluded.contains($0.url.labStandardized.path) } }
-        // A DNG without a .qlick file may keep its ratings and edits inside it: it is read as its own sidecar.
-        for photo in photos where DNGMetadata.isDNG(photo.url) && sidecars[sidecarKey(photo.url)] == nil { sidecars[sidecarKey(photo.url)] = photo }
         return (photos, sidecars)
     }
 }
