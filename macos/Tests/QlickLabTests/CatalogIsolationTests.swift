@@ -248,6 +248,148 @@ import XCTest
         XCTAssertEqual(model.source?.deletingLastPathComponent().lastPathComponent, "Elsewhere")
     }
 
+    func testAFolderRemovedFromItsArchiveLeavesItsBoxesAndUndoBringsItBack() throws {
+        let frames = try photos("A", count: 4)
+        let kept = try photos("B", count: 2)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        model.undoManager = undo
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        let folder = frames[0].deletingLastPathComponent()
+        lab.projects.addRolls([folder, kept[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames + [kept[0]]))
+        let roll = try XCTUnwrap(lab.projects.createRoll(named: "Day 1", in: box.id, frames: [frames[1], kept[1]]))
+        let entry = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folder.labStandardized.path })
+        let gone = try photos("A", count: 5).last!
+        lab.projects.replaceRemoved([gone.labStandardized.path])
+        let card = ImportFile(url: URL(fileURLWithPath: "/card/\(frames[2].lastPathComponent)"), size: 100, modified: nil)
+        let ledger = lab.importer.ledger
+        ledger.record(card, captured: nil, hash: nil, destination: frames[2])
+
+        undo.beginUndoGrouping(); lab.removeRoll(entry, from: archive.id); undo.endUndoGrouping()
+        XCTAssertTrue(lab.projects.removed.isEmpty, "what was removed from the lab there is forgotten with the Folder")
+        XCTAssertNil(ledger.imported(card, captured: nil), "an import takes the Folder's photographs again")
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 2, "the sidebar counts what's left: the other Folder's")
+        XCTAssertEqual(lab.projects.frames(of: .roll(roll.id, box: box.id)).count, 1)
+        XCTAssertEqual(lab.projects.ownFrames(of: .box(box.id)).count, 1, "the Box's sheet lists the same")
+
+        undo.undo()
+        XCTAssertEqual(lab.projects.archive(archive.id)?.rolls.count, 2, "the Folder is back in its Archive")
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 6, "and its photographs in their Boxes")
+        XCTAssertEqual(lab.projects.removed, [gone.labStandardized.path])
+        XCTAssertNotNil(ledger.imported(card, captured: nil), "the import remembers them again")
+        undo.redo()
+        XCTAssertNil(ledger.imported(card, captured: nil))
+        undo.undo()
+        XCTAssertNotNil(ledger.imported(card, captured: nil))
+    }
+
+    func testABoxSheetFollowsAFolderRemovedFromItsArchive() async throws {
+        let frames = try photos("A", count: 3)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
+        let entry = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first)
+        lab.open(.box(box.id))
+        let list = try XCTUnwrap(model.libraryRoot ?? model.library.directory)
+        let watching = Task { await model.library.watch(list) }
+        defer { watching.cancel() }
+        try await waitUntil("listed") { model.library.files.count == 3 }
+        lab.removeRoll(entry, from: archive.id)
+        try await waitUntil("the sheet shows what the sidebar counts") { model.library.files.isEmpty }
+    }
+
+    func testARemovedArchiveLeavesItsBoxesAndUndoBringsItBack() throws {
+        let frames = try photos("A", count: 3)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        model.undoManager = undo
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
+        let project = try XCTUnwrap(lab.projects.archive(archive.id))
+
+        undo.beginUndoGrouping(); lab.dropArchiveForTests(project); undo.endUndoGrouping()
+        XCTAssertNil(lab.projects.archive(archive.id))
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)), [], "out of its Boxes, as Remove from Qlick Lab does")
+        XCTAssertNotNil(lab.projects.box(box.id), "the Box itself stays")
+        XCTAssertTrue(frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }, "nothing leaves the disk")
+
+        undo.undo()
+        XCTAssertNotNil(lab.projects.archive(archive.id), "Undo brings the Archive back")
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 3, "in its Box too")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: catalogue("One").appendingPathComponent("\(archive.id.uuidString).json").path))
+        XCTAssertEqual(ProjectStore(directory: catalogue("One")).projects.map(\.id), [archive.id], "written again")
+
+        undo.redo()
+        XCTAssertNil(lab.projects.archive(archive.id))
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)), [])
+    }
+
+    func testAPhotographDeletedFromTheDiskLeavesItsBoxesUntilUndo() async throws {
+        let frames = try photos("A", count: 3)
+        let bin = root.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        model.trash = PhotoTrash(available: { _ in true }, trash: { file in
+            let landed = bin.appendingPathComponent(file.lastPathComponent)
+            try FileManager.default.moveItem(at: file, to: landed)
+            return landed
+        }, remove: { _ in XCTFail("never deleted outright") })
+        let undo = UndoManager()
+        undo.groupsByEvent = false
+        model.undoManager = undo
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let archive = lab.projects.create(named: "Leica")
+        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
+
+        undo.beginUndoGrouping(); model.delete(model.deletePlan([frames[1]])); undo.endUndoGrouping()
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 2, "a file sent to the Trash leaves its Box")
+        try await waitUntil("in the Trash") { !FileManager.default.fileExists(atPath: frames[1].path) }
+        undo.undo()
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 3, "Undo puts it back in its Box")
+        try await waitUntil("out of the Trash") { FileManager.default.fileExists(atPath: frames[1].path) }
+    }
+
+    func testOpeningACatalogueTakesOutOfItsBoxesWhatNoArchiveHolds() throws {
+        let held = try photos("A", count: 2), left = try photos("B", count: 2)
+        let store = ProjectStore(directory: catalogue("One"))
+        let archive = store.create(named: "Leica")
+        store.addRolls([held[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(store.createBox(named: "California", frames: held + left))
+        _ = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: [left[0], held[1]]))
+
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        model.lab.openCatalog(catalogue("One"))
+        XCTAssertEqual(model.lab.projects.box(box.id)?.frames, held.map { $0.labStandardized.path }, "a Folder removed before left them there")
+        XCTAssertEqual(model.lab.projects.box(box.id)?.rolls.first?.frames, [held[1].labStandardized.path])
+
+        // An Archive the lab can't read keeps every Box as it is.
+        let other = ProjectStore(directory: catalogue("Two"))
+        let leica = other.create(named: "Leica")
+        other.addRolls([held[0].deletingLastPathComponent()], to: leica.id)
+        let kept = try XCTUnwrap(other.createBox(named: "Kept", frames: left))
+        try Data("{".utf8).write(to: catalogue("Two").appendingPathComponent("\(UUID().uuidString).json"))
+        model.lab.openCatalog(catalogue("Two"))
+        XCTAssertEqual(model.lab.projects.box(kept.id)?.frames.count, 2)
+    }
+
     func testTheLastPhotographIsReopenedOnlyInItsCatalogue() throws {
         let frames = try photos("A", count: 1)
         let model = EditorModel(sidecars: nil)

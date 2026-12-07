@@ -298,11 +298,13 @@ struct RollStats: Equatable, Sendable {
         decoder.dateDecodingStrategy = .iso8601
         // The folders of links whole projects were shown through before 0.3: lists need none now. Only the links go.
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("Views", isDirectory: true))
-        projects = files.filter { $0.pathExtension == "json" && ![SavedImportSettings.fileName, BoxesFile.fileName, RemovedFile.fileName, LastImportFile.fileName, StacksFile.fileName].contains($0.lastPathComponent) }
+        let candidates = files.filter { $0.pathExtension == "json" && ![SavedImportSettings.fileName, BoxesFile.fileName, RemovedFile.fileName, LastImportFile.fileName, StacksFile.fileName].contains($0.lastPathComponent) }
+        projects = candidates
             .compactMap { try? decoder.decode(LabProject.self, from: Data(contentsOf: $0)) }
             // A newer schema is left alone, never written over.
             .filter { $0.schema <= LabProject.schema }
             .sorted { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
+        everyArchiveRead = projects.count == candidates.count
         boxes = BoxesFile.read(inCatalog: directory) ?? []
         removed = RemovedFile.read(inCatalog: directory) ?? []
         stacks = StacksFile.read(inCatalog: directory) ?? []
@@ -952,6 +954,70 @@ struct RollStats: Equatable, Sendable {
     func removeRoll(_ roll: UUID, from project: UUID) {
         update(project) { $0.rolls.removeAll { $0.id == roll } }
         stats[roll] = nil
+    }
+
+    /// The photographs under `folders` that no Archive holds any more leave every Box and Roll, as photographs removed
+    /// from the lab do: a Box shows and counts only the catalogue's photographs; and those of them removed from the
+    /// lab are forgotten. Their files aren't touched; Undo of the removal puts it all back.
+    func forgetFrames(under folders: [String]) {
+        let roots = folders.map { URL(fileURLWithPath: $0, isDirectory: true).labStandardized.path }
+        guard !roots.isEmpty else { return }
+        var asked: [String: Bool] = [:]
+        func gone(_ path: String) -> Bool {
+            guard roots.contains(where: { path.hasPrefix($0 + "/") }) else { return false }
+            let folder = (path as NSString).deletingLastPathComponent
+            if let known = asked[folder] { return known }
+            let known = place(of: folder) == nil
+            asked[folder] = known
+            return known
+        }
+        func strip(_ box: LabBox) -> LabBox {
+            var box = box
+            box.frames.removeAll(where: gone)
+            if box.order != nil { box.order!.removeAll(where: gone) }
+            for index in box.rolls.indices { box.rolls[index].frames.removeAll(where: gone) }
+            box.boxes = box.boxes.map(strip)
+            return box
+        }
+        let stripped = boxes.map(strip)
+        if stripped != boxes { replaceBoxes(stripped) }
+        // What was removed from the lab there is forgotten with it: the Folder added again comes back whole.
+        let forgotten = removed.filter(gone)
+        if !forgotten.isEmpty { replaceRemoved(removed.subtracting(forgotten)) }
+    }
+
+    /// Whether every Archive file of the catalogue was read when it opened (none of a newer version, none damaged).
+    @ObservationIgnored private(set) var everyArchiveRead = true
+
+    /// The photographs no Archive holds, out of the Boxes: those a Folder or an Archive removed before the lab took
+    /// them out with it left there, counted but never shown. Only when every Archive could be read, so that one the
+    /// lab couldn't read never empties a Box.
+    func forgetFramesNoArchiveHolds() {
+        guard isOpen, everyArchiveRead, !projects.isEmpty else { return }
+        var asked: [String: Bool] = [:]
+        var gone: [URL] = []
+        func look(_ box: LabBox) {
+            for path in box.frames + box.rolls.flatMap(\.frames) {
+                let folder = (path as NSString).deletingLastPathComponent
+                let held: Bool
+                if let known = asked[folder] { held = known } else { held = place(of: folder) != nil; asked[folder] = held }
+                if !held { gone.append(URL(fileURLWithPath: path, isDirectory: false)) }
+            }
+            box.boxes.forEach(look)
+        }
+        boxes.forEach(look)
+        if !gone.isEmpty { takeOutOfBoxes(gone) }
+    }
+
+    /// An Archive removed, back as it was (Undo of Remove Archive): its file written again, its Folders followed and
+    /// counted.
+    func reinstate(_ project: LabProject) {
+        guard !projects.contains(where: { $0.id == project.id }) else { return }
+        projects.append(project)
+        projects.sort { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
+        save(project)
+        followFolders()
+        for roll in project.rolls { count(roll) }
     }
 
     // MARK: Lists
