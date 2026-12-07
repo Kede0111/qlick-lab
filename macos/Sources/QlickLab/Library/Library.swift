@@ -422,6 +422,15 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     /// An active filter is waiting for sidecars still being read.
     var filtering: Bool { filter.active && (loading || !summariesLoaded) }
 
+    /// What the sheet says when the listing couldn't be read: the disk away, by name, or the folder.
+    var unreadable: String {
+        guard let directory else { return "This folder couldn’t be read." }
+        if let away = PhotoFolder.folders(of: directory).first(where: { VolumeReach.offline($0.path) }) {
+            return "“\(VolumeReach.volumeName(of: away.path))” \(VolumeReach.isSilent(away.path) ? "isn’t answering" : "isn’t connected"). Its photographs show when it’s back."
+        }
+        return PhotoFolder.isList(directory) ? "These photographs couldn’t be read." : "This folder couldn’t be read."
+    }
+
     /// No folder open any more (its project was removed from the catalogue).
     func close() {
         directory = nil

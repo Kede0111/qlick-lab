@@ -65,6 +65,15 @@ extension EditorModel {
         if openGone, mode == .grid { sourceDeleted = true }
 
         let record = TrashRecord()
+        // Photographs deleted from the disk leave the catalogue's Boxes too: a Box never counts a file that's gone.
+        if !plan.files.isEmpty {
+            let projects = lab.projects, boxesBefore = projects.snapshot
+            projects.takeOutOfBoxes(plan.files)
+            if projects.snapshot != boxesBefore {
+                record.boxes = (boxesBefore, projects.snapshot)
+                lab.libraryChanged()
+            }
+        }
         if !permanent || !before.isEmpty {
             let reopen = openGone ? open : nil
             undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in
@@ -145,6 +154,10 @@ extension EditorModel {
             }
         }
         undoManager?.setActionName(plan.actionName)
+        if let boxes = record.boxes {
+            lab.projects.revert(from: boxes.after, to: boxes.before)
+            record.boxes = nil
+        }
         let sidecars = self.sidecars
         for (photo, raw) in before {
             sidecars?.enqueue(SidecarPatch(variant: "", replacement: .some(raw), defaultsVersion: SidecarDefaults.latest, app: Self.appVersion), for: photo)

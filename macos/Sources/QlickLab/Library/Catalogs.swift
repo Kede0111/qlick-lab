@@ -122,6 +122,7 @@ extension LabState {
         catalogDirectory = projects.directory.labStandardized.path
         catalog.open(catalog: projects.directory, cache: projects.isOpen && NSClassFromString("XCTestCase") == nil)
         finding = FindingCache()
+        projects.forgetFramesNoArchiveHolds()
         if projects.isOpen { catalog.refresh(after: .milliseconds(300)) }
     }
 

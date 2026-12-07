@@ -65,6 +65,8 @@ struct DeletePlan: Equatable, Sendable {
 @MainActor final class TrashRecord {
     var moves: [(original: URL, trashed: URL)] = []
     var task: Task<Void, Never>?
+    /// The Boxes before and after the deleted photographs left them, for Undo.
+    var boxes: (before: ProjectStore.Snapshot, after: ProjectStore.Snapshot)?
 }
 
 extension PhotoSidecar {

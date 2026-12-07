@@ -92,11 +92,12 @@ enum PhotoFolder {
         // Each folder is listed once, however many of its photographs the list names. A folder gone (a disk not
         // connected) leaves its photographs out.
         var listed: [String: (photos: [PhotoFile], sidecars: [String: PhotoFile])] = [:]
+        var unread: Error?
         func folder(_ url: URL) throws -> (photos: [PhotoFile], sidecars: [String: PhotoFile]) {
             let key = url.labStandardized.path
             if let known = listed[key] { return known }
             let read: (photos: [PhotoFile], sidecars: [String: PhotoFile])
-            do { read = try listing(in: url, own: false) } catch is CancellationError { throw CancellationError() } catch { read = ([], [:]) }
+            do { read = try listing(in: url, own: false) } catch is CancellationError { throw CancellationError() } catch { unread = unread ?? error; read = ([], [:]) }
             listed[key] = read
             return read
         }
@@ -111,6 +112,8 @@ enum PhotoFolder {
                 if let sidecar = listing.sidecars[sidecarKey(photo.url)] { sidecars[sidecarKey(photo.url)] = sidecar }
             }
         }
+        // Nothing listed because nothing could be read (a disk away): said as such, not as an empty list.
+        if photos.isEmpty, let unread { throw unread }
         return (photos, sidecars)
     }
 
@@ -409,7 +412,7 @@ struct PhotoBrowser: View {
         .overlay {
             // Only an active filter waits for the ratings.
             if library.loading || library.filtering { ProgressView().controlSize(.small) }
-            else if library.failed { StripNote(text: "This folder couldn’t be read.") }
+            else if library.failed { StripNote(text: library.unreadable) }
             else if library.files.isEmpty { StripNote(text: library.directory == nil ? "Nothing open. Choose an Archive, a Box or a Roll in the sidebar." : "No supported photographs in this folder.") }
         }
         .disabled(model.cropping)

@@ -17,7 +17,7 @@ struct ContactSheetWorkspace: View {
                     ContactSheetHost(model: model)
                         .overlay {
                             if library.loading || library.filtering { ProgressView().controlSize(.small) }
-                            else if library.failed { SheetMessage(text: "This folder can't be read.") }
+                            else if library.failed { SheetMessage(text: library.unreadable) }
                             else if library.files.isEmpty { if lab.openShelf == nil { SheetMessage(text: "No readable photographs in this folder.") } }
                             else if lab.frames.isEmpty { SheetMessage(text: "No frame matches this filter.") }
                         }

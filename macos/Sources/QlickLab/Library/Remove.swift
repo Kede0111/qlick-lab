@@ -54,17 +54,24 @@ extension ProjectStore {
     @discardableResult func removeFromLab(_ frames: [URL]) -> Bool {
         let paths = Self.paths(frames)
         guard !paths.isEmpty else { return false }
-        let gone = Set(paths)
+        takeOutOfBoxes(frames)
+        replaceRemoved(removed.union(paths))
+        return true
+    }
+
+    /// The photographs (a duplicate stands for its photograph) out of every Box and Roll, and out of their orders.
+    func takeOutOfBoxes(_ frames: [URL]) {
+        let gone = Set(Self.paths(frames))
+        guard !gone.isEmpty else { return }
         func strip(_ box: LabBox) -> LabBox {
             var box = box
             box.frames.removeAll { gone.contains($0) }
+            if box.order != nil { box.order!.removeAll { gone.contains($0) } }
             for index in box.rolls.indices { box.rolls[index].frames.removeAll { gone.contains($0) } }
             box.boxes = box.boxes.map(strip)
             return box
         }
         replaceBoxes(boxes.map(strip))
-        replaceRemoved(removed.union(paths))
-        return true
     }
 
     /// The photographs removed from the lab that lie in an Archive's Folders (or in folders under them).

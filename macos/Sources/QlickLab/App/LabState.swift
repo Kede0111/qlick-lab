@@ -368,6 +368,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         if NSClassFromString("XCTestCase") == nil { projects.folders.start(); followReach() }
         model.canvasScale.contextMenu = { [weak self] point in self?.developCommands.menu(at: point) }
         projects.removedChanged = { [weak self] in self?.followRemoved($0) }
+        projects.forgetFramesNoArchiveHolds()
         setUpFinding()
     }
 
@@ -391,6 +392,10 @@ struct SheetOptions: Codable, Equatable, Sendable {
                 let again = self.lookedRoots.filter { $0.hasPrefix(volume + "/") }
                 self.lookedRoots.subtract(again)
                 self.lookAtRoots(Array(again))
+                // What's open from that disk is listed again.
+                if let open = self.model.library.directory, PhotoFolder.folders(of: open).contains(where: { $0.path.hasPrefix(volume + "/") }) {
+                    self.model.library.refreshNow()
+                }
             }
         }
         if let missed = CatalogList.missed {
@@ -654,13 +659,14 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// The Archive shown whole, all its Folders on one sheet.
     var wholeProject: LabProject? { projects.project(viewFolder: model.library.directory) }
 
-    /// Removes an Archive from the catalogue, once asked. Its photographs and their sidecars stay where they are;
-    /// its contact sheet closes, its previews leave the cache and the import forgets it, so it can come back whole.
+    /// Removes an Archive from the catalogue, once asked. Its photographs leave the catalogue and its Boxes; the files
+    /// and their sidecars stay where they are. Its contact sheet closes, its previews leave the cache and the import
+    /// forgets it, so it can come back whole. One undo step brings it back, in its Boxes too.
     func removeProject(_ project: LabProject) {
         Task {
             let answer = await model.ask(AppAlert(
                 title: "Remove the Archive “\(project.name)” from the catalog?",
-                detail: "Its photographs and their marks stay where they are, on the disk and in their Boxes: its folders can be added again at any time. Its previews are removed from the cache.",
+                detail: "Its photographs leave the catalog and its Boxes. The files and their edits stay on the disk; its folders can be added again at any time.",
                 buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
             guard answer.button == 1, projects.projects.contains(where: { $0.id == project.id }) else { return }
             let others = Set(projects.projects.filter { $0.id != project.id }.flatMap { $0.rolls.map(\.folder) })
@@ -670,40 +676,87 @@ struct SheetOptions: Codable, Equatable, Sendable {
             let showing = workingArchive?.id == project.id
             if showing { model.closeFolder() }
             previewBuilder.cancel(); proxyMaker.cancel()
-            projects.remove(project.id)
+            dropArchive(project)
             closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
             if showing || workspace == .contactSheet || workspace == .develop { show(.library) }
-            // The cache and the import's memory, off the main thread: a disk on the network answers slowly.
-            importer.ledger.forget(folders: Set(folders.map { $0.labStandardized.path }))
-            let archive = model.renderArchive
-            Task.detached(priority: .utility) {
-                for folder in folders {
-                    guard let photos = try? PhotoFolder.listing(in: folder).photos else { continue }
-                    for photo in photos {
-                        archive.removePreview(of: PhotoFile(url: photo.url))
-                        for lens in [false, true] { if let proxy = PreviewStorage.proxyFile(for: photo.url, as: photo.url, lensCorrection: lens) { try? FileManager.default.removeItem(at: proxy) } }
+            letGo(folders)
+            catalog.refresh(after: .milliseconds(300))
+        }
+    }
+
+    /// Remove Archive without its question, for the tests.
+    func dropArchiveForTests(_ project: LabProject) { dropArchive(project) }
+
+    /// The Archive out of the catalogue and its photographs out of the Boxes, as one undo step (Redo removes it again).
+    private func dropArchive(_ project: LabProject) {
+        let before = projects.snapshot
+        projects.remove(project.id)
+        projects.forgetFrames(under: project.rolls.map(\.folder))
+        let after = projects.snapshot
+        libraryChanged()
+        guard let undo = model.undoManager else { return }
+        undo.registerUndo(withTarget: libraryEdits) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.projects.reinstate(project)
+                self.projects.revert(from: after, to: before)
+                undo.registerUndo(withTarget: self.libraryEdits) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self else { return }
+                        self.dropArchive(project)
+                        self.closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
                     }
+                }
+                undo.setActionName("Remove Archive")
+                self.libraryChanged()
+                self.note("Undone", "Remove Archive")
+            }
+        }
+        undo.setActionName("Remove Archive")
+    }
+
+    /// The previews and proxies of photographs the catalogue let go, off the main thread (a disk on the network answers
+    /// slowly), and the import's memory of their folders. A folder another Archive still holds keeps them.
+    private func letGo(_ folders: [URL]) {
+        let folders = folders.filter { projects.place(of: $0.labStandardized.path) == nil }
+        guard !folders.isEmpty else { return }
+        importer.ledger.forget(folders: Set(folders.map { $0.labStandardized.path }))
+        let archive = model.renderArchive
+        Task.detached(priority: .utility) {
+            for folder in folders {
+                guard let photos = try? PhotoFolder.listing(in: folder).photos else { continue }
+                for photo in photos {
+                    archive.removePreview(of: PhotoFile(url: photo.url))
+                    for lens in [false, true] { if let proxy = PreviewStorage.proxyFile(for: photo.url, as: photo.url, lensCorrection: lens) { try? FileManager.default.removeItem(at: proxy) } }
                 }
             }
         }
     }
 
-    /// What's open that the catalogue no longer holds closes: a list of its own left empty or naming what's gone,
-    /// another catalogue's list, a folder (or a photograph open alone) of the Archive just removed (`gone`, its
-    /// folders) that no other Archive holds. A folder opened by hand from the disk stays.
-    /// Removes a Folder from an Archive (nothing on the disk changes), and with it what's open of it: the Folder's
-    /// contact sheet closes, an Archive's sheet holding it is listed again without it, its photograph in hand is let
-    /// go, and the catalogue's index forgets its photographs.
+    /// Removes a Folder from an Archive (nothing on the disk changes), as one undo step: its photographs leave the
+    /// Boxes too unless another Archive holds them, its contact sheet closes, an Archive's sheet holding it is listed
+    /// again without it, its photograph in hand is let go, and the catalogue's index forgets its photographs.
     func removeRoll(_ roll: LabRoll, from archive: UUID) {
         let open = model.libraryRoot != nil || model.library.directory != nil
-        projects.removeRoll(roll.id, from: archive)
+        let folders = projects.node(roll.folder)?.all.filter { $0.photos > 0 }.map(\.url) ?? [URL(fileURLWithPath: roll.folder, isDirectory: true)]
+        let name = (roll.folder as NSString).lastPathComponent
+        guard undoable("Remove Folder", {
+            projects.removeRoll(roll.id, from: archive)
+            projects.forgetFrames(under: [roll.folder])
+            return true
+        }) else { return }
         closeWhatLeftTheCatalog(gone: [URL(fileURLWithPath: roll.folder, isDirectory: true)])
         // Its own sheet closed: the Library shows what's left, as when a whole Archive goes.
         let closed = open && model.libraryRoot == nil && model.library.directory == nil
         if closed, workspace == .contactSheet || workspace == .develop { show(.library) }
+        letGo(folders)
         catalog.refresh(after: .milliseconds(300))
+        note("Removed", "“\(name)” from the catalog")
     }
 
+    /// What's open that the catalogue no longer holds closes: a list of its own left empty or naming what's gone,
+    /// another catalogue's list, a folder (or a photograph open alone) of the Archive just removed (`gone`, its
+    /// folders) that no other Archive holds. A folder opened by hand from the disk stays.
     func closeWhatLeftTheCatalog(gone: [URL] = []) {
         let gonePaths = gone.map { $0.labStandardized.path }
         func wasGone(_ folder: URL) -> Bool {
