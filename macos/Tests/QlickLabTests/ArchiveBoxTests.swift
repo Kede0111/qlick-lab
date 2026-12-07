@@ -40,6 +40,31 @@ import XCTest
         XCTAssertEqual(listed.first?.name, "L3500.DNG", "in the list's order")
     }
 
+    /// A folder on a share is read once at a time: those asking meanwhile get that reading, and one of them stopped
+    /// (the sheet left) doesn't leave the others without it.
+    func testAFolderOnAShareIsReadOnceForAllAndAStoppedReadingFailsNoOne() async throws {
+        let names = (1...3000).map { String(format: "S%04d.DNG", $0) }
+        let card = try photos("Share", names)
+        PhotoFolder.forceShared = true
+        defer { PhotoFolder.forceShared = nil }
+
+        let counts = await withTaskGroup(of: Int.self) { group in
+            for _ in 0..<8 { group.addTask { (try? PhotoFolder.listing(in: card).photos.count) ?? -1 } }
+            return await group.reduce(into: [Int]()) { $0.append($1) }
+        }
+        XCTAssertEqual(counts, Array(repeating: 3000, count: 8))
+
+        let first = Task.detached { try PhotoFolder.listing(in: card).photos.count }
+        try await Task.sleep(for: .milliseconds(2))
+        let second = Task.detached { try PhotoFolder.listing(in: card).photos.count }
+        first.cancel()
+        let read = try await second.value
+        XCTAssertEqual(read, 3000, "still wanted, it gets the whole folder")
+        let stopped = Task.detached { try PhotoFolder.listing(in: card).photos.count }
+        stopped.cancel()
+        do { _ = try await stopped.value } catch { XCTAssertTrue(error is CancellationError) }
+    }
+
     func testACatalogueFromBeforeIsConvertedOnceAndNothingOnDiskMoves() throws {
         let card = try photos("Card", ["L1.DNG", "L2.DNG"])
         let arrivals = UUID(), portfolio = UUID(), trip = UUID()
