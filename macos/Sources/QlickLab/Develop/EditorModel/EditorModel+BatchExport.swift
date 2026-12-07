@@ -139,6 +139,8 @@ extension EditorModel {
     func exportBatch(_ targets: [URL], to folder: URL, options: BatchOptions, named: String? = nil) async -> BatchRun? {
         if let open = sourceItem, targets.contains(open) { await settleBrightnessMatch() }
         guard canStartBatch else { return nil }
+        await balanceBeforeExport(targets)
+        guard canStartBatch else { return nil }
         let restores = await readRestores(targets)
         guard canStartBatch else { return nil }
         var items = batchItems(targets, options: options, restores: restores)

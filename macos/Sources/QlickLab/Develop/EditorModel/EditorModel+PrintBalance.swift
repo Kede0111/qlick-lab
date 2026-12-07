@@ -227,6 +227,7 @@ extension EditorModel {
 
     func export(to url: URL, engine exportEngine: ExportEngine, size: ExportSize = .full, save: SaveSettings = SaveSettings()) async {
         await settleBrightnessMatch()
+        if let source { await balanceBeforeExport([source]) }
         // An edit made meanwhile makes the save fail; develop the photograph then.
         if exportEngine == .fast, await exportPreview(to: url, size: size, save: save) { Support.exported(1, model: self); return }
         guard !exporting, !saving, let source, let engine else { return }

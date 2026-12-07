@@ -167,6 +167,7 @@ extension EditorModel {
         // Forward or back through the photographs shown: what's read ahead follows.
         noteWalk(to: item)
         backgroundYields(to: url)
+        defer { if Self.onShare(url) { lab.proxyMaker.follow() } }
         // A stock being tried is kept, as by a click outside the tray.
         endTray(keep: true)
         trialImage = nil

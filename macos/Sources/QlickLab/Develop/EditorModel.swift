@@ -837,7 +837,10 @@ import UserNotifications
     /// Moves when an item's edited thumbnail is made, so its cells read it.
     var thumbnailVersions: [URL: Int] = [:]
     /// Items in the strip or grid now: developed first.
-    @ObservationIgnored var thumbnailsOnScreen: Set<URL> = []
+    @ObservationIgnored var thumbnailsOnScreen: Set<URL> = [] {
+        // On a share, the proxies made ahead follow what's shown.
+        didSet { if thumbnailsOnScreen != oldValue { lab.proxyMaker.follow() } }
+    }
     /// Each item's look last checked for a thumbnail, and whether it had one.
     @ObservationIgnored var thumbnailsChecked: [URL: (look: String, present: Bool)] = [:]
     /// Looks that failed to develop this session, not tried again.

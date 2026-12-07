@@ -210,6 +210,9 @@ import Observation
             if deferred { queue.append(item); continue }
             defer { finished(item) }
             guard !Task.isCancelled else { return }
+            // On a share, one far from the open photograph waits for its proxy (`ProxyMaker.later`): built from the
+            // RAW, it would read the whole file over the network. It's built as it's opened.
+            if !urgent.contains(item), proxies.waits(item) { done += 1; continue }
             guard let key = key(item), !failed.contains(key), !model.renderArchive.contains(key),
                   let look = model.thumbnailLook(for: item), let file = model.library.items.first(where: { $0.url == item }) else { done += 1; continue }
             guard let paths = model.labEnginePaths else { return }
