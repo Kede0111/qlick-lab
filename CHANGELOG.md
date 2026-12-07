@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.2.4 — photographs on a network share, tone on the print
+
+- **Photographs on a NAS or a Samba share** open without crashing: a share's large file numbers no longer stop
+  the reading of a DNG (#24). Folders on a share open without holding the window, are listed in one pass, and the
+  photograph you open goes before everything else in the background; proxies are made only around it, and the
+  rest get their import Auto white balance as they come near it or before they're exported. Edits of a
+  photograph on a share are kept on the Mac and written after a pause, never lost if the lab stops.
+- **Edits are never dropped** when a sidecar write fails for a passing reason (too many open files, a share not
+  answering): the write is tried again, and a folder that couldn't be read for a moment isn't shown as missing
+  (#16).
+- **P and X take their mark off when pressed again**, in Develop and the film strip as on the contact sheet (#17).
+- **The contact sheet's first tool is the pointer**: a click selects, a double-click opens, nothing gets picked
+  by accident (#15).
+- **TIFF exports use LZW**, which print software reads, or **no compression** at all (#18). The export panel's
+  **colour space** is a choice of its own, for one photograph or many.
+- **A recipe keeps the photograph's white balance** unless its Develop part brings one (#19).
+- **Show Originals** shows every photograph as its file, undeveloped, in Develop, the film strip, the grid and the
+  contact sheet, to compare with work done elsewhere (#20).
+- **Hide JPEGs with a RAW** leaves out the JPEG of a RAW+JPEG pair in the strip, the grid and the sheet (#21).
+- **Develop**: exposure over a fixed ±5 EV, Highlights and Shadows limited to their zones, Whites and Blacks, and
+  a colour mixer. **Halation** follows spektrafilm's model by default.
+- **Tone on the print**: Contrast picks a paper grade, Print Exposure is the enlarger's time in stops, and one
+  **Auto** meters the negative as a printer does before the first strip. White balance **Film Light** develops
+  under the light the film is made for. Auto Exposure keeps the brightest highlights within the film's headroom.
+  Photographs edited before keep their look.
+- **Library**: a Folder, Archive or file removed takes its photographs out of the Boxes too, and Undo brings
+  everything back; a Folder removed from its Archive leaves the contact sheet at once.
+- **Menus**: one name, one key and one place for each command; view toggles in View, photograph commands in
+  Photo.
+
 ## 0.2.3 — the engine's own settings in Develop
 
 - **Develop shows the rest of the engine's settings**, each only where it acts:

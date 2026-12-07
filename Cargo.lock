@@ -2084,7 +2084,7 @@ checksum = "e0c5ccf5294c6ccd63a74f1565028353830a9c2f5eb0c682c355c471726a6e3f"
 
 [[package]]
 name = "qlick-iphone"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "futures",
  "idevice",
@@ -2607,7 +2607,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-cli"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "clap",
@@ -2627,7 +2627,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-core"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "blas-src",
  "cblas",
@@ -2649,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-gpu"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "accelerate-src",
  "blas-src",
@@ -2671,7 +2671,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-io"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -2690,7 +2690,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-math"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "byteorder",
  "half",
@@ -2705,7 +2705,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-model"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "rand 0.9.4",
  "rand_distr",
@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "spektrafilm-native"
-version = "0.2.3"
+version = "0.2.4"
 dependencies = [
  "anyhow",
  "flate2",
