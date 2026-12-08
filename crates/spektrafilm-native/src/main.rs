@@ -416,7 +416,14 @@ fn fit_balance(daylight_metering: &ImageBuf, as_shot_metering: &ImageBuf) -> Opt
         let out: Vec<f64> = (0..3).map(|r| (m[r][0] * mean[0] + m[r][1] * mean[1] + m[r][2] * mean[2]).max(1e-9)).collect();
         (out[0] / out[1]).ln().powi(2) + (out[2] / out[1]).ln().powi(2)
     });
-    Some((matrix, as_shot, auto))
+    // As Shot renders with its own temperature and tint's matrix, the one the sliders give, never the free fit:
+    // the fit's cross terms can tint a photograph with few colours.
+    Some((as_shot_balance_matrix(as_shot).unwrap_or(matrix), as_shot, auto))
+}
+
+/// The matrix As Shot renders with: its temperature and tint's.
+fn as_shot_balance_matrix(as_shot: (f64, f64)) -> Option<[[f64; 3]; 3]> {
+    custom_matrix(as_shot.0, as_shot.1)
 }
 
 /// Qlick Lab: As Shot, fitted as a matrix from a Daylight read of the same RAW.
@@ -815,7 +822,7 @@ impl Session {
         let reduced = proxy.full != (proxy.image.width, proxy.image.height);
         let long = proxy.image.width.max(proxy.image.height);
         self.as_shot_fit = Some(AsShotFit {
-            path: input.to_path_buf(), generation, lens, matrix: proxy.matrix, as_shot: proxy.as_shot, auto: proxy.auto,
+            path: input.to_path_buf(), generation, lens, matrix: as_shot_balance_matrix(proxy.as_shot).unwrap_or(proxy.matrix), as_shot: proxy.as_shot, auto: proxy.auto,
         });
         self.install_daylight(
             input.to_path_buf(),
@@ -2054,6 +2061,28 @@ mod tests {
                 assert!((product - if r == c { 1.0 } else { 0.0 }).abs() < 1e-9);
             }
         }
+    }
+
+    // Qlick Lab: As Shot renders as its temperature and tint, whatever cross terms the free fit finds.
+    #[test]
+    fn as_shot_renders_as_its_temperature_and_tint() {
+        let truth = custom_matrix(5444.0, 1.0).unwrap();
+        // Few colours, and a read that departs from a matrix: the free fit picks up cross terms.
+        let mut daylight = ImageBuf::new(64, 64);
+        let mut as_shot = ImageBuf::new(64, 64);
+        for (i, (d, a)) in daylight.data.chunks_exact_mut(3).zip(as_shot.data.chunks_exact_mut(3)).enumerate() {
+            let v = 0.1 + (i % 17) as f64 * 0.02;
+            let px = [v * 1.1, v, v * 0.7 + 0.02 * ((i % 5) as f64)];
+            let mut out: Vec<f64> = (0..3).map(|r| truth[r][0] * px[0] + truth[r][1] * px[1] + truth[r][2] * px[2]).collect();
+            out[2] *= 1.0 + 0.4 * v;
+            for c in 0..3 {
+                d[c] = px[c] as spektrafilm_math::Scalar;
+                a[c] = out[c] as spektrafilm_math::Scalar;
+            }
+        }
+        let (matrix, (temperature, tint), _) = fit_balance(&daylight, &as_shot).unwrap();
+        let expected = custom_matrix(temperature, tint).unwrap();
+        assert_eq!(matrix, expected);
     }
 
     use super::*;
