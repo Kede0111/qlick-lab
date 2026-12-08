@@ -325,6 +325,17 @@ import XCTest
         XCTAssertEqual(tall.midX, 500, accuracy: 0.5)
     }
 
+    /// With the floating panel open, the photograph being cropped stays in the
+    /// part of the canvas the panel leaves, so its right handles can be reached.
+    func testTheCropKeepsClearOfTheFloatingPanel() {
+        let canvas = CGSize(width: 1400, height: 800), panel = FloatingInspector.room
+        let wide = CropEditor.place(photo: CGSize(width: 6000, height: 4000), in: canvas, trailing: panel)
+        XCTAssertLessThanOrEqual(wide.maxX, 1400 - panel - ImageScrollView.fitInset + 0.5)
+        XCTAssertEqual(wide.midX, (1400 - panel) / 2, accuracy: 0.5)
+        let tall = CropEditor.place(photo: CGSize(width: 4000, height: 6000), in: canvas, trailing: panel)
+        XCTAssertEqual(tall.midX, (1400 - panel) / 2, accuracy: 0.5)
+    }
+
     private func waitUntil(_ predicate: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(20)
         while !predicate(), Date() < deadline { try await Task.sleep(nanoseconds: 10_000_000) }

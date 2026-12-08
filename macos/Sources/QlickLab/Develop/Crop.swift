@@ -460,19 +460,22 @@ struct CropEditor: View {
     @State private var turnStart: Double = 0
 
     /// The photograph's place: fitted between the caption's and the label's
-    /// bands and the canvas's side margins, as the print is.
-    static func place(photo: CGSize, in size: CGSize) -> CGRect {
+    /// bands and the canvas's side margins, as the print is, in the part of the
+    /// canvas the floating panel leaves (`trailing`).
+    static func place(photo: CGSize, in size: CGSize, trailing: CGFloat = 0) -> CGRect {
         let inset = ImageScrollView.fitInset, top = CanvasArea.captionBand, bottom = CanvasArea.labelBand
-        let room = CGSize(width: max(size.width - 2 * inset, 1), height: max(size.height - top - bottom, 1))
+        let open = max(size.width - trailing, 1)
+        let room = CGSize(width: max(open - 2 * inset, 1), height: max(size.height - top - bottom, 1))
         let scale = photo.width > 0 && photo.height > 0 ? min(room.width / photo.width, room.height / photo.height) : 1
         let fitted = CGSize(width: photo.width * scale, height: photo.height * scale)
-        return CGRect(x: ((size.width - fitted.width) / 2).rounded(), y: (top + (room.height - fitted.height) / 2).rounded(),
+        return CGRect(x: ((open - fitted.width) / 2).rounded(), y: (top + (room.height - fitted.height) / 2).rounded(),
                       width: fitted.width, height: fitted.height)
     }
 
     var body: some View {
         GeometryReader { geometry in
-            let frame = Self.place(photo: session.photo, in: geometry.size)
+            let trailing = FloatingInspector.shown(model) ? FloatingInspector.room : 0
+            let frame = Self.place(photo: session.photo, in: geometry.size, trailing: trailing)
             let scale = session.photo.width > 0 ? frame.width / session.photo.width : 1
             let shown = session.shown
             let crop = CGRect(x: frame.minX + shown.minX * scale, y: frame.minY + shown.minY * scale,
@@ -498,7 +501,7 @@ struct CropEditor: View {
                 let left = max(frame.minX, ImageScrollView.fitInset)
                 PhotoCaption(facts: model.photoFacts, fileName: model.sourceItem.map { model.library.name(of: $0) } ?? "",
                              portrait: frame.height > frame.width, options: model.lab.caption)
-                    .frame(width: max(min(frame.maxX, geometry.size.width - ImageScrollView.fitInset) - left, 1), height: 40, alignment: .bottom)
+                    .frame(width: max(min(frame.maxX, geometry.size.width - trailing - ImageScrollView.fitInset) - left, 1), height: 40, alignment: .bottom)
                     .offset(x: left, y: frame.minY - 10 - 40)
                     .allowsHitTesting(false)
                 StraightenDial(angle: session.angle, began: session.beginStraightening, changed: session.straighten,

@@ -609,9 +609,16 @@ struct FloatingInspector: View {
     let model: EditorModel
     let grid: Bool
     static let width: CGFloat = 352, margin: CGFloat = 10
+    /// The width the pane takes from the canvas's right edge, margins included.
+    static let room = width + 2 * margin
+
+    /// Whether the pane floats over the canvas now.
+    static func shown(_ model: EditorModel, grid: Bool = false) -> Bool {
+        model.lab.floatingPanel && (model.inspectorShown || (model.lab.workspace == .print && !model.imageOnly)) && !grid
+    }
 
     var body: some View {
-        let shown = model.lab.floatingPanel && (model.inspectorShown || (model.lab.workspace == .print && !model.imageOnly)) && !grid
+        let shown = Self.shown(model, grid: grid)
         ZStack {
             if shown {
                 InspectorPanel(model: model, floating: true)
@@ -625,7 +632,7 @@ struct FloatingInspector: View {
             }
         }
         .animation(.easeOut(duration: 0.2), value: shown)
-        .onAppear { model.canvasScale.trailingObstruction = shown ? Self.width + 2 * Self.margin : 0 }
-        .onChange(of: shown) { _, shown in model.canvasScale.trailingObstruction = shown ? Self.width + 2 * Self.margin : 0 }
+        .onAppear { model.canvasScale.trailingObstruction = shown ? Self.room : 0 }
+        .onChange(of: shown) { _, shown in model.canvasScale.trailingObstruction = shown ? Self.room : 0 }
     }
 }
