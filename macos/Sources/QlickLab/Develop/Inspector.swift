@@ -1200,6 +1200,8 @@ struct AdjustmentInspector: View {
             }
             .padding(.top, 10)
         }
+        // The printer's hands at the enlarger, first in the Lab: only with a print.
+        if !scanning { DodgeBurnSection(model: model).id(RetouchTool.dodgeBurn) }
         InkSection(title: "Camera", edited: InspectorEdits.count(.camera, model) > 0) {
             control(.slider("Negative exposure (EV)", "camera.exposure_compensation_ev", -5...5, 0.1))
             FilmFormatPicker(model: model)
@@ -1233,8 +1235,6 @@ struct AdjustmentInspector: View {
             modules(.print, ruledFirst: scanSwitch || printTime, skipped: scanning)
             if !scanning { moreLine(.print, loose: ["Scan film directly"]) }
         }
-        // At the enlarger: only with a print.
-        if !scanning { DodgeBurnSection(model: model).id(RetouchTool.dodgeBurn) }
         // The output colour space and its curve are chosen in Print (`PrintColourSection`).
         InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
             modules(.scan, ruledFirst: false)

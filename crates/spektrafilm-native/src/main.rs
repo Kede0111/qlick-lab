@@ -138,6 +138,17 @@ enum Command {
         #[serde(default)]
         variant: usize,
     },
+    /// Qlick Lab: where each piece of a healing stroke takes its texture
+    /// from (`spektrafilm_core::heal`): `{"offsets": [[dx, dy], ...]}`,
+    /// fractions of the long side.
+    FindHealSources {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        points: Vec<[f64; 2]>,
+        radius: f64,
+    },
     /// Qlick Lab: the sensor dust on the photograph as read, as spots with
     /// their sources: `{"spots": [...]}`. `sensitivity` 0 to 100.
     FindDust {
@@ -1354,6 +1365,13 @@ impl Session {
                 let image = self.spotting_source(&input, source_generation, &params)?;
                 let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end, variant);
                 Ok(json!({"source": source}))
+            }
+            Command::FindHealSources { input, source_generation, params, points, radius } => {
+                let heal = spektrafilm_core::heal::Heal { points, radius, offsets: Vec::new() };
+                ensure!(heal.valid(), "Paint over the photograph");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let offsets = spektrafilm_core::heal::find_offsets(image, &heal);
+                Ok(json!({"offsets": offsets}))
             }
             Command::FindDust { input, source_generation, params, sensitivity } => {
                 ensure!(sensitivity.is_finite(), "Invalid sensitivity");

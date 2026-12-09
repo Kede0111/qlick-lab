@@ -481,8 +481,6 @@ final class PhotographView: NSView {
         marks.actions = none
         clip.masksToBounds = true
         photo.addSublayer(detail)
-        // The raking light is a filter on the photograph's layers.
-        layerUsesCoreImageFilters = true
         clip.addSublayer(photo)
         clip.addSublayer(sharp)
         // Over the resampled photograph too, laid as the photograph is (`placeMarks`).
@@ -519,8 +517,6 @@ final class PhotographView: NSView {
     /// Draws `overlay` over the photograph, or nothing.
     func showOverlay(_ overlay: RetouchOverlay?) {
         guard overlay != self.overlay else { return }
-        let raking = overlay?.raking ?? false
-        if raking != (self.overlay?.raking ?? false) { setRaking(raking) }
         self.overlay = overlay
         drawOverlay()
     }
@@ -597,23 +593,6 @@ final class PhotographView: NSView {
         marks.bounds = photo.bounds
         marks.position = photo.position
         marks.setAffineTransform(photo.affineTransform())
-    }
-
-    /// The raking light: the photograph's tones pulled hard apart, without colour, so that a speck of dust in a
-    /// smooth sky stands out. Only the view changes.
-    private func setRaking(_ on: Bool) {
-        // On the photograph's layers only: the marks over them keep their red.
-        guard on else { photo.filters = nil; sharp.filters = nil; return }
-        func filters() -> [CIFilter] {
-            let sharpen = CIFilter(name: "CIUnsharpMask")
-            sharpen?.setValue(16.0, forKey: kCIInputRadiusKey)
-            sharpen?.setValue(2.5, forKey: kCIInputIntensityKey)
-            let flat = CIFilter(name: "CIColorControls")
-            flat?.setValue(0.0, forKey: kCIInputSaturationKey)
-            flat?.setValue(1.6, forKey: kCIInputContrastKey)
-            return [sharpen, flat].compactMap { $0 }
-        }
-        photo.filters = filters(); sharp.filters = filters()
     }
 
     /// Layers are y-up: the rectangle's top-left origin flips.

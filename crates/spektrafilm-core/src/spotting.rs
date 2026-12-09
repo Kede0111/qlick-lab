@@ -54,11 +54,13 @@ impl Default for Spot {
 #[serde(default)]
 pub struct SpottingParams {
     pub spots: Vec<Spot>,
+    /// The healing brush's strokes, healed before the spots.
+    pub heals: Vec<crate::heal::Heal>,
 }
 
 impl SpottingParams {
     pub fn is_identity(&self) -> bool {
-        !self.spots.iter().any(Spot::valid)
+        !self.spots.iter().any(Spot::valid) && !self.heals.iter().any(crate::heal::Heal::valid)
     }
 }
 
@@ -75,6 +77,7 @@ impl Spot {
 
 /// Mends every spot of `params` in `image`, a linear RGB frame.
 pub fn apply(image: &mut ImageBuf, params: &SpottingParams) {
+    crate::heal::apply(image, &params.heals);
     let (w, h) = (image.width as f64, image.height as f64);
     if image.width < 8 || image.height < 8 {
         return;
@@ -262,7 +265,7 @@ impl Luma {
         Self { width: image.width as usize, height: image.height as usize, data }
     }
 
-    fn at(&self, x: f64, y: f64) -> f64 {
+    pub(crate) fn at(&self, x: f64, y: f64) -> f64 {
         let x = x.clamp(0.0, (self.width - 1) as f64);
         let y = y.clamp(0.0, (self.height - 1) as f64);
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
@@ -522,7 +525,7 @@ pub fn find_source(image: &ImageBuf, x: f64, y: f64, radius: f64, end: Option<[f
 }
 
 /// `image` reduced `factor` times by box means.
-fn reduce(image: &ImageBuf, factor: usize) -> ImageBuf {
+pub(crate) fn reduce(image: &ImageBuf, factor: usize) -> ImageBuf {
     if factor <= 1 {
         return image.clone();
     }
@@ -644,7 +647,7 @@ mod tests {
         let mut image = sky_with_speck(400, 300, (210.0, 140.0), 6.0);
         assert!(darkness(&image, 210.0, 140.0) > 0.3);
         let spot = Spot { x: 210.0 / 400.0, y: 140.0 / 300.0, radius: 14.0 / 400.0, ..Spot::default() };
-        apply(&mut image, &SpottingParams { spots: vec![spot] });
+        apply(&mut image, &SpottingParams { spots: vec![spot], ..Default::default() });
         for (x, y) in [(210.0, 140.0), (214.0, 137.0), (205.0, 143.0)] {
             assert!(darkness(&image, x, y).abs() < 0.02, "{x},{y}: {}", darkness(&image, x, y));
         }
@@ -657,7 +660,7 @@ mod tests {
         // The source is from lower down the sky, darker: the plane brings it up.
         let mut image = sky_with_speck(400, 300, (200.0, 100.0), 5.0);
         let spot = Spot { x: 0.5, y: 100.0 / 300.0, radius: 0.03, source: Some([0.5, 0.6]), ..Spot::default() };
-        apply(&mut image, &SpottingParams { spots: vec![spot] });
+        apply(&mut image, &SpottingParams { spots: vec![spot], ..Default::default() });
         assert!(darkness(&image, 200.0, 100.0).abs() < 0.02, "{}", darkness(&image, 200.0, 100.0));
     }
 

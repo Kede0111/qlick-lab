@@ -12,6 +12,7 @@ prepare_balance
 make_proxy
 pick_balance
 find_spot_source
+find_heal_sources
 find_dust
 place_exposure
 render

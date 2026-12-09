@@ -581,7 +581,7 @@ import AppKit
         case "buildthumbnails": model.buildThumbnails(rest == "all" ? model.library.items.map(\.url) : model.ratingTargets)
         case "rate": if let stars = Int(rest) { model.setRating(stars) }
         case "flag": model.setFlag(rest == "pick" ? .pick : rest == "reject" ? .reject : nil)
-        // retouch spotting|dodge|off | shape <card…> | find | raking on|off — the retouching tools.
+        // retouch spotting|dodge|off | shape <card…> | find | brush heal|spot — the retouching tools.
         case "retouch":
             let retouch = model.retouch
             switch words.first ?? "" {
@@ -589,7 +589,7 @@ import AppKit
             case "dodge": if retouch.tool != .dodgeBurn { retouch.take(.dodgeBurn) }
             case "shape": if words.count > 1, let shape = MaskShape(rawValue: words[1]) { retouch.shape = shape; if shape == .edges { retouch.addEdges() } }
             case "find": retouch.findDust()
-            case "raking": retouch.raking = words.dropFirst().first != "off"
+            case "brush": retouch.brush = SpotBrush(rawValue: words.dropFirst().first ?? "") ?? .heal
             case "close": retouch.closeCard()
             case "dump": try? JSONEncoder().encode(["masks": model.masks.count, "spots": model.spots.count, "draft": retouch.draft.count, "can": model.canChangeEdits ? 1 : 0]).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             default: retouch.tool = nil

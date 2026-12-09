@@ -62,7 +62,7 @@ enum JSONValue: Codable, Equatable, Sendable {
     var array: [JSONValue] { if case .array(let v) = self { return v }; return [] }
 
     /// The parameters that are lists of any length, empty by default.
-    static let freeLists: Set<String> = ["spotting.spots", "dodge_burn.masks"]
+    static let freeLists: Set<String> = ["spotting.spots", "spotting.heals", "dodge_burn.masks"]
 
     /// Keep new engine defaults, restore known fields, and discard removed fields.
     /// A saved `null` stays where `nullable` (the catalog's `nullable_paths`,

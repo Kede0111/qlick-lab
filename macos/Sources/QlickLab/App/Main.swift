@@ -601,7 +601,7 @@ struct CanvasArea: View {
                           : image === model.original ? model.shownOriginalDetail.map { ($0.image, $0.rect) } : nil,
                       doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) },
                       // The marks stay off while the original is held up.
-                      overlay: model.original == nil ? model.retouch.overlay(masks: model.masks, spots: model.spots) : nil)
+                      overlay: model.original == nil ? model.retouch.overlay(masks: model.masks, spots: model.spots, heals: model.heals) : nil)
     }
 }
 
