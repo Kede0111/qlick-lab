@@ -1,43 +1,47 @@
 //! Qlick Lab: the healing brush, before the film.
 //!
-//! The printer paints over a defect (a speck, a hair, a scratch, a stain) and
-//! it is gone: no source to choose. A stroke is a row of round dabs of one
-//! radius. Long strokes are cut into pieces a few radii long, each healed on
-//! its own, so a hair crossing a sky and a wall takes its light from beside
-//! itself all the way.
+//! The printer paints over a defect (a speck, a hair, a wire, a stain) and it
+//! is gone: no source to choose. What was painted is rebuilt from the
+//! photograph round it, as an image completion does:
 //!
-//! Each piece is mended in three steps:
-//! 1. **Where from.** The place whose surroundings best match the piece's own
-//!    (the band round it, its level taken out) and whose inside is as calm as
-//!    that band, off the stroke itself ([`find_offsets`], on a reduced image).
-//!    The offsets are kept with the stroke, so the preview and the export,
-//!    whatever their size, take the same light.
-//! 2. **Its texture.** The source's pixels, moved whole pixels so the
-//!    photograph's own grain and detail come with them.
-//! 3. **Its light.** The difference between the band and the source's band,
-//!    in log light per colour, filled smoothly across the inside (pull-push
-//!    on a pyramid: a membrane, as a seamless clone has), so the repair takes
-//!    the level and colour of what is round it, edge to edge.
+//! 1. **The fill.** Every small square (7 × 7) touching the painted place is
+//!    matched to the square of the photograph, outside the place and near
+//!    it, that looks most like it: a nearest-neighbour field found by
+//!    random search and propagation between neighbours (Barnes, Shechtman,
+//!    Finkelstein and Goldman, *PatchMatch*, 2009). Each painted pixel is
+//!    then the weighted mean of what the squares covering it bring, and the
+//!    two steps alternate (Wexler, Shechtman and Irani, 2007), from a
+//!    coarse copy of the place to the full one, so large shapes settle
+//!    first and the grain and detail come last, from the photograph itself.
+//! 2. **The light.** What the fill brings may not sit at the level round it
+//!    (a sky lighter on one side). The difference along the place's edge,
+//!    in log light per colour, is carried smoothly across it: the membrane
+//!    of a gradient-domain (Poisson) blend (Pérez, Gangnet and Blake, 2003),
+//!    so the repair keeps its own detail and meets its surroundings with no
+//!    edge.
+//!
+//! The field found is kept for each stroke and size of image, so a stroke
+//! is searched for once; afterwards each render only gathers and blends.
 //!
 //! Positions are fractions of the frame's width and height from its top
-//! left, before the crop and the turns; the radius and the offsets fractions
-//! of its long side.
+//! left, before the crop and the turns; the radius a fraction of its long side.
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use spektrafilm_math::image::ImageBuf;
 use spektrafilm_math::precision::from_f64;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, OnceLock};
 
 /// The widest brush, as a fraction of the long side.
 pub const MAX_RADIUS: f64 = 0.08;
-/// A piece of a stroke, in radii of length.
-const PIECE: f64 = 8.0;
-/// The repair's soft edge ends here, in radii from the stroke.
-const EDGE: f64 = 1.35;
-/// The band whose light the repair takes, beyond the edge, in radii.
-const BAND: f64 = 0.8;
-/// How far, in log light, the band may stray from its middle and still set the repair's light.
-const STRAY: f32 = 0.12;
+/// The squares compared: 7 × 7 pixels.
+const P: i64 = 3;
+/// The painted place grows by this many pixels, so its border is clean.
+const GROW: f64 = 1.5;
+/// How far round the place its squares are looked for, in radii (and at least `NEAR_MIN` pixels).
+const NEAR: f64 = 6.0;
+const NEAR_MIN: f64 = 40.0;
 
 /// One stroke of the healing brush.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,14 +51,11 @@ pub struct Heal {
     pub points: Vec<[f64; 2]>,
     /// The brush's radius, as a fraction of the long side.
     pub radius: f64,
-    /// Where each piece takes its texture from, as a move in fractions of
-    /// the long side; looked for when missing.
-    pub offsets: Vec<[f64; 2]>,
 }
 
 impl Default for Heal {
     fn default() -> Self {
-        Self { points: Vec::new(), radius: 0.01, offsets: Vec::new() }
+        Self { points: Vec::new(), radius: 0.01 }
     }
 }
 
@@ -64,52 +65,7 @@ impl Heal {
             && self.points.iter().all(|p| p[0].is_finite() && p[1].is_finite())
             && self.radius.is_finite()
             && self.radius > 0.0
-            && self.offsets.iter().all(|o| o[0].is_finite() && o[1].is_finite())
     }
-}
-
-/// A stroke in a frame of `width` × `height` pixels: its pieces' dabs, and its radius, in pixels.
-fn stroke(heal: &Heal, width: f64, height: f64) -> (Vec<Vec<[f64; 2]>>, f64) {
-    let long = width.max(height);
-    let r = (heal.radius.min(MAX_RADIUS) * long).max(0.75);
-    let mut points: Vec<[f64; 2]> = Vec::new();
-    for p in &heal.points {
-        let p = [p[0] * width, p[1] * height];
-        if points.last().is_none_or(|q| distance(*q, p) > 1e-6) {
-            points.push(p);
-        }
-    }
-    (pieces(&points, r), r)
-}
-
-/// The stroke cut every [`PIECE`] radii; each piece starts where the last ended.
-fn pieces(points: &[[f64; 2]], r: f64) -> Vec<Vec<[f64; 2]>> {
-    if points.len() < 2 {
-        return vec![points.to_vec()];
-    }
-    let limit = PIECE * r;
-    let mut out = Vec::new();
-    let mut piece = vec![points[0]];
-    let mut length = 0.0;
-    for pair in points.windows(2) {
-        let (mut a, b) = (pair[0], pair[1]);
-        let mut left = distance(a, b);
-        while length + left > limit {
-            let t = (limit - length) / left;
-            let cut = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
-            piece.push(cut);
-            out.push(std::mem::replace(&mut piece, vec![cut]));
-            left -= limit - length;
-            length = 0.0;
-            a = cut;
-        }
-        length += left;
-        piece.push(b);
-    }
-    if piece.len() > 1 || out.is_empty() {
-        out.push(piece);
-    }
-    out
 }
 
 fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
@@ -132,161 +88,822 @@ fn reach(line: &[[f64; 2]], p: [f64; 2]) -> f64 {
         .fold(f64::INFINITY, f64::min)
 }
 
-/// The box round a piece, out to `radii` × `r`, inside a `width` × `height` image.
-fn bounds(line: &[[f64; 2]], r: f64, radii: f64, width: usize, height: usize) -> Option<(usize, usize, usize, usize)> {
-    let pad = r * radii + 1.0;
-    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-    for p in line {
-        x0 = x0.min(p[0] - pad);
-        y0 = y0.min(p[1] - pad);
-        x1 = x1.max(p[0] + pad);
-        y1 = y1.max(p[1] + pad);
-    }
-    let x0 = x0.floor().max(0.0) as usize;
-    let y0 = y0.floor().max(0.0) as usize;
-    let x1 = (x1.ceil().max(0.0) as usize).min(width);
-    let y1 = (y1.ceil().max(0.0) as usize).min(height);
-    (x1 > x0 && y1 > y0).then_some((x0, y0, x1, y1))
+/// The painted place in an image of `width` × `height`: the box it is worked in, and
+/// each of its pixels' distance from the stroke.
+struct Place {
+    x0: usize,
+    y0: usize,
+    w: usize,
+    h: usize,
+    /// The brush's radius, in pixels.
+    r: f64,
+    near: Vec<f32>,
 }
 
-/// Heals every stroke in `image`, a linear RGB frame; a stroke without its
-/// sources looks for them first.
-pub fn apply(image: &mut ImageBuf, heals: &[Heal]) {
-    if image.width < 8 || image.height < 8 {
-        return;
+impl Place {
+    fn of(heal: &Heal, width: usize, height: usize) -> Option<Self> {
+        let (fw, fh) = (width as f64, height as f64);
+        let long = fw.max(fh);
+        let r = (heal.radius.min(MAX_RADIUS) * long).max(1.0);
+        let mut line: Vec<[f64; 2]> = Vec::new();
+        for p in &heal.points {
+            let p = [p[0] * fw, p[1] * fh];
+            if line.last().is_none_or(|q| distance(*q, p) > r * 0.2) {
+                line.push(p);
+            }
+        }
+        if let (Some(last), Some(p)) = (line.last().copied(), heal.points.last()) {
+            let p = [p[0] * fw, p[1] * fh];
+            if distance(last, p) > 1e-6 {
+                line.push(p);
+            }
+        }
+        let pad = r + GROW + (NEAR * r).max(NEAR_MIN) + P as f64 + 2.0;
+        let (mut a, mut b) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for p in &line {
+            a = [a[0].min(p[0] - pad), a[1].min(p[1] - pad)];
+            b = [b[0].max(p[0] + pad), b[1].max(p[1] + pad)];
+        }
+        let x0 = a[0].floor().max(0.0) as usize;
+        let y0 = a[1].floor().max(0.0) as usize;
+        let x1 = (b[0].ceil().max(0.0) as usize).min(width);
+        let y1 = (b[1].ceil().max(0.0) as usize).min(height);
+        if x1 <= x0 + 2 * P as usize + 4 || y1 <= y0 + 2 * P as usize + 4 {
+            return None;
+        }
+        let (w, h) = (x1 - x0, y1 - y0);
+        let near = (0..w * h)
+            .into_par_iter()
+            .map(|k| reach(&line, [(x0 + k % w) as f64 + 0.5, (y0 + k / w) as f64 + 0.5]) as f32)
+            .collect();
+        Some(Self { x0, y0, w, h, r, near })
     }
-    let (w, h) = (image.width as f64, image.height as f64);
-    let long = w.max(h);
-    for heal in heals.iter().filter(|h| h.valid()) {
-        let (pieces, r) = stroke(heal, w, h);
-        let offsets = if heal.offsets.len() >= pieces.len() {
-            heal.offsets.clone()
-        } else {
-            find_offsets(image, heal)
+    /// What is rebuilt.
+    fn hole(&self) -> Vec<bool> {
+        let limit = (self.r + GROW) as f32;
+        self.near.iter().map(|&d| d <= limit).collect()
+    }
+}
+
+/// A level of the work: its size, its values (gamma-encoded, for comparing), what is rebuilt,
+/// and the squares a fill may be taken from.
+struct Level {
+    w: usize,
+    h: usize,
+    val: Vec<[f32; 3]>,
+    hole: Vec<bool>,
+    /// Pixels whose square touches the hole: those given a match.
+    active: Vec<u32>,
+    /// Centres whose whole square is clean and inside: where matches come from.
+    sources: Vec<u32>,
+    usable: Vec<bool>,
+}
+
+impl Level {
+    fn new(w: usize, h: usize, val: Vec<[f32; 3]>, hole: Vec<bool>) -> Self {
+        // The hole grown by a square's half: a centre outside it has a clean square.
+        let grown = dilate(&hole, w, h, P as usize);
+        let p = P as usize;
+        let mut usable = vec![false; w * h];
+        let mut sources = Vec::new();
+        let mut active = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let k = y * w + x;
+                if grown[k] {
+                    active.push(k as u32);
+                } else if x >= p && y >= p && x + p < w && y + p < h {
+                    usable[k] = true;
+                    sources.push(k as u32);
+                }
+            }
+        }
+        Self { w, h, val, hole, active, sources, usable }
+    }
+
+    /// The squares' difference at centres `a` and `b`, given up past `limit`.
+    fn cost(&self, a: usize, b: usize, limit: f32) -> f32 {
+        let (w, h) = (self.w as i64, self.h as i64);
+        let (ax, ay) = ((a % self.w) as i64, (a / self.w) as i64);
+        let (bx, by) = ((b % self.w) as i64, (b / self.w) as i64);
+        let mut sum = 0.0f32;
+        for dy in -P..=P {
+            let (ty, sy) = (ay + dy, by + dy);
+            if ty < 0 || ty >= h {
+                continue;
+            }
+            for dx in -P..=P {
+                let tx = ax + dx;
+                if tx < 0 || tx >= w {
+                    continue;
+                }
+                let t = self.val[(ty * w + tx) as usize];
+                let s = self.val[(sy * w + bx + dx) as usize];
+                sum += (t[0] - s[0]).powi(2) + (t[1] - s[1]).powi(2) + (t[2] - s[2]).powi(2);
+            }
+            if sum > limit {
+                return sum;
+            }
+        }
+        sum
+    }
+}
+
+/// `mask` grown by `by` pixels (a square), in two passes.
+fn dilate(mask: &[bool], w: usize, h: usize, by: usize) -> Vec<bool> {
+    let mut across = vec![false; w * h];
+    for y in 0..h {
+        let row = &mask[y * w..(y + 1) * w];
+        let mut last: Option<usize> = None;
+        let mut next = vec![usize::MAX; w];
+        for x in (0..w).rev() {
+            if row[x] {
+                last = Some(x);
+            }
+            next[x] = last.unwrap_or(usize::MAX);
+        }
+        let mut before: Option<usize> = None;
+        for x in 0..w {
+            if row[x] {
+                before = Some(x);
+            }
+            let near_before = before.is_some_and(|b| x - b <= by);
+            let near_after = next[x] != usize::MAX && next[x] - x <= by;
+            across[y * w + x] = near_before || near_after;
+        }
+    }
+    let mut out = vec![false; w * h];
+    for x in 0..w {
+        let mut before: Option<usize> = None;
+        let mut next = vec![usize::MAX; h];
+        let mut last: Option<usize> = None;
+        for y in (0..h).rev() {
+            if across[y * w + x] {
+                last = Some(y);
+            }
+            next[y] = last.unwrap_or(usize::MAX);
+        }
+        for y in 0..h {
+            if across[y * w + x] {
+                before = Some(y);
+            }
+            out[y * w + x] = before.is_some_and(|b| y - b <= by) || (next[y] != usize::MAX && next[y] - y <= by);
+        }
+    }
+    out
+}
+
+/// A small, steady random source.
+struct Dice(u64);
+impl Dice {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+    fn below(&mut self, n: usize) -> usize {
+        (self.next() % n.max(1) as u64) as usize
+    }
+    fn within(&mut self, radius: i64) -> i64 {
+        (self.next() % (2 * radius as u64 + 1)) as i64 - radius
+    }
+}
+
+/// The matches: for each active pixel, the centre of the square it is taken from, and how far off it is.
+struct Field {
+    from: Vec<u32>,
+    cost: Vec<f32>,
+}
+
+impl Field {
+    fn random(level: &Level, dice: &mut Dice) -> Self {
+        let n = level.w * level.h;
+        let mut from = vec![0u32; n];
+        let mut cost = vec![f32::INFINITY; n];
+        for &a in &level.active {
+            let b = level.sources[dice.below(level.sources.len())] as usize;
+            from[a as usize] = b as u32;
+            cost[a as usize] = level.cost(a as usize, b, f32::INFINITY);
+        }
+        Self { from, cost }
+    }
+
+    /// The coarser level's matches, doubled, as a start.
+    fn finer(coarse: &Field, small: &Level, level: &Level, dice: &mut Dice) -> Self {
+        let n = level.w * level.h;
+        let mut from = vec![0u32; n];
+        let mut cost = vec![f32::INFINITY; n];
+        for &a in &level.active {
+            let a = a as usize;
+            let (x, y) = (a % level.w, a / level.w);
+            let (px, py) = ((x / 2).min(small.w - 1), (y / 2).min(small.h - 1));
+            let parent = py * small.w + px;
+            let b = coarse.from[parent] as usize;
+            let (bx, by) = ((b % small.w) * 2 + x % 2, (b / small.w) * 2 + y % 2);
+            let guess = if bx < level.w && by < level.h { by * level.w + bx } else { usize::MAX };
+            let b = if guess != usize::MAX && level.usable[guess] {
+                guess
+            } else {
+                level.sources[dice.below(level.sources.len())] as usize
+            };
+            from[a] = b as u32;
+            cost[a] = level.cost(a, b, f32::INFINITY);
+        }
+        Self { from, cost }
+    }
+
+    /// The costs again, the values having changed.
+    fn refresh(&mut self, level: &Level) {
+        let costs: Vec<(usize, f32)> = level
+            .active
+            .par_iter()
+            .map(|&a| (a as usize, level.cost(a as usize, self.from[a as usize] as usize, f32::INFINITY)))
+            .collect();
+        for (a, c) in costs {
+            self.cost[a] = c;
+        }
+    }
+
+    /// One pass of propagation and random search, in bands of rows worked side by side;
+    /// `forward` alternates the order so good matches spread both ways.
+    fn improve(&mut self, level: &Level, forward: bool, seed: u64) {
+        let w = level.w as i64;
+        let reach = level.w.max(level.h) as i64;
+        let band_rows = 8usize;
+        let bands: Vec<Vec<u32>> = {
+            let mut bands: Vec<Vec<u32>> = vec![Vec::new(); level.h.div_ceil(band_rows)];
+            for &a in &level.active {
+                bands[a as usize / level.w / band_rows].push(a);
+            }
+            bands
         };
-        for (piece, offset) in pieces.iter().zip(&offsets) {
-            mend(image, piece, r, [(offset[0] * long).round(), (offset[1] * long).round()]);
+        let before_from = &self.from;
+        let before_cost = &self.cost;
+        let found: Vec<Vec<(u32, u32, f32)>> = bands
+            .par_iter()
+            .enumerate()
+            .map(|(i, band)| {
+                let mut dice = Dice(seed ^ (i as u64 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+                let mut local: HashMap<u32, (u32, f32)> = HashMap::with_capacity(band.len());
+                let order: Box<dyn Iterator<Item = &u32>> = if forward { Box::new(band.iter()) } else { Box::new(band.iter().rev()) };
+                let step: i64 = if forward { -1 } else { 1 };
+                for &a in order {
+                    let ai = a as usize;
+                    let (mut best, mut best_cost) = local.get(&a).copied().unwrap_or((before_from[ai], before_cost[ai]));
+                    let (ax, ay) = (ai as i64 % w, ai as i64 / w);
+                    let try_at = |b: i64, best: &mut u32, best_cost: &mut f32| {
+                        if b < 0 || b as usize >= level.usable.len() || !level.usable[b as usize] || b as u32 == *best {
+                            return;
+                        }
+                        let c = level.cost(ai, b as usize, *best_cost);
+                        if c < *best_cost {
+                            *best = b as u32;
+                            *best_cost = c;
+                        }
+                    };
+                    // Propagation: a neighbour's match, moved by as much.
+                    for (nx, ny) in [(ax + step, ay), (ax, ay + step)] {
+                        if nx < 0 || ny < 0 || nx >= w || ny >= level.h as i64 {
+                            continue;
+                        }
+                        let n = (ny * w + nx) as u32;
+                        let from = local.get(&n).map(|m| m.0).unwrap_or(before_from[n as usize]) as i64;
+                        let (fx, fy) = (from % w - (nx - ax), from / w - (ny - ay));
+                        if fx >= 0 && fx < w && fy >= 0 && fy < level.h as i64 {
+                            try_at(fy * w + fx, &mut best, &mut best_cost);
+                        }
+                    }
+                    // Random search round the best, each time half as far.
+                    let mut radius = reach;
+                    while radius >= 1 {
+                        let (bx, by) = (best as i64 % w + dice.within(radius), best as i64 / w + dice.within(radius));
+                        if bx >= 0 && bx < w && by >= 0 && by < level.h as i64 {
+                            try_at(by * w + bx, &mut best, &mut best_cost);
+                        }
+                        radius /= 2;
+                    }
+                    local.insert(a, (best, best_cost));
+                }
+                local.into_iter().map(|(a, (b, c))| (a, b, c)).collect()
+            })
+            .collect();
+        for band in found {
+            for (a, b, c) in band {
+                self.from[a as usize] = b;
+                self.cost[a as usize] = c;
+            }
+        }
+    }
+
+    /// How much each square's say counts: the closer its match, the more.
+    fn weights(&self, level: &Level) -> Vec<f32> {
+        let mut costs: Vec<f32> = level.active.iter().map(|&a| self.cost[a as usize]).filter(|c| c.is_finite()).collect();
+        let scale = if costs.is_empty() {
+            1.0
+        } else {
+            let m = costs.len() * 3 / 4;
+            costs.select_nth_unstable_by(m, f32::total_cmp).1.max(1e-6)
+        };
+        let mut out = vec![0.0f32; level.w * level.h];
+        for &a in &level.active {
+            out[a as usize] = (-self.cost[a as usize] / scale).exp().max(1e-4);
+        }
+        out
+    }
+
+    /// Each pixel of `targets` as the weighted mean of what the squares covering it bring from `values`.
+    fn gather(&self, level: &Level, weights: &[f32], values: &[[f32; 3]], targets: &[u32]) -> Vec<(u32, [f32; 3])> {
+        let (w, h) = (level.w as i64, level.h as i64);
+        targets
+            .par_iter()
+            .filter_map(|&t| {
+                let (tx, ty) = (t as i64 % w, t as i64 / w);
+                let (mut sum, mut total) = ([0.0f32; 3], 0.0f32);
+                for dy in -P..=P {
+                    for dx in -P..=P {
+                        let (ax, ay) = (tx + dx, ty + dy);
+                        if ax < 0 || ay < 0 || ax >= w || ay >= h {
+                            continue;
+                        }
+                        let a = (ay * w + ax) as usize;
+                        let weight = weights[a];
+                        if weight <= 0.0 {
+                            continue;
+                        }
+                        let b = self.from[a] as i64;
+                        let (sx, sy) = (b % w - dx, b / w - dy);
+                        let s = values[(sy * w + sx) as usize];
+                        for c in 0..3 {
+                            sum[c] += s[c] * weight;
+                        }
+                        total += weight;
+                    }
+                }
+                (total > 0.0).then(|| (t, sum.map(|v| v / total)))
+            })
+            .collect()
+    }
+
+    /// The hole's values from the matches.
+    fn vote(&self, level: &mut Level) {
+        let weights = self.weights(level);
+        let holes: Vec<u32> = (0..level.w * level.h).filter(|&k| level.hole[k]).map(|k| k as u32).collect();
+        for (t, v) in self.gather(level, &weights, &level.val, &holes) {
+            level.val[t as usize] = v;
         }
     }
 }
 
-/// Heals one piece from `offset` pixels away.
-fn mend(image: &mut ImageBuf, line: &[[f64; 2]], r: f64, offset: [f64; 2]) {
-    let (iw, ih) = (image.width as usize, image.height as usize);
-    let Some((x0, y0, x1, y1)) = bounds(line, r, EDGE + BAND, iw, ih) else { return };
-    let (bw, bh) = (x1 - x0, y1 - y0);
-    let (ox, oy) = (offset[0] as i64, offset[1] as i64);
-    let edge = r * EDGE;
-    let band = edge + r * BAND;
-    // Each pixel's distance from the stroke.
-    let near: Vec<f32> = (0..bw * bh)
-        .into_par_iter()
-        .map(|i| reach(line, [(x0 + i % bw) as f64 + 0.5, (y0 + i / bw) as f64 + 0.5]) as f32)
-        .collect();
-    let source = |x: usize, y: usize| -> [f64; 3] {
-        let sx = (x as i64 + ox).clamp(0, iw as i64 - 1) as usize;
-        let sy = (y as i64 + oy).clamp(0, ih as i64 - 1) as usize;
-        let p = (sy * iw + sx) * 3;
-        [image.data[p] as f64, image.data[p + 1] as f64, image.data[p + 2] as f64]
+/// `level` halved: values the mean of the clean pixels below, a hole wherever one is.
+fn halve(level: &Level) -> Level {
+    let (w, h) = (level.w.div_ceil(2), level.h.div_ceil(2));
+    let mut val = vec![[0.0f32; 3]; w * h];
+    let mut hole = vec![false; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            let (mut sum, mut n) = ([0.0f32; 3], 0.0f32);
+            for (i, j) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                let (fx, fy) = (x * 2 + i, y * 2 + j);
+                if fx >= level.w || fy >= level.h {
+                    continue;
+                }
+                let k = fy * level.w + fx;
+                if level.hole[k] {
+                    hole[y * w + x] = true;
+                } else {
+                    for c in 0..3 {
+                        sum[c] += level.val[k][c];
+                    }
+                    n += 1.0;
+                }
+            }
+            if n > 0.0 {
+                val[y * w + x] = sum.map(|s| s / n);
+            }
+        }
+    }
+    Level::new(w, h, val, hole)
+}
+
+/// The hole's values at the coarsest level, before any match: filled smoothly from round it.
+fn smooth_fill(level: &mut Level) {
+    let mut known: Vec<f32> = level.hole.iter().map(|&h| if h { 0.0 } else { 1.0 }).collect();
+    let mut values = level.val.clone();
+    robust_fill(&mut values, &mut known, level.w, level.h, 2, &[0.3, 0.15]);
+    level.val = values;
+}
+
+/// Which pixels just outside the place (between `inner` and `outer` from the stroke) hold its
+/// edge: those close to the median of the edge near them. Everything farther out holds too.
+fn ring_keep(values: &[[f32; 3]], near: &[f32], inner: f32, outer: f32, w: usize, h: usize, cell: usize) -> Vec<f32> {
+    let luma = |k: usize| (values[k][0] + values[k][1] + values[k][2]) / 3.0;
+    let (cw, ch) = (w.div_ceil(cell), h.div_ceil(cell));
+    let mut bins: Vec<Vec<f32>> = vec![Vec::new(); cw * ch];
+    for k in 0..w * h {
+        if near[k] > inner && near[k] <= outer {
+            bins[(k / w / cell) * cw + (k % w) / cell].push(luma(k));
+        }
+    }
+    let median = |v: &mut Vec<f32>| -> f32 {
+        let m = v.len() / 2;
+        *v.select_nth_unstable_by(m, f32::total_cmp).1
     };
-    let log = |v: f64| (v.max(0.0) + 1e-6).ln();
-    // The light to bring the source to: known on the band, filled across the inside.
-    let mut light = vec![[0.0f32; 3]; bw * bh];
-    let mut known = vec![0.0f32; bw * bh];
-    for j in 0..bh {
-        for i in 0..bw {
-            let k = j * bw + i;
-            let d = near[k] as f64;
-            if d <= edge || d > band {
+    let mut middle = vec![(0.0f32, 0.0f32); cw * ch];
+    for by in 0..ch {
+        for bx in 0..cw {
+            if bins[by * cw + bx].is_empty() {
                 continue;
             }
-            let (x, y) = (x0 + i, y0 + j);
-            let p = (y * iw + x) * 3;
-            let s = source(x, y);
+            let mut v: Vec<f32> = Vec::new();
+            for y in by.saturating_sub(1)..(by + 2).min(ch) {
+                for x in bx.saturating_sub(1)..(bx + 2).min(cw) {
+                    v.extend_from_slice(&bins[y * cw + x]);
+                }
+            }
+            let m = median(&mut v);
+            let mut spread: Vec<f32> = v.iter().map(|x| (x - m).abs()).collect();
+            middle[by * cw + bx] = (m, median(&mut spread));
+        }
+    }
+    (0..w * h)
+        .map(|k| {
+            if near[k] <= inner {
+                0.0
+            } else if near[k] > outer {
+                1.0
+            } else {
+                let (m, spread) = middle[(k / w / cell) * cw + (k % w) / cell];
+                if (luma(k) - m).abs() <= (3.0 * spread).max(0.03) { 1.0 } else { 0.0 }
+            }
+        })
+        .collect()
+}
+
+/// Fills where `known` is 0 from where it is 1, leaving out, round after round, what stands
+/// far from the smooth fill (a wire or a branch beside the place would darken it).
+fn robust_fill(values: &mut [[f32; 3]], known: &mut [f32], w: usize, h: usize, scale: usize, limits: &[f32]) {
+    let original = values.to_vec();
+    for &limit in limits {
+        let mut estimate = original.clone();
+        pull_push(&mut estimate, known, w, h);
+        let estimate = blur(&estimate, w, h, scale);
+        for k in 0..w * h {
+            if known[k] > 0.0 && (0..3).any(|c| (original[k][c] - estimate[k][c]).abs() > limit) {
+                known[k] = 0.0;
+            }
+        }
+    }
+    values.copy_from_slice(&original);
+    pull_push(values, known, w, h);
+}
+
+/// The field for a place: found coarse to fine.
+fn complete(val: Vec<[f32; 3]>, hole: Vec<bool>, w: usize, h: usize, r: f64, seed: u64) -> Option<(Level, Field)> {
+    let mut levels = vec![Level::new(w, h, val, hole)];
+    // Down until the place is a few pixels across, while there is room for squares round it.
+    let mut thickness = r + GROW;
+    while thickness > 3.0 {
+        let last = levels.last().unwrap();
+        if last.w < 8 * P as usize || last.h < 8 * P as usize {
+            break;
+        }
+        let next = halve(last);
+        if next.sources.len() < 16 {
+            break;
+        }
+        levels.push(next);
+        thickness /= 2.0;
+    }
+    if levels.iter().any(|l| l.sources.is_empty()) {
+        return None;
+    }
+    let mut dice = Dice(seed | 1);
+    let top = levels.len() - 1;
+    smooth_fill(&mut levels[top]);
+    let mut field = Field::random(&levels[top], &mut dice);
+    for l in (0..levels.len()).rev() {
+        if l < top {
+            let (below, above) = levels.split_at_mut(l + 1);
+            field = Field::finer(&field, &above[0], &below[l], &mut dice);
+            field.vote(&mut below[l]);
+            field.refresh(&below[l]);
+        }
+        // More rounds where it is cheap, fewer at full size.
+        let rounds = if l == 0 { 2 } else if l == top { 6 } else { 4 };
+        let level = &mut levels[l];
+        for round in 0..rounds {
+            for pass in 0..2 {
+                field.improve(level, (round + pass) % 2 == 0, dice.next());
+            }
+            field.vote(level);
+            field.refresh(level);
+        }
+    }
+    let finest = levels.swap_remove(0);
+    Some((finest, field))
+}
+
+/// What is kept of a stroke once searched: its place and its matches.
+struct Found {
+    place: Place,
+    level: Level,
+    field: Field,
+    /// What the first render worked out, for each pixel mended. It holds in log light, so
+    /// a new exposure or colour of the same photograph does not change it.
+    plan: OnceLock<Vec<Step>>,
+}
+
+/// One pixel mended: where, from where (both in the place's box), the light it is brought
+/// to (log, per colour), and how much of it replaces what was there.
+struct Step {
+    to: u32,
+    from: u32,
+    light: [f32; 3],
+    weight: f32,
+}
+
+type Cache = Mutex<(HashMap<u64, Arc<Found>>, Vec<u64>)>;
+fn cache() -> &'static Cache {
+    static CACHE: OnceLock<Cache> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new((HashMap::new(), Vec::new())))
+}
+const KEPT: usize = 48;
+
+fn gamma(v: f64) -> f32 {
+    v.max(0.0).powf(1.0 / 2.2) as f32
+}
+
+/// The stroke, the image's size, and the lay of the light round the place (which of two
+/// pixels is lighter, at fixed pairs): the same stroke on the same photograph at the same
+/// size finds its matches again, whatever the exposure or the colour.
+fn key(heal: &Heal, image: &ImageBuf, place: &Place) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut hasher = std::collections::hash_map::DefaultHasher::new();
+    for p in &heal.points {
+        p[0].to_bits().hash(&mut hasher);
+        p[1].to_bits().hash(&mut hasher);
+    }
+    heal.radius.to_bits().hash(&mut hasher);
+    (image.width, image.height).hash(&mut hasher);
+    let iw = image.width as usize;
+    let luma = |k: usize| {
+        let (x, y) = (place.x0 + k % place.w, place.y0 + k / place.w);
+        let p = (y * iw + x) * 3;
+        0.3 * image.data[p] as f64 + 0.6 * image.data[p + 1] as f64 + 0.1 * image.data[p + 2] as f64
+    };
+    let n = place.w * place.h;
+    let mut bits = 0u64;
+    let mut dice = Dice(0x5EED_1AB5);
+    for i in 0..64 {
+        let (a, b) = (dice.below(n), dice.below(n));
+        if luma(a) > luma(b) {
+            bits |= 1 << i;
+        }
+    }
+    bits.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Heals every stroke in `image`, a linear RGB frame, one after the other.
+pub fn apply(image: &mut ImageBuf, heals: &[Heal]) {
+    if image.width < 16 || image.height < 16 {
+        return;
+    }
+    for heal in heals.iter().filter(|h| h.valid()) {
+        let Some(place) = Place::of(heal, image.width as usize, image.height as usize) else { continue };
+        let id = key(heal, image, &place);
+        let known = cache().lock().ok().and_then(|c| c.0.get(&id).cloned());
+        let found = match known {
+            Some(found) => found,
+            None => {
+                let Some(found) = search(image, heal, place) else { continue };
+                let found = Arc::new(found);
+                if let Ok(mut c) = cache().lock() {
+                    c.0.insert(id, found.clone());
+                    c.1.push(id);
+                    if c.1.len() > KEPT {
+                        let old = c.1.remove(0);
+                        c.0.remove(&old);
+                    }
+                }
+                found
+            }
+        };
+        mend(image, &found);
+    }
+}
+
+/// The matches for one stroke.
+fn search(image: &ImageBuf, heal: &Heal, place: Place) -> Option<Found> {
+    let iw = image.width as usize;
+    let val: Vec<[f32; 3]> = (0..place.w * place.h)
+        .map(|k| {
+            let p = ((place.y0 + k / place.w) * iw + place.x0 + k % place.w) * 3;
+            [gamma(image.data[p] as f64), gamma(image.data[p + 1] as f64), gamma(image.data[p + 2] as f64)]
+        })
+        .collect();
+    let hole = place.hole();
+    let seed = heal.points.iter().fold(0x51A7_u64, |s, p| s.rotate_left(7) ^ p[0].to_bits() ^ p[1].to_bits().rotate_left(29));
+    let (level, field) = complete(val, hole, place.w, place.h, place.r, seed)?;
+    Some(Found { place, level, field, plan: OnceLock::new() })
+}
+
+/// Rebuilds the place from its matches on the image as it is now, and blends it in.
+fn mend(image: &mut ImageBuf, found: &Found) {
+    let place = &found.place;
+    let plan = found.plan.get_or_init(|| plan(image, found));
+    let iw = image.width as usize;
+    let at = |k: usize| ((place.y0 + k / place.w) * iw + place.x0 + k % place.w) * 3;
+    let fills: Vec<[f32; 3]> = plan
+        .iter()
+        .map(|step| {
+            let (p, q) = (at(step.to as usize), at(step.from as usize));
+            [0, 1, 2].map(|c| {
+                let original = (image.data[p + c] as f32).max(0.0);
+                let mended = (image.data[q + c] as f32).max(0.0) * step.light[c].exp();
+                original + (mended - original) * step.weight
+            })
+        })
+        .collect();
+    for (step, fill) in plan.iter().zip(fills) {
+        let p = at(step.to as usize);
+        for c in 0..3 {
+            image.data[p + c] = from_f64(fill[c] as f64);
+        }
+    }
+}
+
+/// Works out how each pixel of the place is mended, on the image as it is at the first render.
+fn plan(image: &ImageBuf, found: &Found) -> Vec<Step> {
+    let Found { place, level, field, .. } = found;
+    let iw = image.width as usize;
+    let (w, h) = (place.w, place.h);
+    let at = |k: usize| ((place.y0 + k / w) * iw + place.x0 + k % w) * 3;
+    // The linear light of the box, now (the exposure may have changed since the search).
+    let linear: Vec<[f32; 3]> = (0..w * h)
+        .map(|k| {
+            let p = at(k);
+            [image.data[p] as f32, image.data[p + 1] as f32, image.data[p + 2] as f32].map(|v| v.max(0.0))
+        })
+        .collect();
+    // The fill, and a ring just outside the place where fill and photograph are compared.
+    let grow = (place.r + GROW) as f32;
+    let ring_out = grow + 2.0;
+    let targets: Vec<u32> = (0..w * h).filter(|&k| place.near[k] <= ring_out).map(|k| k as u32).collect();
+    // Each pixel from its own match, not a mean of the squares over it: a mean would smooth
+    // away the grain and fine detail the photograph has round the place.
+    let mut active = vec![false; w * h];
+    for &a in &level.active {
+        active[a as usize] = true;
+    }
+    let filled: HashMap<u32, [f32; 3]> = targets
+        .iter()
+        .filter(|&&t| active[t as usize])
+        .map(|&t| (t, linear[field.from[t as usize] as usize]))
+        .collect();
+    // Light: the log difference on the ring, carried smoothly across the place.
+    let log = |v: f32| (v.max(0.0) + 1e-5).ln();
+    let mut light = vec![[0.0f32; 3]; w * h];
+    let mut known = vec![0.0f32; w * h];
+    for (&t, f) in &filled {
+        let k = t as usize;
+        let d = place.near[k];
+        if d > grow && d <= ring_out {
             for c in 0..3 {
-                light[k][c] = (log(image.data[p + c] as f64) - log(s[c])) as f32;
+                light[k][c] = log(linear[k][c]) - log(f[c]);
             }
             known[k] = 1.0;
         }
     }
-    if !known.iter().any(|&k| k > 0.0) {
-        return;
+    // A ring pixel far from its neighbours (the defect reaching past the brush) sets nothing.
+    let ring: Vec<usize> = (0..w * h).filter(|&k| known[k] > 0.0).collect();
+    if ring.is_empty() {
+        return Vec::new();
     }
-    // What is round the defect and not round the source (a wire, a speck,
-    // an edge the source does not share) is no part of the light: a band
-    // pixel sets the level only where it agrees with the band near it.
-    let step = (r / 4.0).max(1.0) as usize;
-    let reach = r as usize + 1;
-    let local: Vec<Option<[f32; 3]>> = (0..bw * bh)
-        .into_par_iter()
-        .map(|k| {
-            if known[k] == 0.0 {
-                return None;
-            }
-            let (x, y) = (k % bw, k / bw);
-            let mut near: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
-            for j in (y.saturating_sub(reach)..(y + reach + 1).min(bh)).step_by(step) {
-                for i in (x.saturating_sub(reach)..(x + reach + 1).min(bw)).step_by(step) {
-                    let q = j * bw + i;
-                    if known[q] > 0.0 {
-                        for c in 0..3 {
-                            near[c].push(light[q][c]);
-                        }
-                    }
-                }
-            }
-            Some(near.map(|mut v| {
-                let m = v.len() / 2;
-                *v.select_nth_unstable_by(m, f32::total_cmp).1
-            }))
-        })
-        .collect();
-    let mut agreeing = 0usize;
-    for k in 0..bw * bh {
-        if let Some(middle) = local[k] {
-            let far = (0..3).map(|c| (light[k][c] - middle[c]).abs()).fold(0.0f32, f32::max);
-            if far > STRAY {
-                known[k] = 0.0;
-            } else {
-                agreeing += 1;
-            }
+    let mut middle = [0.0f32; 3];
+    for c in 0..3 {
+        let mut v: Vec<f32> = ring.iter().map(|&k| light[k][c]).collect();
+        let m = v.len() / 2;
+        middle[c] = *v.select_nth_unstable_by(m, f32::total_cmp).1;
+    }
+    let spread = {
+        let mut v: Vec<f32> = ring.iter().map(|&k| (0..3).map(|c| (light[k][c] - middle[c]).abs()).fold(0.0, f32::max)).collect();
+        let m = v.len() / 2;
+        (*v.select_nth_unstable_by(m, f32::total_cmp).1 * 3.0).max(0.08)
+    };
+    for &k in &ring {
+        if (0..3).any(|c| (light[k][c] - middle[c]).abs() > spread) {
+            known[k] = 0.0;
         }
     }
-    if agreeing == 0 {
-        return;
-    }
-    pull_push(&mut light, &known, bw, bh);
-    // Read first, written after: the source may lie in the box.
-    let healed: Vec<(usize, [f64; 3])> = (0..bw * bh)
-        .into_par_iter()
-        .filter_map(|k| {
-            let d = near[k] as f64;
-            if d >= edge {
-                return None;
-            }
-            let weight = if d <= r { 1.0 } else { 1.0 - smoothstep((d - r) / (edge - r)) };
-            let (x, y) = (x0 + k % bw, y0 + k / bw);
-            let p = (y * iw + x) * 3;
-            let s = source(x, y);
-            let mut out = [0.0; 3];
-            for c in 0..3 {
-                let original = image.data[p + c] as f64;
-                let mended = s[c] * (light[k][c] as f64).exp();
-                out[c] = original + (mended - original) * weight;
-            }
-            Some((p, out))
-        })
-        .collect();
-    for (p, out) in healed {
-        for c in 0..3 {
-            image.data[p + c] = from_f64(out[c]);
+    if known.iter().all(|&k| k == 0.0) {
+        for &k in &ring {
+            known[k] = 1.0;
+            light[k] = middle;
         }
     }
+    pull_push(&mut light, &known, w, h);
+    relax(&mut light, &known, &place.near, ring_out, w, h);
+    // The fill's broad light and colour drift where it came from (a sky bluer here, paler there):
+    // below the brush's scale the place takes them from round it, smoothly, and keeps only
+    // the fill's detail; never by more than a little, so an edge crossing the place stays put.
+    let mut composite: Vec<[f32; 3]> = linear.iter().map(|v| v.map(log)).collect();
+    let around = composite.clone();
+    for (&t, f) in &filled {
+        let k = t as usize;
+        if place.near[k] <= grow {
+            composite[k] = [0, 1, 2].map(|c| log(f[c]) + light[k][c]);
+        }
+    }
+    let scale = (place.r * 0.75).max(2.0) as usize;
+    // Across the place, the light round it as a membrane held at its edge, leaving out what
+    // stands out of the edge (a wire running on past the brush, a branch beside it).
+    let edge = grow + 3.0;
+    let held = ring_keep(&around, &place.near, grow, edge, w, h, (place.r as usize).max(6));
+    let mut broad_round = around;
+    pull_push(&mut broad_round, &held, w, h);
+    relax(&mut broad_round, &held, &place.near, edge, w, h);
+    let outside: Vec<f32> = (0..w * h).map(|k| if place.near[k] <= grow { 0.0 } else { 1.0 }).collect();
+    // The fill's broad light from the fill alone, so what is round it does not water it down.
+    let inside: Vec<[f32; 3]> = outside.iter().map(|&o| [1.0 - o; 3]).collect();
+    let masked: Vec<[f32; 3]> = composite.iter().zip(&inside).map(|(v, m)| [v[0] * m[0], v[1] * m[0], v[2] * m[0]]).collect();
+    let (sum, count) = (blur(&masked, w, h, scale), blur(&inside, w, h, scale));
+    let broad_fill: Vec<[f32; 3]> = sum.iter().zip(&count).map(|(s, n)| s.map(|v| v / n[0].max(1e-6))).collect();
+    // In: the fill brought to the light round it; a pixel's width of soft edge.
+    let inner = (place.r + GROW - 1.0) as f32;
+    let mut steps: Vec<Step> = filled
+        .keys()
+        .filter(|&&t| place.near[t as usize] <= grow)
+        .map(|&t| {
+            let k = t as usize;
+            let d = place.near[k];
+            Step {
+                to: t,
+                from: field.from[k],
+                light: [0, 1, 2].map(|c| light[k][c] + drift(broad_round[k][c] - broad_fill[k][c])),
+                weight: if d <= inner { 1.0 } else { 1.0 - (d - inner) / (grow - inner) },
+            }
+        })
+        .collect();
+    steps.sort_by_key(|s| s.to);
+    steps
 }
 
-fn smoothstep(t: f64) -> f64 {
-    let t = t.clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+/// The most the place's broad light is moved toward what is round it, in log light.
+const DRIFT: f32 = 0.12;
+
+/// How much of a broad difference is drift: all of a small one; none of a large one, which is
+/// the shape of the photograph (an edge crossing the place), not its light.
+fn drift(difference: f32) -> f32 {
+    difference * (2.0 - difference.abs() / DRIFT).clamp(0.0, 1.0)
+}
+
+/// `values` blurred by a box of `radius` twice (near a Gaussian).
+fn blur(values: &[[f32; 3]], w: usize, h: usize, radius: usize) -> Vec<[f32; 3]> {
+    let pass = |src: &[[f32; 3]], horizontal: bool| -> Vec<[f32; 3]> {
+        let (outer, inner) = if horizontal { (h, w) } else { (w, h) };
+        let index = |o: usize, i: usize| if horizontal { o * w + i } else { i * w + o };
+        let mut out = vec![[0.0f32; 3]; w * h];
+        for o in 0..outer {
+            let mut prefix = vec![[0.0f64; 3]; inner + 1];
+            for i in 0..inner {
+                for c in 0..3 {
+                    prefix[i + 1][c] = prefix[i][c] + src[index(o, i)][c] as f64;
+                }
+            }
+            for i in 0..inner {
+                let (a, b) = (i.saturating_sub(radius), (i + radius + 1).min(inner));
+                for c in 0..3 {
+                    out[index(o, i)][c] = ((prefix[b][c] - prefix[a][c]) / (b - a) as f64) as f32;
+                }
+            }
+        }
+        out
+    };
+    let mut v = values.to_vec();
+    for _ in 0..2 {
+        v = pass(&v, true);
+        v = pass(&v, false);
+    }
+    v
+}
+
+/// The values where `known` is 0, within `limit` of the stroke, settled to the membrane
+/// (Laplace's equation) held by the rest: the smooth part of a Poisson blend.
+fn relax(light: &mut [[f32; 3]], known: &[f32], near: &[f32], limit: f32, w: usize, h: usize) {
+    let inside: Vec<usize> = (0..w * h)
+        .filter(|&k| known[k] == 0.0 && near[k] <= limit && k % w > 0 && k % w + 1 < w && k / w > 0 && k / w + 1 < h)
+        .collect();
+    // Over-relaxed Gauss-Seidel: from the smooth start it settles in a few hundred sweeps.
+    for _ in 0..200 {
+        for &k in &inside {
+            for c in 0..3 {
+                let mean = (light[k - 1][c] + light[k + 1][c] + light[k - w][c] + light[k + w][c]) * 0.25;
+                light[k][c] += 1.85 * (mean - light[k][c]);
+            }
+        }
+    }
 }
 
 /// Fills `values` where `known` is 0 from where it is 1, smoothly: each level
@@ -362,183 +979,6 @@ fn bilinear(v: &[[f32; 3]], w: usize, h: usize, x: f32, y: f32) -> [f32; 3] {
     out
 }
 
-/// Where each piece of `heal` should take its texture from, as moves in
-/// fractions of the long side: looked for on `image` reduced to about six
-/// pixels a radius.
-pub fn find_offsets(image: &ImageBuf, heal: &Heal) -> Vec<[f64; 2]> {
-    let (w, h) = (image.width as f64, image.height as f64);
-    let long = w.max(h);
-    let (pieces, r_full) = stroke(heal, w, h);
-    let all: Vec<[f64; 2]> = pieces.concat();
-    // Only the part of the photograph the search can reach, reduced to about six pixels a radius.
-    let Some((x0, y0, x1, y1)) = bounds(&all, r_full, 10.5 + EDGE + BAND + 2.0, image.width as usize, image.height as usize) else {
-        return vec![[0.0; 2]; pieces.len()];
-    };
-    let factor = (r_full / 6.0).floor().max(1.0) as usize;
-    let mut small = crate::spotting::reduce(&part(image, x0, y0, x1, y1), factor);
-    let f = factor as f64;
-    let (sw, sh) = (small.width as f64, small.height as f64);
-    let r = r_full / f;
-    let pieces: Vec<Vec<[f64; 2]>> = pieces
-        .iter()
-        .map(|piece| piece.iter().map(|p| [(p[0] - x0 as f64) / f, (p[1] - y0 as f64) / f]).collect())
-        .collect();
-    // Piece by piece, each healed before the next looks: no piece takes its light from the
-    // defect still to be healed, nor from one already healed badly.
-    let mut out = Vec::with_capacity(pieces.len());
-    for (i, piece) in pieces.iter().enumerate() {
-        let luma = crate::spotting::Luma::of(&small);
-        let rest = sparse(&pieces[i..].concat(), r * 0.5);
-        let o = search(&luma, piece, &rest, r, sw, sh);
-        mend(&mut small, piece, r, [o[0].round(), o[1].round()]);
-        out.push([o[0] * f / long, o[1] * f / long]);
-    }
-    out
-}
-
-/// The pixels of `image` from (`x0`, `y0`) to (`x1`, `y1`).
-fn part(image: &ImageBuf, x0: usize, y0: usize, x1: usize, y1: usize) -> ImageBuf {
-    let w = image.width as usize;
-    let mut data = Vec::with_capacity((x1 - x0) * (y1 - y0) * 3);
-    for y in y0..y1 {
-        data.extend_from_slice(&image.data[(y * w + x0) * 3..(y * w + x1) * 3]);
-    }
-    ImageBuf::from_data((x1 - x0) as u32, (y1 - y0) as u32, data)
-}
-
-/// The polyline with its points at least `spacing` apart, its ends kept.
-fn sparse(line: &[[f64; 2]], spacing: f64) -> Vec<[f64; 2]> {
-    let mut out: Vec<[f64; 2]> = Vec::new();
-    for (i, p) in line.iter().enumerate() {
-        if out.last().is_none_or(|q| distance(*q, *p) >= spacing) || i + 1 == line.len() {
-            out.push(*p);
-        }
-    }
-    out
-}
-
-/// The best move for one piece, in the reduced image's pixels.
-fn search(luma: &crate::spotting::Luma, line: &[[f64; 2]], rest: &[[f64; 2]], r: f64, w: f64, h: f64) -> [f64; 2] {
-    let (iw, ih) = (w as usize, h as usize);
-    let Some((x0, y0, x1, y1)) = bounds(line, r, EDGE + BAND, iw, ih) else { return [r * 3.0, 0.0] };
-    // Samples a sixth of a radius apart (a pixel of the reduced image): the band round the
-    // piece, and its inside, where a small speck must not slip between them.
-    let step = (r / 6.0).max(1.0) as usize;
-    let (mut band, mut inside) = (Vec::new(), Vec::new());
-    for y in (y0..y1).step_by(step) {
-        for x in (x0..x1).step_by(step) {
-            let p = [x as f64 + 0.5, y as f64 + 0.5];
-            let d = reach(line, p);
-            // Inside: all that the repair brings, its soft edge too. The band compared
-            // starts at the brush's own edge: what the soft edge covers must match as well.
-            if d <= r * EDGE {
-                inside.push(p);
-            }
-            if d > r * 1.05 && d <= r * (EDGE + BAND) {
-                band.push(p);
-            }
-        }
-    }
-    if band.is_empty() {
-        return [r * 3.0, 0.0];
-    }
-    let thin = |v: Vec<[f64; 2]>, most: usize| -> Vec<[f64; 2]> {
-        if v.len() <= most { v } else { v.iter().step_by(v.len().div_ceil(most)).copied().collect() }
-    };
-    let (band, inside) = (thin(band, 400), thin(inside, 2000));
-    let at = |p: [f64; 2]| luma.at(p[0] - 0.5, p[1] - 0.5);
-    // Each inside sample's band samples within a few radii: between what they show lies what
-    // it may show, wherever it is moved (across an edge, both sides).
-    let nearest: Vec<Vec<usize>> = inside
-        .iter()
-        .map(|&p| {
-            let within: Vec<usize> = (0..band.len()).filter(|&b| distance(band[b], p) <= r * 2.5).collect();
-            if within.len() >= 6 {
-                return within;
-            }
-            let mut order: Vec<usize> = (0..band.len()).collect();
-            let k = order.len().min(6);
-            order.select_nth_unstable_by(k - 1, |&a, &b| distance(band[a], p).total_cmp(&distance(band[b], p)));
-            order.truncate(k);
-            order
-        })
-        .collect();
-    let target: Vec<f64> = band.iter().map(|&p| at(p)).collect();
-    let target_mean = target.iter().sum::<f64>() / target.len() as f64;
-    // The band's own spread, by its median deviation: a wire across it does not count.
-    let target_spread = {
-        let middle = median(target.clone());
-        median(target.iter().map(|v| (v - middle).abs()).collect()) * 1.5
-    };
-    // The box round what is still to be healed, for a quick look first.
-    let low = rest.iter().fold([f64::INFINITY; 2], |m, p| [m[0].min(p[0] - r), m[1].min(p[1] - r)]);
-    let high = rest.iter().fold([f64::NEG_INFINITY; 2], |m, p| [m[0].max(p[0] + r), m[1].max(p[1] + r)]);
-    let mut best = ([r * 3.0, 0.0], f64::INFINITY);
-    for distance_in_radii in [2.8, 3.6, 4.6, 6.0, 8.0, 10.5] {
-        let d = distance_in_radii * r;
-        for i in 0..24 {
-            let a = i as f64 / 24.0 * std::f64::consts::TAU;
-            let offset = [a.cos() * d, a.sin() * d];
-            // The source's own place off the stroke, and in the frame.
-            let margin = r * (EDGE + BAND) + 1.0;
-            let clear = line.iter().all(|p| {
-                let s = [p[0] + offset[0], p[1] + offset[1]];
-                s[0] > margin && s[1] > margin && s[0] < w - margin && s[1] < h - margin
-            });
-            // Nothing taken from the defect: this piece's or any still to be healed.
-            let onto = |p: [f64; 2]| {
-                let q = [p[0] + offset[0], p[1] + offset[1]];
-                q[0] > low[0] && q[1] > low[1] && q[0] < high[0] && q[1] < high[1] && reach(rest, q) < r
-            };
-            if !clear || inside.iter().step_by(2).any(|&p| onto(p)) {
-                continue;
-            }
-            let moved = |p: [f64; 2]| [p[0] + offset[0], p[1] + offset[1]];
-            let candidate: Vec<f64> = band.iter().map(|&p| at(moved(p))).collect();
-            let mean = candidate.iter().sum::<f64>() / candidate.len() as f64;
-            let shift = target_mean - mean;
-            // The band matched where most of it agrees: a wire crossing one band and not the other costs little.
-            let mut errors: Vec<f64> = target.iter().zip(&candidate).map(|(t, c)| (t - c - shift).powi(2)).collect();
-            errors.sort_by(f64::total_cmp);
-            let kept = (errors.len() * 9).div_ceil(10).max(1);
-            let band_cost = errors[..kept].iter().sum::<f64>() / kept as f64;
-            // The source's inside as calm as the band round the defect: nothing in it that
-            // stands out from what is round it (another wire, a speck, an edge) is brought over.
-            let filling: Vec<f64> = inside.iter().map(|&p| at(moved(p))).collect();
-            let allowed = 2.5 * target_spread.max(0.02);
-            // The worst of it counts as much as the rest: one small thing is enough to show.
-            let excess: Vec<f64> = filling
-                .iter()
-                .zip(&nearest)
-                .map(|(v, near)| {
-                    let low = near.iter().map(|&n| candidate[n]).fold(f64::INFINITY, f64::min);
-                    let high = near.iter().map(|&n| candidate[n]).fold(f64::NEG_INFINITY, f64::max);
-                    ((low - v).max(v - high) - allowed).max(0.0).powi(2)
-                })
-                .collect();
-            let foreign = excess.iter().sum::<f64>() / excess.len().max(1) as f64 + excess.iter().copied().fold(0.0, f64::max);
-            let fill_mean = filling.iter().sum::<f64>() / filling.len().max(1) as f64;
-            let cost = band_cost
-                + 4.0 * foreign
-                + 0.5 * (fill_mean - mean).powi(2)
-                + 0.03 * shift * shift
-                + 0.0002 * distance_in_radii;
-            if cost < best.1 {
-                best = (offset, cost);
-            }
-        }
-    }
-    best.0
-}
-
-fn median(mut values: Vec<f64>) -> f64 {
-    if values.is_empty() {
-        return 0.0;
-    }
-    let middle = values.len() / 2;
-    *values.select_nth_unstable_by(middle, f64::total_cmp).1
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -572,22 +1012,11 @@ mod tests {
                 [fx, 0.2 + 0.6 * fx + 0.1 * (fx * 6.0).sin()]
             })
             .collect();
-        Heal { points, radius: 4.0 / width.max(height), offsets: Vec::new() }
+        Heal { points, radius: 4.0 / width.max(height) }
     }
 
-    fn largest_difference(a: &ImageBuf, b: &ImageBuf) -> f64 {
-        a.data.iter().zip(&b.data).map(|(a, b)| (*a as f64 - *b as f64).abs()).fold(0.0, f64::max)
-    }
-
-    #[test]
-    fn a_stroke_is_cut_into_pieces_that_meet() {
-        let line: Vec<[f64; 2]> = (0..=100).map(|i| [i as f64, 0.0]).collect();
-        let cut = pieces(&line, 2.0);
-        assert_eq!(cut.len(), 7, "{}", cut.len());
-        for pair in cut.windows(2) {
-            assert_eq!(pair[0].last(), pair[1].first());
-        }
-        assert_eq!(pieces(&[[3.0, 4.0]], 2.0), vec![vec![[3.0, 4.0]]]);
+    fn log_error(a: &ImageBuf, b: &ImageBuf) -> Vec<f64> {
+        a.data.chunks(3).zip(b.data.chunks(3)).map(|(a, b)| ((a[1] as f64).max(1e-4) / (b[1] as f64).max(1e-4)).ln().abs()).collect()
     }
 
     #[test]
@@ -608,38 +1037,71 @@ mod tests {
     }
 
     #[test]
-    fn a_hair_across_two_tones_is_healed_from_beside_it() {
-        let (w, h) = (400u32, 300u32);
-        let clean = scene(w, h, false);
-        let mut image = scene(w, h, true);
-        assert!(largest_difference(&image, &clean) > 0.2);
-        let heal = hair_stroke(w as f64, h as f64);
-        let offsets = find_offsets(&image, &heal);
-        assert!(offsets.len() > 1);
-        apply(&mut image, &[Heal { offsets, ..heal }]);
-        // Every pixel within a few percent of the clean scene, the edge between the tones included.
-        let worst = image
-            .data
-            .iter()
-            .zip(&clean.data)
-            .map(|(a, b)| ((*a as f64).max(1e-4) / (*b as f64).max(1e-4)).ln().abs())
-            .fold(0.0, f64::max);
-        // Almost no pixel off by more than a tenth.
-        let off = image.data.chunks(3).zip(clean.data.chunks(3)).filter(|(a, b)| ((a[1] as f64).max(1e-4) / (b[1] as f64).max(1e-4)).ln().abs() > 0.1).count();
-        assert!(off < 20, "{off} pixels off");
-        assert!(worst < 0.35, "worst {worst}");
-        let mean = image.data.iter().zip(&clean.data).map(|(a, b)| (*a as f64 - *b as f64).abs()).sum::<f64>() / image.data.len() as f64;
-        assert!(mean < 2e-3, "mean {mean}");
+    fn dilate_grows_a_square() {
+        let (w, h) = (9, 9);
+        let mut mask = vec![false; w * h];
+        mask[4 * w + 4] = true;
+        let grown = dilate(&mask, w, h, 2);
+        assert_eq!(grown.iter().filter(|&&g| g).count(), 25);
+        assert!(grown[2 * w + 2] && !grown[w + 1]);
     }
 
     #[test]
-    fn the_kept_offsets_give_the_same_repair_at_any_size() {
-        let heal = Heal { points: vec![[0.5, 0.5]], radius: 0.02, offsets: vec![[0.08, 0.0]] };
-        for (w, h) in [(200u32, 150u32), (400, 300)] {
-            let mut image = scene(w, h, true);
-            apply(&mut image, std::slice::from_ref(&heal));
-            assert!(image.data.iter().all(|v| v.is_finite()));
+    fn a_hair_across_two_tones_is_healed_from_round_it() {
+        let (w, h) = (400u32, 300u32);
+        let clean = scene(w, h, false);
+        let mut image = scene(w, h, true);
+        assert!(log_error(&image, &clean).iter().any(|&e| e > 0.5));
+        apply(&mut image, &[hair_stroke(w as f64, h as f64)]);
+        let error = log_error(&image, &clean);
+        let off = error.iter().filter(|&&e| e > 0.2).count();
+        // Where the hair crosses the edge between the tones, the edge may be rebuilt a pixel off.
+        let mean = error.iter().sum::<f64>() / error.len() as f64;
+        assert!(off < 40 && mean < 1e-3, "{off} pixels off, mean {mean}");
+    }
+
+    #[test]
+    fn a_texture_is_carried_into_the_hole() {
+        // Stripes: a hole in them is filled with stripes, not a flat grey.
+        let (w, h) = (240u32, 160u32);
+        let stripes = |x: u32, y: u32| if ((x + y / 2) / 6) % 2 == 0 { 0.6f32 } else { 0.15f32 };
+        let mut data = Vec::new();
+        for y in 0..h {
+            for x in 0..w {
+                let v = stripes(x, y);
+                data.extend_from_slice(&[v as _, v as _, v as _]);
+            }
         }
+        let clean = ImageBuf::from_data(w, h, data);
+        let mut image = clean.clone();
+        let heal = Heal { points: vec![[0.5, 0.5]], radius: 12.0 / w as f64 };
+        for y in 0..h {
+            for x in 0..w {
+                if ((x as f64 - 120.0).powi(2) + (y as f64 - 80.0).powi(2)).sqrt() < 11.0 {
+                    let p = ((y * w + x) * 3) as usize;
+                    for c in 0..3 {
+                        image.data[p + c] = 0.9 as _;
+                    }
+                }
+            }
+        }
+        apply(&mut image, &[heal]);
+        // Inside, the contrast of the stripes remains.
+        let inside: Vec<f32> = (70..90).flat_map(|y| (110..130).map(move |x| (y, x))).map(|(y, x)| image.data[((y * w + x) * 3) as usize] as f32).collect();
+        let (low, high) = inside.iter().fold((f32::INFINITY, 0.0f32), |(l, hi), &v| (l.min(v), hi.max(v)));
+        assert!(low < 0.25 && high > 0.5, "{low} {high}");
+        assert!(inside.iter().all(|&v| v < 0.8));
+    }
+
+    #[test]
+    fn a_stroke_is_searched_once() {
+        let (w, h) = (200u32, 150u32);
+        let heal = Heal { points: vec![[0.4, 0.4], [0.6, 0.5]], radius: 0.02 };
+        let mut first = scene(w, h, true);
+        apply(&mut first, std::slice::from_ref(&heal));
+        let mut second = scene(w, h, true);
+        apply(&mut second, std::slice::from_ref(&heal));
+        assert_eq!(first.data, second.data);
         assert!(!Heal::default().valid());
     }
 }

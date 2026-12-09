@@ -16,7 +16,7 @@ enum EngineCommand: String, CaseIterable, Sendable {
     case makeProxy = "make_proxy"
     case pickBalance = "pick_balance"
     case findSpotSource = "find_spot_source"
-    case findHealSources = "find_heal_sources"
+    case maskCoverage = "mask_coverage"
     case findDust = "find_dust"
     case placeExposure = "place_exposure"
     case render

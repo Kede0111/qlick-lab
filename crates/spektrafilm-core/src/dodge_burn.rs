@@ -62,6 +62,8 @@ pub struct Mask {
     pub points: Vec<[f64; 2]>,
     /// Hand: each stroke's points, as `points`.
     pub strokes: Vec<Vec<[f64; 2]>>,
+    /// Hand: strokes rubbed out again, as `strokes`, after them.
+    pub erase: Vec<Vec<[f64; 2]>>,
     /// Hand: half the stroke's width; Edges: how far in the burn reaches.
     /// Fractions of the long side.
     pub radius: f64,
@@ -88,6 +90,7 @@ impl Default for Mask {
             kind: MaskKind::Card,
             points: Vec::new(),
             strokes: Vec::new(),
+            erase: Vec::new(),
             radius: 0.02,
             radii: [0.1, 0.1],
             angle: 0.0,
@@ -276,6 +279,35 @@ impl MapSampler<'_> {
     }
 }
 
+/// What the masks cover, to be seen on the photograph: `only` one of them (with what it does
+/// or not) or all those in use, each with its softness and turned inside out as it is, the
+/// greatest where they meet. A `long_side` grid, the frame's shape, row by row from the top left.
+pub fn coverage(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_height: u32, long_side: u32) -> (u32, u32, Vec<f32>) {
+    let long = frame_width.max(frame_height).max(1) as f64;
+    let side = |v: u32| ((v as f64 * long_side as f64 / long).round() as u32).max(2);
+    let (width, height) = (side(frame_width), side(frame_height));
+    let grid = Grid { width: width as usize, height: height as usize };
+    let n = (width * height) as usize;
+    let mut out = vec![0.0f32; n];
+    let mut one = vec![0.0f32; n];
+    for (i, mask) in masks.iter().enumerate() {
+        let shown = match only {
+            Some(only) => only == i && mask.drawn(),
+            None => mask.acts(),
+        };
+        if !shown {
+            continue;
+        }
+        one.iter_mut().for_each(|v| *v = 0.0);
+        grid.rasterise(mask, &mut one);
+        for (o, &c) in out.iter_mut().zip(&one) {
+            let c = (if mask.invert { 1.0 - c } else { c }).clamp(0.0, 1.0);
+            *o = o.max(c);
+        }
+    }
+    (width, height, out)
+}
+
 /// The map's size for a frame: its long side [`MAP_LONG_SIDE`], its shape the frame's.
 pub fn map_size(frame_width: u32, frame_height: u32) -> (u32, u32) {
     let long = frame_width.max(frame_height) as f64;
@@ -328,7 +360,26 @@ impl Grid {
             }
             MaskKind::Hand => {
                 let r = mask.radius * self.long();
-                for stroke in &mask.strokes {
+                self.paint(&mask.strokes, r, out);
+                if mask.erase.iter().any(|s| !s.is_empty()) {
+                    let mut rubbed = vec![0.0f32; out.len()];
+                    self.paint(&mask.erase, r, &mut rubbed);
+                    for (o, e) in out.iter_mut().zip(&rubbed) {
+                        *o *= 1.0 - e;
+                    }
+                }
+            }
+        }
+        let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
+        // Never quite hard: a card is never on the paper.
+        blur(out, self.width, self.height, sigma.max(0.6));
+    }
+
+    /// The hand's strokes, `r` cells either side of their lines.
+    fn paint(&self, strokes: &[Vec<[f64; 2]>], r: f64, out: &mut [f32]) {
+        {
+            {
+                for stroke in strokes {
                     let points: Vec<[f64; 2]> = stroke.iter().map(|&p| self.cell(p)).collect();
                     if points.is_empty() {
                         continue;
@@ -345,9 +396,6 @@ impl Grid {
                 }
             }
         }
-        let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
-        // Never quite hard: a card is never on the paper.
-        blur(out, self.width, self.height, sigma.max(0.6));
     }
 
     /// Covers the cells of `area` (x0, y0, x1, y1 in cells) where `inside`

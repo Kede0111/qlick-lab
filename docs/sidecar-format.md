@@ -72,9 +72,9 @@ lacks is always stored). Edits without `io.as_shot_exposure` read it as false: t
 
 Retouching is kept in `params` too, as lists the tables lack: `spotting.spots` (each `x`, `y`, `radius` as fractions
 of the frame and of its long side, an optional `source` and `end` point, `found` for those Find Dust placed), `spotting.heals`
-(the healing brush's strokes: `points`, `radius`, and `offsets`, where each piece of the stroke takes its texture
-from, as moves in fractions of the long side, found once when the stroke is painted) and
-`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `radius`,
+(the healing brush's strokes: `points` and `radius`; the engine rebuilds what a stroke covers from the photograph
+round it, and older `offsets` are ignored) and
+`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `erase` (a hand's strokes rubbed out again), `radius`,
 `radii`, `angle`, `stops` (+ burns, − dodges), `grade` (the paper grade under
 the mask, + harder, − softer), `height` (the softness), `invert`, `enabled`). Places are fractions of
 the whole frame from its top left, before the crop and the turns. Edits without them have none. Recipes never carry

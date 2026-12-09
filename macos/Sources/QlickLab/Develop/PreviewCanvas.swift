@@ -537,10 +537,34 @@ final class PhotographView: NSView {
         defer { CATransaction.commit() }
         marks.sublayers = nil
         placeMarks()
+
         guard let overlay, size.width > 0, size.height > 0 else { return }
         let unit = pointSize, long = max(size.width, size.height)
         let red = Theme.NS.accent
         func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * size.width, y: (1 - p.y) * size.height) }
+        // What the masks cover, over the whole frame; the photograph under it greyed first if asked.
+        if let coverage = overlay.coverage {
+            let full = CGRect(origin: .zero, size: size)
+            if overlay.grey, let image {
+                // The photograph again, without its colour, under the overlay.
+                let grey = CALayer()
+                grey.frame = full
+                grey.contents = image
+                grey.contentsGravity = .resize
+                grey.isOpaque = true
+                grey.filters = [CIFilter(name: "CIColorControls", parameters: [kCIInputSaturationKey: 0])].compactMap { $0 }
+                grey.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+                layerUsesCoreImageFilters = true
+                marks.addSublayer(grey)
+            }
+            let cover = CALayer()
+            cover.frame = full
+            cover.contents = coverage
+            cover.contentsGravity = .resize
+            cover.magnificationFilter = .linear
+            cover.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull()]
+            marks.addSublayer(cover)
+        }
         for path in overlay.paths where path.points.count >= 1 {
             let cg = CGMutablePath()
             cg.addLines(between: path.points.map(place))

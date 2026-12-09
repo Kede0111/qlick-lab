@@ -138,16 +138,16 @@ enum Command {
         #[serde(default)]
         variant: usize,
     },
-    /// Qlick Lab: where each piece of a healing stroke takes its texture
-    /// from (`spektrafilm_core::heal`): `{"offsets": [[dx, dy], ...]}`,
-    /// fractions of the long side.
-    FindHealSources {
-        input: PathBuf,
+    /// Qlick Lab: what the dodge and burn masks cover, to be seen over the
+    /// photograph: one byte a cell, 0 to 255, written to `output`;
+    /// `{"width": w, "height": h}`. `selected` alone, or all those in use.
+    MaskCoverage {
+        masks: Vec<spektrafilm_core::dodge_burn::Mask>,
         #[serde(default)]
-        source_generation: u64,
-        params: Box<RuntimeParams>,
-        points: Vec<[f64; 2]>,
-        radius: f64,
+        selected: Option<usize>,
+        width: u32,
+        height: u32,
+        output: PathBuf,
     },
     /// Qlick Lab: the sensor dust on the photograph as read, as spots with
     /// their sources: `{"spots": [...]}`. `sensitivity` 0 to 100.
@@ -1366,12 +1366,12 @@ impl Session {
                 let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end, variant);
                 Ok(json!({"source": source}))
             }
-            Command::FindHealSources { input, source_generation, params, points, radius } => {
-                let heal = spektrafilm_core::heal::Heal { points, radius, offsets: Vec::new() };
-                ensure!(heal.valid(), "Paint over the photograph");
-                let image = self.spotting_source(&input, source_generation, &params)?;
-                let offsets = spektrafilm_core::heal::find_offsets(image, &heal);
-                Ok(json!({"offsets": offsets}))
+            Command::MaskCoverage { masks, selected, width, height, output } => {
+                ensure!(width > 0 && height > 0, "Invalid frame");
+                let (w, h, cover) = spektrafilm_core::dodge_burn::coverage(&masks, selected, width, height, 768);
+                let bytes: Vec<u8> = cover.iter().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+                std::fs::write(&output, bytes).with_context(|| format!("writing {}", output.display()))?;
+                Ok(json!({"width": w, "height": h}))
             }
             Command::FindDust { input, source_generation, params, sensitivity } => {
                 ensure!(sensitivity.is_finite(), "Invalid sensitivity");

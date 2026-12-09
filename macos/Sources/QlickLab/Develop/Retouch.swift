@@ -65,6 +65,8 @@ struct LabMask: Codable, Equatable, Sendable {
     var kind = MaskShape.card
     var points: [[Double]] = []
     var strokes: [[[Double]]] = []
+    /// Hand: what was rubbed out again (⌥ while painting), as `strokes`.
+    var erase: [[[Double]]] = []
     var radius = 0.02
     var radii = [0.1, 0.1]
     var angle = 0.0
@@ -77,12 +79,13 @@ struct LabMask: Codable, Equatable, Sendable {
 
     init(kind: MaskShape) { self.kind = kind; stops = kind.startingStops }
 
-    enum CodingKeys: String, CodingKey { case kind, points, strokes, radius, radii, angle, stops, grade, height, invert, enabled }
+    enum CodingKeys: String, CodingKey { case kind, points, strokes, erase, radius, radii, angle, stops, grade, height, invert, enabled }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = (try? c.decodeIfPresent(MaskShape.self, forKey: .kind)) ?? .card
         points = (try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []
         strokes = (try? c.decodeIfPresent([[[Double]]].self, forKey: .strokes)) ?? []
+        erase = (try? c.decodeIfPresent([[[Double]]].self, forKey: .erase)) ?? []
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.02
         radii = (try? c.decodeIfPresent([Double].self, forKey: .radii)) ?? [0.1, 0.1]
         angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
@@ -98,6 +101,7 @@ struct LabMask: Codable, Equatable, Sendable {
         set { points = newValue.map { [Double($0.x), Double($0.y)] } }
     }
     var strokePoints: [[CGPoint]] { strokes.map { $0.map { CGPoint(x: $0[0], y: $0[1]) } } }
+    var erasePoints: [[CGPoint]] { erase.map { $0.map { CGPoint(x: $0[0], y: $0[1]) } } }
 
     /// "Burn ½ stop", "Dodge 1⅓ stops", "Grade +1".
     var words: String {
@@ -163,21 +167,19 @@ struct LabSpot: Codable, Equatable, Sendable {
     var endPoint: CGPoint? { end.map { CGPoint(x: $0[0], y: $0[1]) } }
 }
 
-/// A stroke of the healing brush (`heal::Heal`): its dabs, its size, and
-/// where each piece of it takes its texture from, found once by the helper.
+/// A stroke of the healing brush (`heal::Heal`): its dabs and its size. The engine rebuilds
+/// what it covers from the photograph round it.
 struct LabHeal: Codable, Equatable, Sendable {
     var points: [[Double]] = []
     var radius = 0.01
-    var offsets: [[Double]] = []
 
     init(points: [CGPoint], radius: Double) { self.points = points.map { [$0.x, $0.y] }; self.radius = radius }
 
-    enum CodingKeys: String, CodingKey { case points, radius, offsets }
+    enum CodingKeys: String, CodingKey { case points, radius }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         points = (try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.01
-        offsets = (try? c.decodeIfPresent([[Double]].self, forKey: .offsets)) ?? []
     }
     var point: [CGPoint] { points.compactMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
 }
@@ -242,15 +244,21 @@ extension EditorModel {
         return found.count == 2 ? CGPoint(x: found[0], y: found[1]) : nil
     }
 
-    /// Where each piece of a healing stroke takes its texture from, as the helper finds it.
-    func findHealSources(_ heal: LabHeal) async -> [[Double]]? {
-        guard let source, let engine else { return nil }
-        let command: [String: JSONValue] = [
-            "command": EngineCommand.findHealSources.json, "input": .string(source.path), "source_generation": .number(Double(sourceGeneration)),
-            "params": renderState.params, "points": .encoding(heal.points), "radius": .number(heal.radius),
+    /// What the masks cover (`selected` alone, or all in use), as the engine draws it: one byte a cell.
+    func maskCoverage(_ masks: [LabMask], selected: Int?) async -> (bytes: [UInt8], width: Int, height: Int)? {
+        guard let engine, imageSize.width > 0, imageSize.height > 0 else { return nil }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-mask-\(UUID().uuidString).gray")
+        defer { try? FileManager.default.removeItem(at: file) }
+        var command: [String: JSONValue] = [
+            "command": EngineCommand.maskCoverage.json, "masks": .encoding(masks),
+            "width": .number(Double(imageSize.width.rounded())), "height": .number(Double(imageSize.height.rounded())),
+            "output": .string(file.path),
         ]
+        if let selected { command["selected"] = .number(Double(selected)) }
         guard let (_, result) = try? await engine.request(command) else { return nil }
-        return result["offsets"].decoded([[Double]].self)
+        let (width, height) = (Int(result["width"].double), Int(result["height"].double))
+        guard width > 0, height > 0, let data = try? Data(contentsOf: file), data.count == width * height else { return nil }
+        return ([UInt8](data), width, height)
     }
 
     /// The sensor dust the helper finds, as spots with their sources.
@@ -323,6 +331,44 @@ struct RetouchOverlay: Equatable {
     }
     var paths: [Path] = []
     var handles: [CGPoint] = []
+    /// What the masks cover, painted as the overlay shows it, over the whole frame; with
+    /// `grey`, the photograph under it is shown without its colour.
+    var coverage: CGImage?
+    var grey = false
+
+    static func == (a: Self, b: Self) -> Bool {
+        a.paths == b.paths && a.handles == b.handles && a.coverage === b.coverage && a.grey == b.grey
+    }
+}
+
+/// How the masks' overlay shows what they cover (⇧O goes round them).
+enum MaskView: String, CaseIterable, Sendable, Identifiable {
+    case colour, colourOnGrey, white, onBlack, onWhite
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .colour: "Colour"
+        case .colourOnGrey: "Colour on Grey"
+        case .white: "White on Black"
+        case .onBlack: "Print on Black"
+        case .onWhite: "Print on White"
+        }
+    }
+}
+
+/// The overlay's colour: the safelight's red first.
+enum MaskTint: String, CaseIterable, Sendable, Identifiable {
+    case red, amber, green, white
+    var id: String { rawValue }
+    var title: String { rawValue.capitalized }
+    var rgb: (Double, Double, Double) {
+        switch self {
+        case .red: (0.86, 0.1, 0.12)
+        case .amber: (0.95, 0.6, 0.1)
+        case .green: (0.2, 0.8, 0.35)
+        case .white: (1, 1, 1)
+        }
+    }
 }
 
 // MARK: - The tools
@@ -352,9 +398,8 @@ struct RetouchOverlay: Equatable {
         didSet { if selectedSpot != oldValue { sourceVariant = 0; if selectedSpot != nil { selectedHeal = nil } } }
     }
     var selectedHeal: Int? { didSet { if selectedHeal != nil, selectedSpot != nil { selectedSpot = nil } } }
-    /// The healing stroke being painted, and those waiting for their sources.
+    /// The healing stroke being painted.
     var healing: [CGPoint] = []
-    var healsPending: [LabHeal] = []
     /// The card being cut: its points so far.
     var draft: [CGPoint] = []
     /// The pointer over the photograph, for the brush's ring and the card's next edge.
@@ -380,9 +425,17 @@ struct RetouchOverlay: Equatable {
     private enum Drag {
         /// A new wand, gradient or hand stroke, from where it began.
         case create(Int, from: CGPoint)
-        case handle(Int, Int)
+        case handle(Int, Int, original: LabMask)
         case move(Int, from: CGPoint, original: LabMask)
+        /// The whole mask turned about its middle, from where the drag began.
+        case rotate(Int, from: CGPoint, original: LabMask)
+        /// A card grown or shrunk about its middle from a corner of its box.
+        case scale(Int, from: CGPoint, original: LabMask)
+        /// A wand's softness, from its outer ring.
+        case feather(Int)
         case stroke(Int)
+        /// ⌥ with the hand: rubbing out.
+        case erase(Int)
         case spot(Int, from: CGPoint, original: LabSpot)
         case source(Int)
         /// A gradient's end line moved along its axis.
@@ -393,7 +446,7 @@ struct RetouchOverlay: Equatable {
     /// Another photograph: nothing of this one's stays chosen.
     func photographChanged() {
         selectedMask = nil; selectedSpot = nil; selectedHeal = nil; draft = []; pending = nil; lastSpot = nil; lastHeal = nil; lastHand = nil
-        healing = []; healsPending = []; dustNote = nil
+        healing = []; dustNote = nil
         if drag != nil { drag = nil }
     }
 
@@ -439,11 +492,12 @@ struct RetouchOverlay: Equatable {
             return CGPoint(x: centre.x + dx / aspect.width, y: centre.y + dy / aspect.height)
         }
     }
-    /// The wand's two axis handles.
+    /// The wand's four edge handles: along its first axis, its second, then the opposite ones.
     private func axes(_ mask: LabMask) -> [CGPoint] {
         guard let centre = mask.point.first else { return [] }
         let theta = mask.angle * .pi / 180
-        return [offset(centre, mask.radii[0], theta), offset(centre, mask.radii[1], theta + .pi / 2)]
+        return [offset(centre, mask.radii[0], theta), offset(centre, mask.radii[1], theta + .pi / 2),
+                offset(centre, -mask.radii[0], theta), offset(centre, -mask.radii[1], theta + .pi / 2)]
     }
     /// The card's curve as the engine cuts it (`dodge_burn::smooth_closed`).
     static func smoothClosed(_ points: [CGPoint]) -> [CGPoint] {
@@ -497,7 +551,7 @@ struct RetouchOverlay: Equatable {
     }
 
     /// Where a click falls on a gradient: one of its end lines, or between them.
-    private enum GradientPart { case end(Int), body }
+    private enum GradientPart { case end(Int), centre, body }
     private func gradientPart(_ mask: LabMask, _ p: CGPoint, generous: Bool) -> GradientPart? {
         guard mask.kind == .gradient, mask.point.count == 2 else { return nil }
         let (a, b) = (mask.point[0], mask.point[1])
@@ -511,6 +565,7 @@ struct RetouchOverlay: Equatable {
         guard across <= gradientReach + near else { return nil }
         if abs(along) < near { return .end(0) }
         if abs(along - length) < near { return .end(1) }
+        if abs(along - length / 2) < near, distance(CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2), p) > onScreen(14) { return .centre }
         // Between the lines: the chosen gradient anywhere, another near its middle line.
         if along > 0, along < length, generous || across < near * 1.5 { return .body }
         return nil
@@ -518,12 +573,96 @@ struct RetouchOverlay: Equatable {
     /// How far a gradient's lines reach either side of its middle, in long sides.
     private let gradientReach = 0.6
 
+    // MARK: Grips
+
+    /// What a press on the chosen mask does there.
+    private enum Grip: Equatable { case handle(Int), rotate, feather, scale, gradientEnd(Int), body }
+
+    /// The middle of a mask's points, for turning and growing it.
+    private func middle(_ mask: LabMask) -> CGPoint {
+        switch mask.kind {
+        case .wand: return mask.point.first ?? .zero
+        case .gradient where mask.point.count == 2:
+            return CGPoint(x: (mask.point[0].x + mask.point[1].x) / 2, y: (mask.point[0].y + mask.point[1].y) / 2)
+        default:
+            let box = cardBox(mask)
+            return CGPoint(x: box.midX, y: box.midY)
+        }
+    }
+    /// A card's points' box, in frame fractions.
+    private func cardBox(_ mask: LabMask) -> CGRect {
+        let points = mask.point
+        guard let first = points.first else { return .zero }
+        var box = CGRect(origin: first, size: .zero)
+        for p in points.dropFirst() { box = box.union(CGRect(origin: p, size: .zero)) }
+        return box
+    }
+    private func cardCorners(_ mask: LabMask) -> [CGPoint] {
+        let box = cardBox(mask)
+        return [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)]
+    }
+    /// A wand's softness ring: as far out as its edge fades.
+    private func featherReach(_ mask: LabMask) -> Double { max(mask.height * 2, onScreen(8)) }
+    private func featherHandle(_ mask: LabMask) -> CGPoint? {
+        guard mask.kind == .wand, let centre = mask.point.first else { return nil }
+        return offset(centre, mask.radii[1] + featherReach(mask), mask.angle * .pi / 180 - .pi / 2)
+    }
+    /// How far `p` lies outside the wand's edge, in long sides (negative inside).
+    private func outsideWand(_ mask: LabMask, _ p: CGPoint) -> Double {
+        guard let centre = mask.point.first else { return .infinity }
+        let theta = mask.angle * .pi / 180
+        let (dx, dy) = ((p.x - centre.x) * aspect.width, (p.y - centre.y) * aspect.height)
+        let (u, v) = (dx * cos(theta) + dy * sin(theta), -dx * sin(theta) + dy * cos(theta))
+        let length = hypot(u, v)
+        guard length > 0 else { return -min(mask.radii[0], mask.radii[1]) }
+        let (c, s) = (u / length, v / length)
+        let edge = 1 / max(((c * c) / max(mask.radii[0] * mask.radii[0], 1e-12) + (s * s) / max(mask.radii[1] * mask.radii[1], 1e-12)).squareRoot(), 1e-9)
+        return length - edge
+    }
+    /// How far `p` lies from a card's outline (0 inside counts as inside).
+    private func outsideCard(_ mask: LabMask, _ p: CGPoint) -> Double {
+        let outline = Self.smoothClosed(mask.point)
+        guard outline.count >= 3 else { return .infinity }
+        if Self.inside(outline, p) { return 0 }
+        return zip(outline, outline.dropFirst() + [outline[0]]).map { segmentDistance($0, $1, p) }.min() ?? .infinity
+    }
+
+    private func grip(_ mask: LabMask, _ p: CGPoint) -> Grip? {
+        let reach = onScreen(11)
+        if let h = handles(mask).firstIndex(where: { distance($0, p) < reach }) { return .handle(h) }
+        switch mask.kind {
+        case .wand:
+            if let f = featherHandle(mask), distance(f, p) < reach { return .feather }
+            let out = outsideWand(mask, p)
+            if out > 0, out < onScreen(18) { return .rotate }
+            if out <= 0 { return .body }
+        case .card:
+            if cardCorners(mask).contains(where: { distance($0, p) < reach }) { return .scale }
+            let out = outsideCard(mask, p)
+            if out == 0 { return .body }
+            if out < onScreen(18) { return .rotate }
+        case .gradient:
+            switch gradientPart(mask, p, generous: true) {
+            case .end(let h): return .gradientEnd(h)
+            case .centre: return .rotate
+            case .body: return .body
+            case nil: return nil
+            }
+        case .hand:
+            return covers(mask, p) ? .body : nil
+        case .edges:
+            return nil
+        }
+        return nil
+    }
+
     // MARK: Hits
 
     /// The handles of a mask, in the order `Drag.handle` counts them.
     private func handles(_ mask: LabMask) -> [CGPoint] {
         switch mask.kind {
-        case .card, .gradient: mask.point
+        case .card: mask.point
+        case .gradient: mask.point.count == 2 ? [middle(mask)] : []
         case .wand: Array(mask.point.prefix(1)) + axes(mask)
         case .hand, .edges: []
         }
@@ -549,15 +688,76 @@ struct RetouchOverlay: Equatable {
 
     // MARK: The canvas
 
-    var markCursor: NSCursor {
+    var markCursor: NSCursor { cursor }
+    @ObservationIgnored private var cursor = NSCursor.arrow
+
+    /// What the pointer would do here, as its look.
+    private func cursorHere() -> NSCursor {
         switch tool {
-        case .spotting: .crosshair
-        case .dodgeBurn: shape == .hand ? .crosshair : drag == nil && draft.isEmpty ? .arrow : .crosshair
-        case nil: .arrow
+        case .spotting: return .crosshair
+        case nil: return .arrow
+        case .dodgeBurn:
+            if let drag {
+                switch drag {
+                case .move: return .closedHand
+                case .rotate: return Self.turnCursor
+                case .stroke, .erase, .create: return .crosshair
+                default: return cursor
+                }
+            }
+            guard draft.isEmpty, let hover, let model else { return .crosshair }
+            let masks = model.masks
+            if let i = selectedMask, masks.indices.contains(i), let grip = grip(masks[i], hover) {
+                switch grip {
+                case .handle: return masks[i].kind == .gradient ? .openHand : .crosshair
+                case .rotate: return Self.turnCursor
+                case .feather: return Self.softCursor
+                case .scale: return Self.growCursor
+                case .gradientEnd: return Self.slideCursor
+                case .body: return shape == .hand && masks[i].kind == .hand ? .crosshair : .openHand
+                }
+            }
+            if hoveredMask != nil, shape != .hand { return .pointingHand }
+            return .crosshair
         }
     }
+    /// The mask under the pointer, outlined brighter.
+    var hoveredMask: Int?
 
-    func markMoved(to point: CGPoint?) { if hover != point { hover = point } }
+    func markMoved(to point: CGPoint?) {
+        if hover != point { hover = point }
+        if drag == nil, tool == .dodgeBurn, let model {
+            let masks = model.masks
+            let under = point.flatMap { p in masks.indices.reversed().first { masks[$0].enabled && covers(masks[$0], p) } }
+            if hoveredMask != under { hoveredMask = under }
+        }
+        let next = cursorHere()
+        if next !== cursor { cursor = next; model?.canvasScale.refreshCursor() }
+    }
+
+    /// A cursor from a symbol, white with a dark edge, its hot spot in the middle.
+    private static func symbolCursor(_ name: String) -> NSCursor {
+        let size = NSSize(width: 22, height: 22)
+        let config = NSImage.SymbolConfiguration(pointSize: 14, weight: .semibold)
+        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(config) else { return .crosshair }
+        func tinted(_ color: NSColor) -> NSImage {
+            NSImage(size: symbol.size, flipped: false) { rect in symbol.draw(in: rect); color.set(); rect.fill(using: .sourceAtop); return true }
+        }
+        let white = tinted(.white), dark = tinted(NSColor(white: 0, alpha: 0.85))
+        let image = NSImage(size: size, flipped: false) { _ in
+            let origin = NSPoint(x: (size.width - symbol.size.width) / 2, y: (size.height - symbol.size.height) / 2)
+            for dx in [-1.0, 0, 1] { for dy in [-1.0, 0, 1] where dx != 0 || dy != 0 {
+                dark.draw(at: NSPoint(x: origin.x + dx, y: origin.y + dy), from: .zero, operation: .sourceOver, fraction: 1)
+            } }
+            white.draw(at: origin, from: .zero, operation: .sourceOver, fraction: 1)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }
+    private static let turnCursor = symbolCursor("arrow.clockwise")
+    private static let softCursor = symbolCursor("circle.dotted")
+    private static let growCursor = symbolCursor("arrow.up.left.and.arrow.down.right")
+    private static let slideCursor = symbolCursor("arrow.up.and.down")
 
     func markDown(at p: CGPoint, modifiers: NSEvent.ModifierFlags, clicks: Int) {
         guard let model, model.canChangeEdits else { NSSound.beep(); return }
@@ -598,6 +798,60 @@ struct RetouchOverlay: Equatable {
         case .heal:
             guard let last = healing.last else { return }
             if distance(last, p) >= spotSize * 0.25 { healing.append(p) }
+        case .erase(let i):
+            var masks = model.masks
+            guard masks.indices.contains(i), var stroke = masks[i].erase.last else { return }
+            if let last = stroke.last, distance(CGPoint(x: last[0], y: last[1]), p) < masks[i].radius * 0.3 { return }
+            stroke.append([p.x, p.y])
+            masks[i].erase[masks[i].erase.count - 1] = stroke
+            model.setMasks(masks)
+        case .rotate(let i, let from, let original):
+            var masks = model.masks
+            guard masks.indices.contains(i) else { return }
+            let centre = middle(original)
+            let start = atan2((from.y - centre.y) * aspect.height, (from.x - centre.x) * aspect.width)
+            let now = atan2((p.y - centre.y) * aspect.height, (p.x - centre.x) * aspect.width)
+            var turn = now - start
+            if original.kind == .wand {
+                var angle = original.angle + turn * 180 / .pi
+                // ⇧: in fifteen-degree steps.
+                if modifiers.contains(.shift) { angle = (angle / 15).rounded() * 15 }
+                masks[i].angle = angle.truncatingRemainder(dividingBy: 360)
+            } else {
+                if modifiers.contains(.shift) {
+                    if original.kind == .gradient, original.point.count == 2 {
+                        // ⇧: the gradient level, upright or at an eighth of a turn.
+                        let (a, b) = (original.point[0], original.point[1])
+                        let was = atan2((b.y - a.y) * aspect.height, (b.x - a.x) * aspect.width)
+                        let step = Double.pi / 4
+                        turn = ((was + turn) / step).rounded() * step - was
+                    } else {
+                        let step = Double.pi / 12
+                        turn = (turn / step).rounded() * step
+                    }
+                }
+                masks[i].point = original.point.map { q in
+                    let (dx, dy) = ((q.x - centre.x) * aspect.width, (q.y - centre.y) * aspect.height)
+                    let (x, y) = (dx * cos(turn) - dy * sin(turn), dx * sin(turn) + dy * cos(turn))
+                    return CGPoint(x: centre.x + x / aspect.width, y: centre.y + y / aspect.height)
+                }
+            }
+            model.setMasks(masks)
+        case .scale(let i, let from, let original):
+            var masks = model.masks
+            guard masks.indices.contains(i) else { return }
+            let centre = middle(original)
+            let k = max(distance(centre, p), onScreen(4)) / max(distance(centre, from), 1e-9)
+            masks[i].point = original.point.map { CGPoint(x: centre.x + ($0.x - centre.x) * k, y: centre.y + ($0.y - centre.y) * k) }
+            model.setMasks(masks)
+        case .feather(let i):
+            var masks = model.masks
+            guard masks.indices.contains(i), let centre = masks[i].point.first else { return }
+            let theta = masks[i].angle * .pi / 180 - .pi / 2
+            let (dx, dy) = ((p.x - centre.x) * aspect.width, (p.y - centre.y) * aspect.height)
+            let along = dx * cos(theta) + dy * sin(theta)
+            masks[i].height = min(max((along - masks[i].radii[1]) / 2, 0.001), 0.12)
+            model.setMasks(masks)
         case .stroke(let i):
             var masks = model.masks
             guard masks.indices.contains(i), var stroke = masks[i].strokes.last else { return }
@@ -606,7 +860,7 @@ struct RetouchOverlay: Equatable {
             stroke.append([p.x, p.y])
             masks[i].strokes[masks[i].strokes.count - 1] = stroke
             model.setMasks(masks)
-        case .handle(let i, let h):
+        case .handle(let i, let h, let original):
             var masks = model.masks
             guard masks.indices.contains(i) else { return }
             switch masks[i].kind {
@@ -617,23 +871,31 @@ struct RetouchOverlay: Equatable {
                 if masks[i].kind == .gradient, modifiers.contains(.shift), masks[i].point.count == 2 { p = snapped(p, from: masks[i].point[1 - h]) }
                 masks[i].points[h] = [p.x, p.y]
             case .wand:
-                guard let centre = masks[i].point.first else { return }
+                guard let centre = original.point.first else { return }
                 if h == 0 {
                     masks[i].points[0] = [p.x, p.y]
                 } else {
+                    // An edge handle: its own axis only. The opposite edge stays put; ⌥ grows
+                    // both sides from the middle, ⇧ keeps the proportions.
+                    let axis = (h - 1) % 2, sign = h <= 2 ? 1.0 : -1.0
+                    let theta = original.angle * .pi / 180 + (axis == 1 ? .pi / 2 : 0)
+                    let (ex, ey) = (cos(theta) * sign, sin(theta) * sign)
                     let (dx, dy) = ((p.x - centre.x) * aspect.width, (p.y - centre.y) * aspect.height)
-                    let length = max(hypot(dx, dy), onScreen(3))
+                    let along = dx * ex + dy * ey
+                    let old = max(original.radii[axis], 1e-9)
+                    let least = onScreen(3)
                     if modifiers.contains(.shift) {
-                        // ⇧ keeps the wand's proportions.
-                        let old = max(masks[i].radii[h - 1], 1e-9)
-                        masks[i].radii = masks[i].radii.map { max($0 * length / old, onScreen(3)) }
-                    } else if h == 1 {
-                        // The first axis turns the wand as it is dragged round.
-                        masks[i].radii[0] = length
-                        masks[i].angle = atan2(dy, dx) * 180 / .pi
+                        let k = max(along, least) / old
+                        masks[i].radii = original.radii.map { max($0 * k, least) }
+                        masks[i].points = original.points
+                    } else if modifiers.contains(.option) {
+                        masks[i].radii[axis] = max(along, least)
+                        masks[i].points = original.points
                     } else {
-                        let theta = masks[i].angle * .pi / 180
-                        masks[i].radii[1] = max(abs(-dx * sin(theta) + dy * cos(theta)), onScreen(3))
+                        let radius = max((along + old) / 2, least)
+                        let shift = radius - old
+                        masks[i].radii[axis] = radius
+                        masks[i].point = [offset(centre, shift, theta + (sign < 0 ? .pi : 0))]
                     }
                 }
             default: return
@@ -680,7 +942,7 @@ struct RetouchOverlay: Equatable {
         case .stroke(let i):
             lastHand = model.masks.indices.contains(i) ? model.masks[i].strokes.last?.last.map { CGPoint(x: $0[0], y: $0[1]) } : nil
             model.endInteraction(action: "Dodge & Burn")
-        case .handle, .move:
+        case .handle, .move, .rotate, .scale, .feather, .erase:
             model.endInteraction(action: "Dodge & Burn")
         case .gradientEnd:
             model.endInteraction(action: "Dodge & Burn")
@@ -689,7 +951,13 @@ struct RetouchOverlay: Equatable {
         case .heal:
             finishHeal(model: model)
         }
-        model.canvasScale.refreshCursor()
+        refreshCursorNow()
+    }
+
+    private func refreshCursorNow() {
+        let next = cursorHere()
+        if next !== cursor { cursor = next }
+        model?.canvasScale.refreshCursor()
     }
 
     // MARK: Dodge and burn
@@ -706,16 +974,56 @@ struct RetouchOverlay: Equatable {
             return
         }
         let masks = model.masks
-        // The chosen mask's handles first, then any mask under the click, the last drawn on top.
+        // The chosen mask's grips first, then any mask under the click, the last drawn on top.
         if let i = selectedMask, masks.indices.contains(i) {
-            if let h = handles(masks[i]).firstIndex(where: { distance($0, p) < onScreen(11) }) {
-                model.beginInteraction(); drag = .handle(i, h); return
+            let mask = masks[i]
+            // A double-click: a wand to fill the frame, a point added to a card's edge.
+            if clicks >= 2, mask.kind == .wand, covers(mask, p) {
+                change(i, action: "Wand to Frame") {
+                    $0.point = [CGPoint(x: 0.5, y: 0.5)]
+                    $0.radii = [aspect.width / 2, aspect.height / 2]
+                    $0.angle = 0
+                }
+                return
             }
-            // The chosen gradient: its end lines slide, anywhere between them moves it.
-            switch gradientPart(masks[i], p, generous: true) {
-            case .end(let h): model.beginInteraction(); drag = .gradientEnd(i, h, from: p, original: masks[i]); return
-            case .body: model.beginInteraction(); drag = .move(i, from: p, original: masks[i]); return
-            case nil: break
+            if clicks >= 2, mask.kind == .card, mask.point.count >= 3 {
+                let points = mask.point
+                let near = points.indices.min { a, b in
+                    segmentDistance(points[a], points[(a + 1) % points.count], p) < segmentDistance(points[b], points[(b + 1) % points.count], p)
+                }
+                if let k = near, segmentDistance(points[k], points[(k + 1) % points.count], p) < onScreen(14) {
+                    change(i, action: "Add Point") { $0.point.insert(p, at: k + 1) }
+                    return
+                }
+            }
+            if let grip = grip(mask, p) {
+                // ⌘⌥: a copy, moved away.
+                if modifiers.contains(.command), modifiers.contains(.option), grip == .body || mask.kind == .gradient {
+                    model.beginInteraction()
+                    model.setMasks(masks + [mask])
+                    selectedMask = masks.count
+                    drag = .move(masks.count, from: p, original: mask)
+                    return
+                }
+                switch grip {
+                case .handle(let h):
+                    // ⌥ on a card's point takes it away.
+                    if mask.kind == .card, modifiers.contains(.option) {
+                        if mask.points.count > 3 { change(i, action: "Remove Point") { $0.points.remove(at: h) } } else { NSSound.beep() }
+                        return
+                    }
+                    model.beginInteraction()
+                    drag = mask.kind == .gradient ? .move(i, from: p, original: mask) : .handle(i, h, original: mask)
+                case .rotate: model.beginInteraction(); drag = .rotate(i, from: p, original: mask)
+                case .feather: model.beginInteraction(); drag = .feather(i)
+                case .scale: model.beginInteraction(); drag = .scale(i, from: p, original: mask)
+                case .gradientEnd(let h): model.beginInteraction(); drag = .gradientEnd(i, h, from: p, original: mask)
+                case .body:
+                    // The hand paints on over its own mask; ⌥ rubs out.
+                    if mask.kind == .hand, shape == .hand { break }
+                    model.beginInteraction(); drag = .move(i, from: p, original: mask)
+                }
+                if drag != nil { refreshCursorNow(); return }
             }
         }
         let order = masks.indices.reversed().sorted { a, b in a == selectedMask && b != selectedMask }
@@ -748,6 +1056,13 @@ struct RetouchOverlay: Equatable {
             model.beginInteraction()
             if let i = selectedMask, masks.indices.contains(i), masks[i].kind == .hand {
                 var all = masks
+                if flip {
+                    // ⌥: rubbed out again.
+                    all[i].erase.append([[p.x, p.y]])
+                    model.setMasks(all)
+                    drag = .erase(i)
+                    return
+                }
                 // ⇧: a straight stroke from where the last ended.
                 if modifiers.contains(.shift), let last = lastHand {
                     all[i].strokes.append([[last.x, last.y], [p.x, p.y]])
@@ -873,16 +1188,8 @@ struct RetouchOverlay: Equatable {
             }
         }
         lastHeal = stroke.last
-        let heal = LabHeal(points: stroke, radius: spotSize)
-        healsPending.append(heal)
-        Task {
-            var heal = heal
-            heal.offsets = await model.findHealSources(heal) ?? []
-            healsPending.removeAll { $0 == LabHeal(points: stroke, radius: heal.radius) }
-            let heals = model.heals
-            model.setHeals(heals + [heal])
-            selectedHeal = nil
-        }
+        model.setHeals(model.heals + [LabHeal(points: stroke, radius: spotSize)])
+        selectedHeal = nil
     }
 
     private func hits(_ heal: LabHeal, _ p: CGPoint) -> Bool {
@@ -926,11 +1233,86 @@ struct RetouchOverlay: Equatable {
         }
     }
 
+    /// ⇧[ and ⇧]: the chosen mask's edge softer or harder.
+    func soften(more: Bool) {
+        guard tool == .dodgeBurn, let model, let i = selectedMask, model.masks.indices.contains(i), model.masks[i].kind != .gradient else { return }
+        let factor = more ? 1.25 : 1 / 1.25
+        change(i, action: "Softness") { $0.height = min(max($0.height * factor, 0.001), 0.12) }
+    }
+
     /// What the last search found, said in the panel until the photograph changes.
     var dustNote: String?
-    /// O: the marks hidden, to judge the print; H: only the handles and sources hidden.
-    var linesHidden = false
-    var handlesHidden = false
+    /// H: the marks and handles hidden, to judge the print.
+    var marksHidden = false
+    /// O: what the masks cover laid over the photograph, as `maskView` shows it.
+    var maskOverlay = UserDefaults.standard.bool(forKey: "qlick.maskOverlay") {
+        didSet { UserDefaults.standard.set(maskOverlay, forKey: "qlick.maskOverlay") }
+    }
+    var maskView = MaskView(rawValue: UserDefaults.standard.string(forKey: "qlick.maskView") ?? "") ?? .colour {
+        didSet { UserDefaults.standard.set(maskView.rawValue, forKey: "qlick.maskView") }
+    }
+    var maskTint = MaskTint(rawValue: UserDefaults.standard.string(forKey: "qlick.maskTint") ?? "") ?? .red {
+        didSet { UserDefaults.standard.set(maskTint.rawValue, forKey: "qlick.maskTint") }
+    }
+    var maskOpacity = UserDefaults.standard.object(forKey: "qlick.maskOpacity") as? Double ?? 0.5 {
+        didSet { UserDefaults.standard.set(maskOpacity, forKey: "qlick.maskOpacity") }
+    }
+    /// ⇧O: the next way of showing the masks, the overlay on.
+    func nextMaskView() {
+        let all = MaskView.allCases
+        maskView = maskOverlay ? all[((all.firstIndex(of: maskView) ?? 0) + 1) % all.count] : maskView
+        maskOverlay = true
+    }
+    /// The coverage last drawn by the engine, and what it was drawn for.
+    private var cover: (bytes: [UInt8], width: Int, height: Int)? { didSet { coverGeneration += 1 } }
+    @ObservationIgnored private var coverGeneration = 0
+    @ObservationIgnored private var coverFor: String?
+    @ObservationIgnored private var coverTask: Task<Void, Never>?
+    @ObservationIgnored private var painted: (key: String, image: CGImage)?
+
+    /// Asks the engine again when the masks or the choice changed; the newest answer wins.
+    private func refreshCover(_ masks: [LabMask]) {
+        guard let model else { return }
+        let key = (String(data: (try? JSONEncoder().encode(masks)) ?? Data(), encoding: .utf8) ?? "") + "|\(selectedMask ?? -1)|\(model.imageSize)"
+        guard key != coverFor else { return }
+        coverFor = key
+        coverTask?.cancel()
+        let selected = selectedMask.flatMap { masks.indices.contains($0) ? $0 : nil }
+        coverTask = Task { [weak self] in
+            guard let found = await model.maskCoverage(masks, selected: selected), !Task.isCancelled else { return }
+            self?.cover = found
+        }
+    }
+
+    /// The coverage painted as `maskView` shows it.
+    private func paintedCover() -> CGImage? {
+        guard let cover else { return nil }
+        let key = "\(coverGeneration)|\(maskView)|\(maskTint)|\(maskOpacity)"
+        if let painted, painted.key == key { return painted.image }
+        let (w, h) = (cover.width, cover.height)
+        let (r, g, b) = maskTint.rgb
+        var pixels = [UInt8](repeating: 0, count: w * h * 4)
+        for i in 0..<(w * h) {
+            let c = Double(cover.bytes[i]) / 255
+            let (alpha, rgb): (Double, (Double, Double, Double)) = switch maskView {
+            case .colour, .colourOnGrey: (c * maskOpacity, (r, g, b))
+            case .white: (1, (c, c, c))
+            case .onBlack: (1 - c, (0, 0, 0))
+            case .onWhite: (1 - c, (1, 1, 1))
+            }
+            let q = i * 4
+            pixels[q] = UInt8((rgb.0 * alpha * 255).rounded())
+            pixels[q + 1] = UInt8((rgb.1 * alpha * 255).rounded())
+            pixels[q + 2] = UInt8((rgb.2 * alpha * 255).rounded())
+            pixels[q + 3] = UInt8((alpha * 255).rounded())
+        }
+        let image = pixels.withUnsafeMutableBytes { buffer -> CGImage? in
+            CGContext(data: buffer.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4,
+                      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?.makeImage()
+        }
+        if let image { painted = (key, image) }
+        return image
+    }
     /// How many times the chosen spot's source was asked again.
     private var sourceVariant = 0
 
@@ -990,13 +1372,23 @@ struct RetouchOverlay: Equatable {
             return true
         default:
             switch event.charactersIgnoringModifiers {
-            case "[": resize(larger: false); return true
-            case "]": resize(larger: true); return true
-            case "o", "O" where !event.modifierFlags.contains(.option):
-                if !event.isARepeat { linesHidden.toggle() }
+            case "[", "{":
+                if event.modifierFlags.contains(.shift) { soften(more: false) } else { resize(larger: false) }
                 return true
-            case "h", "H" where !event.modifierFlags.contains(.option):
-                if !event.isARepeat { handlesHidden.toggle() }
+            case "]", "}":
+                if event.modifierFlags.contains(.shift) { soften(more: true) } else { resize(larger: true) }
+                return true
+            case "'":
+                guard tool == .dodgeBurn, let i = selectedMask else { return false }
+                change(i, action: "Invert") { $0.invert.toggle() }
+                return true
+            case "o", "O" where !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.command):
+                if !event.isARepeat {
+                    if event.modifierFlags.contains(.shift) { nextMaskView() } else { maskOverlay.toggle() }
+                }
+                return true
+            case "h", "H" where !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.command):
+                if !event.isARepeat { marksHidden.toggle() }
                 return true
             default: return false
             }
@@ -1009,9 +1401,14 @@ struct RetouchOverlay: Equatable {
     func overlay(masks: [LabMask], spots: [LabSpot], heals: [LabHeal]) -> RetouchOverlay? {
         guard let tool else { return nil }
         var overlay = RetouchOverlay()
-        defer { if handlesHidden { overlay.handles = [] } }
-        // O: the print without the marks, the tool still held; the brush's ring stays.
-        if linesHidden {
+        // O: what the masks cover, over the photograph.
+        if tool == .dodgeBurn, maskOverlay {
+            refreshCover(masks)
+            overlay.coverage = paintedCover()
+            overlay.grey = maskView == .colourOnGrey
+        }
+        // H: the print without the marks, the tool still held; the brush's ring stays.
+        if marksHidden {
             if let hover, tool == .spotting || shape == .hand {
                 overlay.paths.append(.init(points: ring(hover, tool == .spotting ? spotSize : handSize), closed: true, ink: .brush))
             }
@@ -1021,14 +1418,23 @@ struct RetouchOverlay: Equatable {
         case .dodgeBurn:
             for (i, mask) in masks.enumerated() {
                 let chosen = i == selectedMask
-                let ink: RetouchOverlay.Ink = chosen ? .selected : mask.enabled ? .outline : .off
+                let ink: RetouchOverlay.Ink = chosen ? .selected : !mask.enabled ? .off : i == hoveredMask ? .brush : .outline
                 // A burn's outline is drawn whole, a dodge's dashed: which is which reads at a glance.
                 let dashed = mask.stops < 0
+                // The overlay shows what it covers: no tint of its own then.
+                let tinted = chosen && !mask.invert && !maskOverlay
                 switch mask.kind {
                 case .card:
-                    overlay.paths.append(.init(points: Self.smoothClosed(mask.point), closed: true, ink: ink, fill: chosen && !mask.invert, dashed: dashed))
+                    overlay.paths.append(.init(points: Self.smoothClosed(mask.point), closed: true, ink: ink, fill: tinted, dashed: dashed))
+                    if chosen { overlay.paths.append(.init(points: cardCorners(mask), closed: true, ink: .off, dashed: true)) }
                 case .wand:
-                    overlay.paths.append(.init(points: ellipse(mask), closed: true, ink: ink, fill: chosen && !mask.invert, dashed: dashed))
+                    overlay.paths.append(.init(points: ellipse(mask), closed: true, ink: ink, fill: tinted, dashed: dashed))
+                    if chosen {
+                        // Its softness: a faint ring as far out as the edge fades, and a grip on it.
+                        var outer = mask
+                        outer.radii = mask.radii.map { $0 + featherReach(mask) }
+                        overlay.paths.append(.init(points: ellipse(outer), closed: true, ink: .off, dashed: true))
+                    }
                 case .gradient:
                     guard mask.point.count == 2 else { continue }
                     let (a, b) = (mask.point[0], mask.point[1])
@@ -1039,15 +1445,27 @@ struct RetouchOverlay: Equatable {
                         overlay.paths.append(.init(points: [offset(end, reach, across), offset(end, -reach, across)], closed: false, ink: ink,
                                                    dashed: end == b || dashed))
                     }
-                    overlay.paths.append(.init(points: [a, b], closed: false, ink: ink, dashed: dashed))
+                    // The middle line, which turns it.
+                    let mid = middle(mask)
+                    overlay.paths.append(.init(points: [offset(mid, reach, across), offset(mid, -reach, across)], closed: false,
+                                               ink: chosen ? ink : .off, dashed: true))
                 case .hand:
                     for stroke in mask.strokePoints {
-                        overlay.paths.append(.init(points: stroke, closed: false, ink: ink, fill: chosen, dashed: dashed, thickness: mask.radius * 2))
+                        overlay.paths.append(.init(points: stroke, closed: false, ink: ink, fill: chosen && !maskOverlay, dashed: dashed,
+                                                   thickness: maskOverlay ? nil : mask.radius * 2))
+                    }
+                    // What was rubbed out: a dashed line along it.
+                    for stroke in mask.erasePoints where chosen {
+                        overlay.paths.append(.init(points: stroke, closed: false, ink: .off, dashed: true))
                     }
                 case .edges:
                     overlay.paths.append(.init(points: mask.point, closed: true, ink: ink, dashed: true))
                 }
-                if chosen { overlay.handles = handles(mask) }
+                if chosen {
+                    overlay.handles = handles(mask)
+                    if let f = featherHandle(mask) { overlay.handles.append(f) }
+                    if mask.kind == .card { overlay.handles += cardCorners(mask) }
+                }
             }
             if !draft.isEmpty {
                 overlay.paths.append(.init(points: draft + (hover.map { [$0] } ?? []), closed: false, ink: .draft))
@@ -1060,16 +1478,13 @@ struct RetouchOverlay: Equatable {
             // Healed strokes: a hairline, the chosen one its width in red.
             for (i, heal) in heals.enumerated() {
                 let points = heal.point
-                if i == selectedHeal {
-                    overlay.paths.append(.init(points: points, closed: false, ink: .selected, thickness: heal.radius * 2))
+                if i == selectedHeal || maskOverlay {
+                    overlay.paths.append(.init(points: points, closed: false, ink: i == selectedHeal ? .selected : .off, thickness: heal.radius * 2))
                 } else if points.count == 1 {
                     overlay.paths.append(.init(points: ring(points[0], heal.radius), closed: true, ink: .off))
                 } else {
                     overlay.paths.append(.init(points: points, closed: false, ink: .off))
                 }
-            }
-            for heal in healsPending {
-                overlay.paths.append(.init(points: heal.point, closed: false, ink: .draft, thickness: heal.radius * 2))
             }
             if !healing.isEmpty {
                 overlay.paths.append(.init(points: healing, closed: false, ink: .draft, thickness: spotSize * 2))
@@ -1082,7 +1497,7 @@ struct RetouchOverlay: Equatable {
                 } else {
                     overlay.paths.append(.init(points: ring(spot.centre, spot.radius), closed: true, ink: ink, dashed: spot.found && !chosen))
                 }
-                if chosen, !handlesHidden, let source = spot.sourcePoint {
+                if chosen, let source = spot.sourcePoint {
                     overlay.paths.append(.init(points: ring(source, spot.radius), closed: true, ink: .source, dashed: true))
                     overlay.paths.append(.init(points: [source, spot.centre], closed: false, ink: .source, dashed: true))
                 }

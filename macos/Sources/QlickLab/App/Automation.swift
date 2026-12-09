@@ -591,6 +591,10 @@ import AppKit
             case "find": retouch.findDust()
             case "brush": retouch.brush = SpotBrush(rawValue: words.dropFirst().first ?? "") ?? .heal
             case "close": retouch.closeCard()
+            case "overlay": retouch.maskOverlay = words.dropFirst().first != "off"
+            case "view": if let view = MaskView(rawValue: words.dropFirst().first ?? "") { retouch.maskView = view; retouch.maskOverlay = true }
+            case "select": retouch.selectedMask = words.dropFirst().first.flatMap(Int.init)
+            case "masks": try? JSONEncoder().encode(model.masks).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             case "dump": try? JSONEncoder().encode(["masks": model.masks.count, "spots": model.spots.count, "draft": retouch.draft.count, "can": model.canChangeEdits ? 1 : 0]).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             default: retouch.tool = nil
             }

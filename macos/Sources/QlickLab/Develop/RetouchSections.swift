@@ -117,6 +117,7 @@ struct DodgeBurnSection: View {
             }
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.vertical, 4)
+            OverlayRow(retouch: retouch, held: held)
             ForEach(Array(masks.enumerated()), id: \.offset) { index, mask in
                 MaskRow(mask: mask, chosen: index == chosen,
                         choose: { retouch.selectedMask = index; if !held { retouch.take(.dodgeBurn) } },
@@ -177,6 +178,38 @@ struct DodgeBurnSection: View {
     /// The Height slider (0 to 100) and the mask's softness (a fraction of the long side): finer near the paper.
     static func feather(_ height: Double) -> Double { 0.001 + pow(height.clamped(to: 0...100) / 100, 2) * 0.12 }
     static func height(of feather: Double) -> Double { (max(feather - 0.001, 0) / 0.12).squareRoot() * 100 }
+}
+
+/// Show Overlay (O), and how it shows the masks (⇧O): its look, colour and strength.
+private struct OverlayRow: View {
+    let retouch: Retouch
+    let held: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TickRow(title: "Show Overlay", isOn: Binding(get: { retouch.maskOverlay }, set: { on in
+                retouch.maskOverlay = on
+                if on, !held { retouch.take(.dodgeBurn) }
+            }), changed: false, help: "O · ⇧O to change its look")
+            Menu {
+                Picker("Look", selection: Binding(get: { retouch.maskView }, set: { retouch.maskView = $0; retouch.maskOverlay = true })) {
+                    ForEach(MaskView.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.inline)
+                Picker("Colour", selection: Binding(get: { retouch.maskTint }, set: { retouch.maskTint = $0 })) {
+                    ForEach(MaskTint.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Strength", selection: Binding(get: { retouch.maskOpacity }, set: { retouch.maskOpacity = $0 })) {
+                    ForEach([0.25, 0.5, 0.75], id: \.self) { Text("\(Int($0 * 100))%").tag($0) }
+                }
+            } label: {
+                Text(retouch.maskView.title).font(Theme.ui(11)).foregroundStyle(retouch.maskOverlay ? Theme.paper : Theme.dim)
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .padding(.trailing, Theme.Size.gutter)
+        }
+    }
 }
 
 private struct MaskRow: View {
