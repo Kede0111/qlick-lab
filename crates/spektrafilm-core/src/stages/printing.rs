@@ -163,11 +163,13 @@ pub fn expose_calibrated(
     // Qlick Lab: the dodges and burns, sampled at each pixel of this frame.
     let (frame_width, frame_height) = (cmy_film.width, cmy_film.height);
     let sampler = local.map(|map| map.sampler(0, 0, frame_width, (frame_width, frame_height)));
-    // The multiplier at a value's place in the image, by its index.
-    let gain_at = |index: usize| -> f64 {
-        sampler.as_ref().map_or(1.0, |s| {
+    // The paper's exposure at a value's place in the image, by its index,
+    // through the dodges, the burns and the grades.
+    let expose_at = |index: usize, raw: f64| -> f64 {
+        sampler.as_ref().map_or(raw, |s| {
             let pixel = index / 3;
-            s.gain(pixel % frame_width as usize, pixel / frame_width as usize)
+            let (gain, contrast) = s.local(pixel % frame_width as usize, pixel / frame_width as usize);
+            crate::dodge_burn::ExposureMap::expose(raw, gain, contrast)
         })
     };
     // Python parity — `channel_density` and `base_density` are f64 in the profile JSON.
@@ -264,8 +266,8 @@ pub fn expose_calibrated(
             let mut tmp: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
             spektrafilm_math::vforce::exp10_inplace(&mut tmp);
             for (k, (out, &raw)) in chunk.iter_mut().zip(tmp.iter()).enumerate() {
-                let local = gain_at(block * BLOCK + k);
-                *out = spektrafilm_math::precision::from_f64(raw * print_exposure * bw * local);
+                let raw = expose_at(block * BLOCK + k, raw);
+                *out = spektrafilm_math::precision::from_f64(raw * print_exposure * bw);
             }
         });
         let pix_um = crate::stages::filming::pixel_size_um(
@@ -295,7 +297,7 @@ pub fn expose_calibrated(
         let mut tmp: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
         spektrafilm_math::vforce::exp10_inplace(&mut tmp);
         for (k, (out, &raw)) in chunk.iter_mut().zip(tmp.iter()).enumerate() {
-            let v = raw * print_exposure * bw * gain_at(block * BLOCK + k);
+            let v = expose_at(block * BLOCK + k, raw) * print_exposure * bw;
             *out = spektrafilm_math::precision::from_f64((v.max(0.0) + 1e-10).log10());
         }
     });

@@ -556,6 +556,7 @@ final class PhotographView: NSView {
             case .source: NSColor(white: 1, alpha: 0.9)
             case .found: NSColor(white: 0.85, alpha: 0.7)
             case .brush: NSColor(white: 1, alpha: 0.85)
+            case .off: NSColor(white: 1, alpha: 0.35)
             }
             if let thickness = path.thickness {
                 // A stroke as wide as the hand made it: the safelight over it.

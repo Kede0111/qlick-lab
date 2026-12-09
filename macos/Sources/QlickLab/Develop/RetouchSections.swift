@@ -29,7 +29,7 @@ struct SpottingSection: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, Theme.Size.gutter).padding(.bottom, 2)
             }
-            if held { HintText("Click a speck. Drag a ring to move it, the dashed ring to change where it is mended from. ⇧-click draws a line. [ ] size.") }
+            if held { HintText("Click a speck. Drag a ring to move it, the dashed ring to change where it is mended from. ⇧-click draws a line. [ ] size, H hides the rings.") }
             LabeledSlider(title: chosen == nil ? "Size" : "Spot size",
                           value: Binding(get: { (chosen.map { spots[$0].radius } ?? retouch.spotSize) * 100 },
                                          set: { size in setSize(size / 100, spot: chosen) }),
@@ -56,7 +56,12 @@ struct SpottingSection: View {
                 }
                 .padding(.horizontal, Theme.Size.gutter)
                 .frame(height: Theme.Size.row)
-                HStack {
+                HStack(spacing: 8) {
+                    if chosen != nil {
+                        Button("Other Source") { retouch.otherSource() }
+                            .buttonStyle(OutlinedButtonStyle())
+                            .help("Mends the chosen spot from another place round it.")
+                    }
                     Button("Apply to Selection") { model.applySpotsToSelection() }
                         .buttonStyle(OutlinedButtonStyle())
                         .disabled(!model.canApplySpotsToSelection)
@@ -103,9 +108,9 @@ struct DodgeBurnSection: View {
             .background(Capsule().fill(Color.white.opacity(0.05)))
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.vertical, 4)
-            if held { HintText(retouch.shape.help + " ⌥ makes a dodge a burn.") }
+            if held { HintText(retouch.shape.help + " ⌥ makes a dodge a burn. A burn's line is whole, a dodge's dashed; H hides them.") }
             ForEach(Array(masks.enumerated()), id: \.offset) { index, mask in
-                MaskRow(mask: mask, chosen: index == chosen, seconds: retouch.seconds(mask.stops),
+                MaskRow(mask: mask, chosen: index == chosen, seconds: mask.stops == 0 ? "" : retouch.seconds(mask.stops),
                         choose: { retouch.selectedMask = index; if !held { retouch.take(.dodgeBurn) } },
                         toggle: { retouch.change(index) { $0.enabled.toggle() } },
                         remove: { retouch.selectedMask = index; retouch.removeSelectedMask() })
@@ -119,8 +124,15 @@ struct DodgeBurnSection: View {
                               reset: { retouch.change(i) { $0.stops = 0 } },
                               editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
                               help: "Stops more (burn, darker) or less (dodge, lighter) under the mask.")
-                ReadoutRow(title: "Timer", value: "\(mask.words), \(retouch.seconds(mask.stops))",
+                ReadoutRow(title: "Timer", value: mask.stops == 0 ? "No change" : retouch.seconds(mask.stops),
                            help: "On a base exposure of \(Int(retouch.baseTime)) s.")
+                LabeledSlider(title: "Grade", value: Binding(get: { mask.grade }, set: { grade in
+                                  retouch.change(i) { $0.grade = ((grade * 2).rounded() / 2).clamped(to: -3...3) }
+                              }),
+                              range: -3...3, step: 0.5, unit: "", defaultValue: 0, modified: mask.grade != 0,
+                              reset: { retouch.change(i) { $0.grade = 0 } },
+                              editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
+                              help: "The filter under the mask, in paper grades from the print's: higher for more contrast (a sky burnt in hard), lower for less.")
                 switch mask.kind {
                 case .edges:
                     LabeledSlider(title: "Width", value: Binding(get: { mask.radius * 100 }, set: { v in retouch.change(i) { $0.radius = (v / 100).clamped(to: 0.01...0.45) } }),

@@ -59,13 +59,15 @@ struct LabMask: Codable, Equatable, Sendable {
     var radii = [0.1, 0.1]
     var angle = 0.0
     var stops = 0.0
+    /// The filter under the mask, in paper grades from the print's: + harder, − softer.
+    var grade = 0.0
     var height = 0.01
     var invert = false
     var enabled = true
 
     init(kind: MaskShape) { self.kind = kind; stops = kind.startingStops }
 
-    enum CodingKeys: String, CodingKey { case kind, points, strokes, radius, radii, angle, stops, height, invert, enabled }
+    enum CodingKeys: String, CodingKey { case kind, points, strokes, radius, radii, angle, stops, grade, height, invert, enabled }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = (try? c.decodeIfPresent(MaskShape.self, forKey: .kind)) ?? .card
@@ -75,6 +77,7 @@ struct LabMask: Codable, Equatable, Sendable {
         radii = (try? c.decodeIfPresent([Double].self, forKey: .radii)) ?? [0.1, 0.1]
         angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
         stops = (try? c.decodeIfPresent(Double.self, forKey: .stops)) ?? 0
+        grade = (try? c.decodeIfPresent(Double.self, forKey: .grade)) ?? 0
         height = (try? c.decodeIfPresent(Double.self, forKey: .height)) ?? 0.01
         invert = (try? c.decodeIfPresent(Bool.self, forKey: .invert)) ?? false
         enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
@@ -86,9 +89,18 @@ struct LabMask: Codable, Equatable, Sendable {
     }
     var strokePoints: [[CGPoint]] { strokes.map { $0.map { CGPoint(x: $0[0], y: $0[1]) } } }
 
-    /// "Burn ½ stop", "Dodge 1⅓ stops".
+    /// "Burn ½ stop", "Dodge 1⅓ stops", "Grade +1".
     var words: String {
-        stops == 0 ? "No change" : "\(stops > 0 ? "Burn" : "Dodge") \(Self.stopsText(abs(stops)))"
+        let time = stops == 0 ? nil : "\(stops > 0 ? "Burn" : "Dodge") \(Self.stopsText(abs(stops)))"
+        let filter = grade == 0 ? nil : "Grade \(Self.gradeText(grade))"
+        let words = [time, filter].compactMap { $0 }.joined(separator: ", ")
+        return words.isEmpty ? "No change" : words
+    }
+    /// A grade change in halves: "+1", "−½", "+2½".
+    static func gradeText(_ grade: Double) -> String {
+        let halves = Int((abs(grade) * 2).rounded())
+        let number = halves / 2 == 0 && halves % 2 == 1 ? "½" : "\(halves / 2)\(halves % 2 == 1 ? "½" : "")"
+        return (grade > 0 ? "+" : "−") + number
     }
     /// Stops as an f-stop timer shows them, in sixths: ½, ⅓, 1⅙…
     static func stopsText(_ stops: Double) -> String {
@@ -179,13 +191,14 @@ extension EditorModel {
     var canApplySpotsToSelection: Bool { canChangeEdits && !spots.isEmpty && editTargets.contains { $0 != sourceItem } }
 
     /// The helper's source for a spot: where, near it, the photograph looks most like what is round it.
-    func findSpotSource(_ spot: LabSpot) async -> CGPoint? {
+    func findSpotSource(_ spot: LabSpot, variant: Int = 0) async -> CGPoint? {
         guard let source, let engine else { return nil }
         var command: [String: JSONValue] = [
             "command": EngineCommand.findSpotSource.json, "input": .string(source.path), "source_generation": .number(Double(sourceGeneration)),
             "params": renderState.params, "x": .number(spot.x), "y": .number(spot.y), "radius": .number(spot.radius),
         ]
         if let end = spot.end { command["end"] = .array(end.map(JSONValue.number)) }
+        if variant > 0 { command["variant"] = .number(Double(variant)) }
         guard let (_, result) = try? await engine.request(command) else { return nil }
         let found = result["source"].array.map(\.double)
         return found.count == 2 ? CGPoint(x: found[0], y: found[1]) : nil
@@ -248,7 +261,7 @@ extension CropSettings {
 
 /// What the tools draw over the photograph, in the frame's fractions.
 struct RetouchOverlay: Equatable {
-    enum Ink: Equatable { case outline, selected, draft, source, found, brush }
+    enum Ink: Equatable { case outline, selected, draft, source, found, brush, off }
     struct Path: Equatable {
         var points: [CGPoint]
         var closed: Bool
@@ -275,7 +288,7 @@ struct RetouchOverlay: Equatable {
     var tool: RetouchTool? {
         didSet {
             guard tool != oldValue else { return }
-            draft = []; drag = nil; hover = nil
+            draft = []; drag = nil; hover = nil; linesHidden = false
             if tool != .spotting { raking = false }
             model?.canvasScale.marking = tool == nil ? nil : self
             if tool != nil { model?.lab.developLoupe = false; model?.lab.pickingWhite = false }
@@ -286,7 +299,7 @@ struct RetouchOverlay: Equatable {
         didSet { UserDefaults.standard.set(shape.rawValue, forKey: "qlick.maskShape"); draft = [] }
     }
     var selectedMask: Int?
-    var selectedSpot: Int?
+    var selectedSpot: Int? { didSet { if selectedSpot != oldValue { sourceVariant = 0 } } }
     /// The card being cut: its points so far.
     var draft: [CGPoint] = []
     /// The pointer over the photograph, for the brush's ring and the card's next edge.
@@ -324,7 +337,7 @@ struct RetouchOverlay: Equatable {
 
     /// Another photograph: nothing of this one's stays chosen.
     func photographChanged() {
-        selectedMask = nil; selectedSpot = nil; draft = []; pending = nil; lastSpot = nil; dustNote = nil
+        selectedMask = nil; selectedSpot = nil; draft = []; pending = nil; lastSpot = nil; dustNote = nil; linesHidden = false
         if drag != nil { drag = nil }
     }
 
@@ -727,6 +740,24 @@ struct RetouchOverlay: Equatable {
 
     /// What the last search found, said in the panel until the photograph changes.
     var dustNote: String?
+    /// The lines are hidden (H), to judge the print without them.
+    var linesHidden = false
+    /// How many times the chosen spot's source was asked again.
+    private var sourceVariant = 0
+
+    /// The chosen spot mended from the next good place round it.
+    func otherSource() {
+        guard let model, let i = selectedSpot, model.spots.indices.contains(i), pending == nil else { return }
+        sourceVariant += 1
+        let variant = sourceVariant, spot = model.spots[i]
+        Task {
+            guard let source = await model.findSpotSource(spot, variant: variant) else { return }
+            var spots = model.spots
+            guard spots.indices.contains(i), spots[i].centre == spot.centre else { return }
+            spots[i].sourcePoint = source
+            model.setSpots(spots, action: "Other Source")
+        }
+    }
 
     func findDust() {
         guard let model, !findingDust else { return }
@@ -771,6 +802,8 @@ struct RetouchOverlay: Equatable {
             switch event.charactersIgnoringModifiers {
             case "[": resize(larger: false); return true
             case "]": resize(larger: true); return true
+            case "h", "H" where event.modifierFlags.intersection([.command, .control, .option]).isEmpty:
+                linesHidden.toggle(); return true
             default: return false
             }
         }
@@ -782,12 +815,15 @@ struct RetouchOverlay: Equatable {
     func overlay(masks: [LabMask], spots: [LabSpot]) -> RetouchOverlay? {
         guard let tool else { return nil }
         var overlay = RetouchOverlay(raking: raking)
+        // H: the print without the lines, the tool still held.
+        if linesHidden { return overlay }
         switch tool {
         case .dodgeBurn:
             for (i, mask) in masks.enumerated() {
                 let chosen = i == selectedMask
-                let ink: RetouchOverlay.Ink = chosen ? .selected : .outline
-                let dashed = !mask.enabled
+                let ink: RetouchOverlay.Ink = chosen ? .selected : mask.enabled ? .outline : .off
+                // A burn's outline is drawn whole, a dodge's dashed: which is which reads at a glance.
+                let dashed = mask.stops < 0
                 switch mask.kind {
                 case .card:
                     overlay.paths.append(.init(points: Self.smoothClosed(mask.point), closed: true, ink: ink, fill: chosen && !mask.invert, dashed: dashed))

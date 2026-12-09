@@ -291,6 +291,12 @@ impl Luma {
 /// inside look most like the spot's surroundings. Read on points spaced
 /// with the radius, so a reduced frame chooses about as the full one.
 pub fn search_source(luma: &Luma, centre: [f64; 2], along: Option<[f64; 2]>, r: f64) -> [f64; 2] {
+    search_sources(luma, centre, along, r).first().copied().unwrap_or([r * 2.6, 0.0])
+}
+
+/// The good places to take a spot's light from, the best first, each in its
+/// own direction: asking again for a spot gives the next.
+pub fn search_sources(luma: &Luma, centre: [f64; 2], along: Option<[f64; 2]>, r: f64) -> Vec<[f64; 2]> {
     let (w, h) = (luma.width as f64, luma.height as f64);
     let (cx, cy) = (centre[0] - 0.5, centre[1] - 0.5);
     let blur = (r * 0.25).max(0.5);
@@ -315,7 +321,7 @@ pub fn search_source(luma: &Luma, centre: [f64; 2], along: Option<[f64; 2]>, r: 
         let n = (dx * dx + dy * dy).sqrt().max(1e-9);
         (dx / n, dy / n)
     });
-    let mut best = ([r * 2.6, 0.0], f64::INFINITY);
+    let mut candidates: Vec<([f64; 2], f64)> = Vec::new();
     for (k, distance) in [2.6, 3.4, 4.5, 6.0].into_iter().enumerate() {
         let count = 16;
         for i in 0..count {
@@ -341,12 +347,26 @@ pub fn search_source(luma: &Luma, centre: [f64; 2], along: Option<[f64; 2]>, r: 
             let candidate_mean = candidate.iter().sum::<f64>() / candidate.len() as f64;
             let inside_cost = inside.iter().map(|v| (v - candidate_mean).powi(2)).sum::<f64>() / inside.len() as f64;
             let cost = ring_cost + 0.6 * inside_cost + 0.02 * shift * shift + 0.0004 * distance;
-            if cost < best.1 {
-                best = (offset, cost);
-            }
+            candidates.push((offset, cost));
         }
     }
-    best.0
+    candidates.sort_by(|a, b| a.1.total_cmp(&b.1));
+    // One per direction: the next choice is somewhere else, not a step beside the first.
+    let mut chosen: Vec<[f64; 2]> = Vec::new();
+    for (offset, _) in candidates {
+        let a = offset[1].atan2(offset[0]);
+        let apart = |o: &[f64; 2]| {
+            let d = (o[1].atan2(o[0]) - a).rem_euclid(std::f64::consts::TAU);
+            d.min(std::f64::consts::TAU - d) > 0.6
+        };
+        if chosen.iter().all(apart) {
+            chosen.push(offset);
+        }
+        if chosen.len() >= 6 {
+            break;
+        }
+    }
+    chosen
 }
 
 /// Sensor dust found on a photograph, as spots with their sources.
@@ -392,6 +412,12 @@ pub fn find_dust(image: &ImageBuf, sensitivity: f64) -> Vec<Spot> {
                 if d > -floor || t > texture_limit || -d < contrast * t.max(0.004) {
                     continue;
                 }
+                // Gravel, leaves and grass are full of small dark places: a place in a busy
+                // stretch must stand out from the whole stretch, not only its own ring.
+                let (_, wide) = integral.ring(x, y, surround, surround * 3);
+                if wide > texture_limit * 1.5 || -d < contrast * 0.75 * wide {
+                    continue;
+                }
                 // The darkest point of its neighbourhood only.
                 let reach = core as i64 + 1;
                 let mut lowest = true;
@@ -403,7 +429,9 @@ pub fn find_dust(image: &ImageBuf, sensitivity: f64) -> Vec<Spot> {
                         }
                     }
                 }
-                if lowest {
+                // Dust on the sensor is a shadow: it darkens every colour alike. A pebble or a
+                // seed has a colour of its own.
+                if lowest && colourless(&small, x, y, core, surround) {
                     found.push((x as f64 + 0.5, y as f64 + 0.5, core as f64 * 1.8, d));
                 }
             }
@@ -436,9 +464,50 @@ pub fn find_dust(image: &ImageBuf, sensitivity: f64) -> Vec<Spot> {
         .collect()
 }
 
+/// The place (`x`, `y`) is as much darker in red, green and blue than the ring
+/// round it (between `core` × 2 and `surround`): a shadow, not a thing.
+fn colourless(image: &ImageBuf, x: usize, y: usize, core: usize, surround: usize) -> bool {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let mut inner = [0.0f64; 3];
+    let mut outer = [0.0f64; 3];
+    let (mut n_inner, mut n_outer) = (0.0, 0.0);
+    let reach = surround as i64;
+    for j in -reach..=reach {
+        for i in -reach..=reach {
+            let (px, py) = (x as i64 + i, y as i64 + j);
+            if px < 0 || py < 0 || px >= w as i64 || py >= h as i64 {
+                continue;
+            }
+            let near = i.abs().max(j.abs());
+            let (sum, n) = if near <= core as i64 {
+                (&mut inner, &mut n_inner)
+            } else if near > core as i64 * 2 {
+                (&mut outer, &mut n_outer)
+            } else {
+                continue;
+            };
+            let p = (py as usize * w + px as usize) * 3;
+            for c in 0..3 {
+                sum[c] += image.data[p + c] as f64;
+            }
+            *n += 1.0;
+        }
+    }
+    if n_inner == 0.0 || n_outer == 0.0 {
+        return false;
+    }
+    // Each colour's darkening, as a log ratio; a shadow darkens them within a
+    // third of each other (lenses and sensors aren't quite neutral).
+    let depth: Vec<f64> = (0..3)
+        .map(|c| ((inner[c] / n_inner).max(1e-5) / (outer[c] / n_outer).max(1e-5)).ln())
+        .collect();
+    let mean = depth.iter().sum::<f64>() / 3.0;
+    mean < 0.0 && depth.iter().all(|d| (d - mean).abs() <= 0.35 * mean.abs() + 0.01)
+}
+
 /// The source for one spot at (`x`, `y`) of `radius` (the spot's units),
-/// as the frame's fractions.
-pub fn find_source(image: &ImageBuf, x: f64, y: f64, radius: f64, end: Option<[f64; 2]>) -> [f64; 2] {
+/// as the frame's fractions: the best, or for `variant` 1, 2… the next ones.
+pub fn find_source(image: &ImageBuf, x: f64, y: f64, radius: f64, end: Option<[f64; 2]>, variant: usize) -> [f64; 2] {
     let long = image.width.max(image.height) as f64;
     let r = (radius * long).max(1.0);
     let factor = (r / 6.0).floor().max(1.0) as usize;
@@ -446,7 +515,9 @@ pub fn find_source(image: &ImageBuf, x: f64, y: f64, radius: f64, end: Option<[f
     let luma = Luma::of(&small);
     let (w, h) = (luma.width as f64, luma.height as f64);
     let centre = [x * w, y * h];
-    let offset = search_source(&luma, centre, end.map(|e| [e[0] * w, e[1] * h]), r / factor as f64);
+    let r = r / factor as f64;
+    let sources = search_sources(&luma, centre, end.map(|e| [e[0] * w, e[1] * h]), r);
+    let offset = if sources.is_empty() { [r * 2.6, 0.0] } else { sources[variant % sources.len()] };
     [x + offset[0] / w, y + offset[1] / h]
 }
 
@@ -600,5 +671,33 @@ mod tests {
         assert!(s.found && s.source.is_some());
         let clean = sky_with_speck(1200, 800, (-100.0, -100.0), 6.0);
         assert!(find_dust(&clean, 100.0).is_empty());
+    }
+
+    /// A thing with a colour of its own (a red berry on the sky) isn't dust, and
+    /// neither are the dark places of a stretch of gravel.
+    #[test]
+    fn find_dust_passes_over_coloured_things_and_gravel() {
+        let mut image = sky_with_speck(1200, 800, (-100.0, -100.0), 6.0);
+        let w = 1200usize;
+        for y in 0..800usize {
+            for x in 0..w {
+                let p = (y * w + x) * 3;
+                let (dx, dy) = (x as f64 + 0.5 - 300.0, y as f64 + 0.5 - 300.0);
+                // The berry: green and blue taken away, red kept.
+                let berry = (-(dx * dx + dy * dy) / 40.0).exp();
+                image.data[p + 1] = (image.data[p + 1] as f64 * (1.0 - 0.6 * berry)) as _;
+                image.data[p + 2] = (image.data[p + 2] as f64 * (1.0 - 0.6 * berry)) as _;
+                // The gravel: the bottom third, dark and light grains everywhere.
+                if y > 540 {
+                    let grain = ((x * 7919 + y * 104729) % 97) as f64 / 97.0;
+                    let k = 0.55 + 0.9 * grain * grain;
+                    for c in 0..3 {
+                        image.data[p + c] = (image.data[p + c] as f64 * k) as _;
+                    }
+                }
+            }
+        }
+        let spots = find_dust(&image, 70.0);
+        assert!(spots.is_empty(), "{spots:?}");
     }
 }

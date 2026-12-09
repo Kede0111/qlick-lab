@@ -103,6 +103,24 @@ fn a_burn_rolls_down_to_paper_black_and_a_dodge_up_to_paper_white() {
     assert!(levels[6] < 0.06 && levels[0] > 0.6, "{levels:?}");
 }
 
+/// A harder filter over the whole print spreads its tones about mid grey, a softer one gathers them.
+#[test]
+fn a_harder_grade_spreads_the_tones_and_a_softer_one_gathers_them() {
+    let spread = |grade: f64| {
+        let mut params = base();
+        params.dodge_burn.masks = vec![Mask { grade, ..card(0.0, 1.5) }];
+        let out = pipeline(params).process(image(48, 32), &CpuBackend);
+        (luminance(&out, 6, 16), luminance(&out, 22, 16), luminance(&out, 46, 16))
+    };
+    let (dark, mid, light) = spread(0.0);
+    let (hard_dark, hard_mid, hard_light) = spread(2.0);
+    let (soft_dark, _, soft_light) = spread(-2.0);
+    assert!(hard_dark < dark && hard_light > light, "{dark} {light} → {hard_dark} {hard_light}");
+    assert!(soft_dark > dark && soft_light < light, "{dark} {light} → {soft_dark} {soft_light}");
+    // Mid grey moves least.
+    assert!((hard_mid - mid).abs() < (hard_dark - dark).abs().max((hard_light - light).abs()));
+}
+
 #[test]
 fn half_a_burn_leaves_the_other_half() {
     let plain = pipeline(base()).process(image(64, 32), &CpuBackend);
@@ -146,6 +164,7 @@ fn dodging_and_spotting_on_the_gpu_match_the_cpu() {
     params.dodge_burn.masks = vec![
         Mask { kind: MaskKind::Wand, points: vec![[0.3, 0.5]], radii: [0.2, 0.1], angle: 30.0, stops: -1.0, height: 0.03, ..Mask::default() },
         Mask { kind: MaskKind::Gradient, points: vec![[0.5, 0.0], [0.5, 0.6]], stops: 0.7, ..Mask::default() },
+        Mask { kind: MaskKind::Wand, points: vec![[0.75, 0.6]], radii: [0.2, 0.2], stops: 0.3, grade: 1.5, height: 0.02, ..Mask::default() },
     ];
     params.spotting.spots = vec![Spot { x: 0.7, y: 0.4, radius: 0.04, source: Some([0.6, 0.4]), ..Spot::default() }];
     let pipe = pipeline(params);

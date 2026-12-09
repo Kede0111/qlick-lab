@@ -134,6 +134,9 @@ enum Command {
         radius: f64,
         #[serde(default)]
         end: Option<[f64; 2]>,
+        /// 0 for the best source, 1, 2… for the next ones.
+        #[serde(default)]
+        variant: usize,
     },
     /// Qlick Lab: the sensor dust on the photograph as read, as spots with
     /// their sources: `{"spots": [...]}`. `sensitivity` 0 to 100.
@@ -1346,10 +1349,10 @@ impl Session {
                 .context("No white balance makes that point neutral")?;
                 Ok(json!({"temperature": temperature, "tint": tint}))
             }
-            Command::FindSpotSource { input, source_generation, params, x, y, radius, end } => {
+            Command::FindSpotSource { input, source_generation, params, x, y, radius, end, variant } => {
                 ensure!(x.is_finite() && y.is_finite() && radius.is_finite() && radius > 0.0, "Choose a place on the photograph");
                 let image = self.spotting_source(&input, source_generation, &params)?;
-                let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end);
+                let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end, variant);
                 Ok(json!({"source": source}))
             }
             Command::FindDust { input, source_generation, params, sensitivity } => {

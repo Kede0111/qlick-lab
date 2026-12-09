@@ -1739,6 +1739,8 @@ impl WgpuBackend {
                 frame_height: u32,
                 left: u32,
                 top: u32,
+                graded: u32,
+                _pad: [u32; 3],
             }
             let params_buf = mk_uniform(
                 "print_local_params",
@@ -1751,15 +1753,22 @@ impl WgpuBackend {
                     frame_height: local.frame_height.max(1),
                     left: local.left,
                     top: local.top,
+                    graded: u32::from(local.contrast.len() == local.gain.len()),
+                    _pad: [0; 3],
                 }),
             );
             let gain_buf = mk_storage("print_local_gain", bytemuck::cast_slice(local.gain));
+            // Without grades the gains stand in for the contrast: the shader doesn't read it.
+            let graded = local.contrast.len() == local.gain.len();
+            let contrast_buf =
+                mk_storage("print_local_contrast", bytemuck::cast_slice(if graded { local.contrast } else { &local.gain[..1] }));
             let pipe = self.cached_pipeline(
                 include_str!("../../spektrafilm-shaders/wgsl/print_local.wgsl"),
                 &[
                     wgpu::BufferBindingType::Uniform,
                     wgpu::BufferBindingType::Storage { read_only: true },
                     wgpu::BufferBindingType::Storage { read_only: false },
+                    wgpu::BufferBindingType::Storage { read_only: true },
                 ],
             );
             let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1769,9 +1778,10 @@ impl WgpuBackend {
                     wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 1, resource: gain_buf.as_entire_binding() },
                     wgpu::BindGroupEntry { binding: 2, resource: buf_b.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 3, resource: contrast_buf.as_entire_binding() },
                 ],
             });
-            (pipe, bg, params_buf, gain_buf)
+            (pipe, bg, params_buf, (gain_buf, contrast_buf))
         });
         let bg_scan = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bg_scan"),
@@ -7162,6 +7172,7 @@ mod film_cache_tests {
             ("dodge and burn", |p| {
                 p.print_local = Some(crate::PrintLocalGpu {
                     gain: leak(vec![1.0f32, 2.0, 1.0, 0.5]).as_slice(),
+                    contrast: leak(vec![1.0f32, 1.5, 1.0, 0.8]).as_slice(),
                     map_width: 2,
                     map_height: 2,
                     frame_width: 4,

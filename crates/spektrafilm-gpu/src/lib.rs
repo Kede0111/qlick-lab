@@ -254,6 +254,9 @@ pub enum ChainResult {
 pub struct PrintLocalGpu<'a> {
     /// Row by row from the top left.
     pub gain: &'a [f32],
+    /// The power the exposure is raised to about mid grey (the masks'
+    /// grades), as `gain`; empty when no mask changes the grade.
+    pub contrast: &'a [f32],
     pub map_width: u32,
     pub map_height: u32,
     /// The whole frame's size, and the image's first pixel in it.

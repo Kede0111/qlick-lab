@@ -38,6 +38,12 @@ import XCTest
         XCTAssertEqual(mask.words, "Dodge ½ stop")
         mask.stops = 2
         XCTAssertEqual(mask.words, "Burn 2 stops")
+        mask.grade = 1.5
+        XCTAssertEqual(mask.words, "Burn 2 stops, Grade +1½")
+        mask.stops = 0; mask.grade = -0.5
+        XCTAssertEqual(mask.words, "Grade −½")
+        // A mask saved before grades reads none.
+        XCTAssertEqual(JSONValue.object(["kind": .string("card")]).decoded(LabMask.self)?.grade, 0)
     }
 
     /// The saved lists are kept whatever their length; the defaults are empty.

@@ -1895,6 +1895,7 @@ impl Pipeline {
         let local_map = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, frame_size.0, frame_size.1);
         let print_local = local_map.as_ref().map(|map| spektrafilm_gpu::PrintLocalGpu {
             gain: &map.gain,
+            contrast: &map.contrast,
             map_width: map.width,
             map_height: map.height,
             frame_width: frame_size.0,

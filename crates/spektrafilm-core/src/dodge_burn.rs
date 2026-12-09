@@ -8,6 +8,11 @@
 //! applied, so a burn rolls down the paper's curve to its black and a dodge
 //! up to its white, as on real paper.
 //!
+//! A mask can also print through a harder or softer filter (`grade`), as a
+//! printer burns a sky in at a high grade on variable-contrast paper: the
+//! paper's exposure is raised to a power about the frame's mid grey, which
+//! steepens or flattens the tones under the mask on the paper's own curve.
+//!
 //! The masks are rasterised once per render, here, on a small map of the
 //! whole frame (its long side [`MAP_LONG_SIDE`] cells), sampled bilinearly at
 //! every pixel. The same map serves the preview, the export and any size in
@@ -22,6 +27,11 @@ use serde::{Deserialize, Serialize};
 pub const MAP_LONG_SIDE: u32 = 1024;
 /// The largest exposure change a mask makes, in stops either way.
 pub const MAX_STOPS: f64 = 4.0;
+/// The largest grade change a mask makes, in paper grades either way.
+pub const MAX_GRADE: f64 = 3.0;
+/// Paper grades that double the print's contrast: from grade 0 to grade 5 a
+/// variable-contrast paper's exposure range shrinks about four times.
+pub const GRADES_PER_DOUBLING: f64 = 2.5;
 /// The softest edge, as a blur's sigma in fractions of the long side.
 pub const MAX_HEIGHT: f64 = 0.25;
 
@@ -61,6 +71,9 @@ pub struct Mask {
     pub angle: f64,
     /// The exposure under the mask, in stops: more is a burn (darker), less a dodge.
     pub stops: f64,
+    /// The filter under the mask, in paper grades from the print's: more is
+    /// harder (more contrast), less softer.
+    pub grade: f64,
     /// How high the card is held over the paper: the softness of its edge,
     /// as a blur's sigma in fractions of the long side.
     pub height: f64,
@@ -79,6 +92,7 @@ impl Default for Mask {
             radii: [0.1, 0.1],
             angle: 0.0,
             stops: 0.0,
+            grade: 0.0,
             height: 0.01,
             invert: false,
             enabled: true,
@@ -103,7 +117,9 @@ impl DodgeBurnParams {
 impl Mask {
     /// The mask changes the print.
     fn acts(&self) -> bool {
-        self.enabled && self.stops.is_finite() && self.stops != 0.0 && self.drawn()
+        let stops = self.stops.is_finite() && self.stops != 0.0;
+        let grade = self.grade.is_finite() && self.grade != 0.0;
+        self.enabled && (stops || grade) && self.drawn()
     }
 
     fn drawn(&self) -> bool {
@@ -140,6 +156,9 @@ pub struct ExposureMap {
     pub height: u32,
     /// Row by row from the top left: the multiplier at each cell's centre.
     pub gain: Vec<f32>,
+    /// The power the exposure is raised to about mid grey, as `gain`; empty
+    /// when no mask changes the grade.
+    pub contrast: Vec<f32>,
 }
 
 impl ExposureMap {
@@ -153,24 +172,59 @@ impl ExposureMap {
         let n = (width * height) as usize;
         let mut log2_gain = vec![0.0f32; n];
         let mut coverage = vec![0.0f32; n];
+        let graded = params.masks.iter().any(|m| m.acts() && m.grade.is_finite() && m.grade != 0.0);
+        let mut log2_contrast = if graded { vec![0.0f32; n] } else { Vec::new() };
         let grid = Grid { width: width as usize, height: height as usize };
         for mask in params.masks.iter().filter(|m| m.acts()) {
             coverage.iter_mut().for_each(|v| *v = 0.0);
             grid.rasterise(mask, &mut coverage);
-            let stops = mask.stops.clamp(-MAX_STOPS, MAX_STOPS) as f32;
+            let invert = mask.invert;
+            coverage.iter_mut().for_each(|c| *c = (if invert { 1.0 - *c } else { *c }).clamp(0.0, 1.0));
+            let stops = if mask.stops.is_finite() { mask.stops.clamp(-MAX_STOPS, MAX_STOPS) as f32 } else { 0.0 };
             for (out, &c) in log2_gain.iter_mut().zip(&coverage) {
-                let c = if mask.invert { 1.0 - c } else { c };
-                *out += stops * c.clamp(0.0, 1.0);
+                *out += stops * c;
+            }
+            if graded && mask.grade.is_finite() && mask.grade != 0.0 {
+                let doublings = (mask.grade.clamp(-MAX_GRADE, MAX_GRADE) / GRADES_PER_DOUBLING) as f32;
+                for (out, &c) in log2_contrast.iter_mut().zip(&coverage) {
+                    *out += doublings * c;
+                }
             }
         }
-        Some(Self { width, height, gain: log2_gain.into_iter().map(f32::exp2).collect() })
+        Some(Self {
+            width,
+            height,
+            gain: log2_gain.into_iter().map(f32::exp2).collect(),
+            contrast: log2_contrast.into_iter().map(f32::exp2).collect(),
+        })
     }
 
     /// The multiplier at a frame pixel's centre, of a frame of `frame` pixels.
     pub fn sample(&self, x: f64, y: f64, frame: (u32, u32)) -> f64 {
         let columns = self.axis(x, frame.0, self.width);
         let rows = self.axis(y, frame.1, self.height);
-        self.at(columns, rows)
+        self.at(&self.gain, columns, rows)
+    }
+
+    /// The grade's power at a frame pixel's centre, as [`Self::sample`]; 1 without grades.
+    pub fn sample_contrast(&self, x: f64, y: f64, frame: (u32, u32)) -> f64 {
+        if self.contrast.is_empty() {
+            return 1.0;
+        }
+        let columns = self.axis(x, frame.0, self.width);
+        let rows = self.axis(y, frame.1, self.height);
+        self.at(&self.contrast, columns, rows)
+    }
+
+    /// Any mask changes the grade.
+    pub fn graded(&self) -> bool {
+        !self.contrast.is_empty()
+    }
+
+    /// The paper's exposure `raw` (mid grey at 1) at a frame pixel, through the
+    /// masks: raised to the grade's power, then times the dodge or burn.
+    pub fn expose(raw: f64, gain: f64, contrast: f64) -> f64 {
+        if contrast == 1.0 { raw * gain } else { raw.max(0.0).powf(contrast) * gain }
     }
 
     /// Where a pixel's centre falls on the map along one axis: the cell
@@ -182,9 +236,9 @@ impl ExposureMap {
         (low, high, at - low as f64)
     }
 
-    fn at(&self, (x0, x1, fx): (usize, usize, f64), (y0, y1, fy): (usize, usize, f64)) -> f64 {
+    fn at(&self, plane: &[f32], (x0, x1, fx): (usize, usize, f64), (y0, y1, fy): (usize, usize, f64)) -> f64 {
         let w = self.width as usize;
-        let g = |x: usize, y: usize| self.gain[y * w + x] as f64;
+        let g = |x: usize, y: usize| plane[y * w + x] as f64;
         let top = g(x0, y0) + (g(x1, y0) - g(x0, y0)) * fx;
         let bottom = g(x0, y1) + (g(x1, y1) - g(x0, y1)) * fx;
         top + (bottom - top) * fy
@@ -210,7 +264,15 @@ impl MapSampler<'_> {
     /// The multiplier at the image's pixel (`x`, `y`).
     pub fn gain(&self, x: usize, y: usize) -> f64 {
         let rows = self.map.axis((self.top as usize + y) as f64, self.frame_height, self.map.height);
-        self.map.at(self.columns[x], rows)
+        self.map.at(&self.map.gain, self.columns[x], rows)
+    }
+
+    /// The multiplier and the grade's power at the image's pixel (`x`, `y`).
+    pub fn local(&self, x: usize, y: usize) -> (f64, f64) {
+        let rows = self.map.axis((self.top as usize + y) as f64, self.frame_height, self.map.height);
+        let gain = self.map.at(&self.map.gain, self.columns[x], rows);
+        let contrast = if self.map.contrast.is_empty() { 1.0 } else { self.map.at(&self.map.contrast, self.columns[x], rows) };
+        (gain, contrast)
     }
 }
 
