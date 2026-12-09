@@ -1064,21 +1064,30 @@ struct AdjustmentInspector: View {
             InspectorTabs(model: model, tab: $tab)
                 // Output's settings are in Print now.
                 .onAppear { if tab == .output { tab = .prep } else if tab == .effects { tab = .lab } }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    StockPicker(model: model).padding(.top, 10)
-                    switch tab {
-                    case .prep: prep
-                    case .lab: lab
-                    case .effects: lab
-                    case .output: prep
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        StockPicker(model: model).padding(.top, 10)
+                        switch tab {
+                        case .prep: prep
+                        case .lab: lab
+                        case .effects: lab
+                        case .output: prep
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Develop's sections fold and open by their heads.
+                    .environment(\.inkFoldPanel, "develop")
+                }
+                .scrollIndicators(.automatic)
+                // A retouching tool taken brings its section into view, after its tab is shown.
+                .onChange(of: model.retouch.tool) { _, tool in
+                    guard let tool else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(tool, anchor: .top) }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Develop's sections fold and open by their heads.
-                .environment(\.inkFoldPanel, "develop")
             }
-            .scrollIndicators(.automatic)
             ResetEditsBar(model: model)
         }
         .disabled(!model.hasCatalog)
@@ -1120,6 +1129,8 @@ struct AdjustmentInspector: View {
         controlSection("Color", prepColorControls)
         ColorMixerSection(model: model)
         controlSection("Detail", prepDetailControls)
+        // Mended before the film, so its grain covers the repair.
+        SpottingSection(model: model).id(RetouchTool.spotting)
         // The curve, where it is looked for.
         CurveSection(model: model)
         // How the file is read; set once per photograph.
@@ -1222,6 +1233,8 @@ struct AdjustmentInspector: View {
             modules(.print, ruledFirst: scanSwitch || printTime, skipped: scanning)
             if !scanning { moreLine(.print, loose: ["Scan film directly"]) }
         }
+        // At the enlarger: only with a print.
+        if !scanning { DodgeBurnSection(model: model).id(RetouchTool.dodgeBurn) }
         // The output colour space and its curve are chosen in Print (`PrintColourSection`).
         InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
             modules(.scan, ruledFirst: false)

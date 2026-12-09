@@ -188,7 +188,8 @@ extension EditorModel {
     /// else re-renders.
     func replaceState(_ next: EditState) {
         guard !closing else { return }
-        let next = withPreferences(next)
+        // The edges burn follows the crop, whatever changed it.
+        let next = withPreferences(next).edgesOnPrint(frame: imageSize)
         let render = next.rendered != state.rendered
         // The enlarged tile was of the edit before.
         if render { trialImage = nil }

@@ -247,6 +247,22 @@ pub enum ChainResult {
     Rgba8 { width: u32, height: u32, rgba: Vec<u8> },
 }
 
+/// Qlick Lab: the dodges and burns of the print ([`FilmChainParams::print_local`]):
+/// a small map of multipliers over the whole frame, sampled bilinearly at
+/// each pixel's centre.
+#[derive(Debug, Clone, Copy)]
+pub struct PrintLocalGpu<'a> {
+    /// Row by row from the top left.
+    pub gain: &'a [f32],
+    pub map_width: u32,
+    pub map_height: u32,
+    /// The whole frame's size, and the image's first pixel in it.
+    pub frame_width: u32,
+    pub frame_height: u32,
+    pub left: u32,
+    pub top: u32,
+}
+
 /// Qlick Lab: where a film chain's image lies in the frame it is a part of
 /// ([`FilmChainParams::window`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -351,6 +367,10 @@ pub struct FilmChainParams<'a> {
     /// offset added to the print's three dye layers after its curves, read
     /// from their mean. `None` leaves the print as it is.
     pub print_tone: Option<PrintToneGpu<'a>>,
+    /// Qlick Lab: dodging and burning, a multiplier of the paper's exposure
+    /// over the frame, applied on the print's log exposure right after the
+    /// enlarger's spectral pass. `None` leaves the print as it is.
+    pub print_local: Option<PrintLocalGpu<'a>>,
     /// Whether the final output should be sRGB-encoded (unclipped). The
     /// pipeline sets it only when the output space's curve is sRGB's and
     /// encodes other curves on the CPU.

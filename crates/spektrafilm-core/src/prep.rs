@@ -142,6 +142,7 @@ pub struct PreparedKey {
     autoexposure_ev: u64,
     exposure_compensation_ev: u32,
     prep: Vec<u32>,
+    spotting: crate::spotting::SpottingParams,
 }
 
 impl PreparedKey {
@@ -163,6 +164,7 @@ impl PreparedKey {
             .chain(p.mixer_luminance)
             .map(f32::to_bits)
             .collect(),
+            spotting: params.spotting.clone(),
         }
     }
 }

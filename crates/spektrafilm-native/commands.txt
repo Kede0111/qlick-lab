@@ -11,6 +11,8 @@ preview_colour_space
 prepare_balance
 make_proxy
 pick_balance
+find_spot_source
+find_dust
 place_exposure
 render
 thumbnail

@@ -3,7 +3,7 @@ import Foundation
 /// The parts of a photograph's edits that Copy Edits… offers, and how a
 /// parameter path falls into them.
 enum EditGroup: String, CaseIterable, Codable, Sendable {
-    case filmAndPaper, prep, lab, border, output, cropAndRotation, file
+    case filmAndPaper, prep, lab, border, output, cropAndRotation, file, spotting, dodgeBurn
 
     var title: String {
         switch self {
@@ -14,6 +14,8 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         case .output: "Image size and output"
         case .cropAndRotation: "Crop and rotation"
         case .file: "Lens correction and input interpretation"
+        case .spotting: "Spotting"
+        case .dodgeBurn: "Dodge & burn"
         }
     }
 
@@ -37,6 +39,9 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         switch section {
         case "io": io[key] ?? .file
         case "prep", "post": .prep
+        // Each photograph's own: copied only when asked for.
+        case "spotting": .spotting
+        case "dodge_burn": .dodgeBurn
         case "camera" where exposureKeys.contains(key): .prep
         // Develop's tone on the print goes with Prep's tone.
         case "print_render" where key == "tone": .prep

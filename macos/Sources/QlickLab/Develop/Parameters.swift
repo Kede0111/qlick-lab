@@ -61,6 +61,9 @@ enum JSONValue: Codable, Equatable, Sendable {
     var string: String { if case .string(let v) = self { return v }; return "" }
     var array: [JSONValue] { if case .array(let v) = self { return v }; return [] }
 
+    /// The parameters that are lists of any length, empty by default.
+    static let freeLists: Set<String> = ["spotting.spots", "dodge_burn.masks"]
+
     /// Keep new engine defaults, restore known fields, and discard removed fields.
     /// A saved `null` stays where `nullable` (the catalog's `nullable_paths`,
     /// `[*]` for every element) says it is a value, such as an infinite
@@ -75,6 +78,8 @@ enum JSONValue: Codable, Equatable, Sendable {
                 result[key] = fallback.restoring(value, nullable: nullable, at: path.isEmpty ? key : "\(path).\(key)")
             }
             return .object(result)
+        // Lists the edit grows (spots, dodges and burns): taken as saved; the engine reads each entry's defaults.
+        case (.array, .array) where Self.freeLists.contains(path): return saved
         case (.array(let defaults), .array(let values)) where defaults.count == values.count:
             return .array(zip(defaults, values).map { $0.restoring($1, nullable: nullable, at: "\(path)[*]") })
         case (.number, .number), (.bool, .bool), (.string, .string), (.null, _): return saved

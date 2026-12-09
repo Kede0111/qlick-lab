@@ -16,6 +16,7 @@ extension EditorModel {
     /// Shows the whole developed photograph, without the border, to crop it.
     func beginCrop() {
         guard !cropping, image != nil, imageSize != .zero else { return }
+        retouch.tool = nil
         holdOriginal(false)
         holdUpsideDown(false)
         // Its tools are in the inspector and the status line.

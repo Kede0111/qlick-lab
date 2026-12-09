@@ -599,7 +599,9 @@ struct CanvasArea: View {
                       upsideDown: model.upsideDown, settled: model.original != nil || model.showsSettledFrame,
                       detail: image === model.image ? model.shownDetail.map { ($0.image, $0.rect) }
                           : image === model.original ? model.shownOriginalDetail.map { ($0.image, $0.rect) } : nil,
-                      doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) })
+                      doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) },
+                      // The marks stay off while the original is held up.
+                      overlay: model.original == nil ? model.retouch.overlay(masks: model.masks, spots: model.spots) : nil)
     }
 }
 

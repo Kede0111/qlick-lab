@@ -421,6 +421,7 @@ fn film_side_signature(p: &crate::FilmChainParams<'_>, image_name: &[u8], diffus
         enlarger_diffusion: _,
         print_exposure_scale: _,
         print_tone: _,
+        print_local: _,
         output_cctf_encoding: _,
         output_encode_matrix: _,
         window,
@@ -1725,6 +1726,53 @@ impl WgpuBackend {
             });
             (pipe, bg, params_buf, offsets_buf)
         });
+        // Qlick Lab: dodging and burning, on the print's log exposure (buf_b).
+        let print_local_pass = p.print_local.filter(|l| !p.scan_film && !l.gain.is_empty()).map(|local| {
+            #[repr(C)]
+            #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+            struct PrintLocalParams {
+                width: u32,
+                height: u32,
+                map_width: u32,
+                map_height: u32,
+                frame_width: u32,
+                frame_height: u32,
+                left: u32,
+                top: u32,
+            }
+            let params_buf = mk_uniform(
+                "print_local_params",
+                bytemuck::bytes_of(&PrintLocalParams {
+                    width: image.width,
+                    height: image.height,
+                    map_width: local.map_width,
+                    map_height: local.map_height,
+                    frame_width: local.frame_width.max(1),
+                    frame_height: local.frame_height.max(1),
+                    left: local.left,
+                    top: local.top,
+                }),
+            );
+            let gain_buf = mk_storage("print_local_gain", bytemuck::cast_slice(local.gain));
+            let pipe = self.cached_pipeline(
+                include_str!("../../spektrafilm-shaders/wgsl/print_local.wgsl"),
+                &[
+                    wgpu::BufferBindingType::Uniform,
+                    wgpu::BufferBindingType::Storage { read_only: true },
+                    wgpu::BufferBindingType::Storage { read_only: false },
+                ],
+            );
+            let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("bg_print_local"),
+                layout: &pipe.layout,
+                entries: &[
+                    wgpu::BindGroupEntry { binding: 0, resource: params_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 1, resource: gain_buf.as_entire_binding() },
+                    wgpu::BindGroupEntry { binding: 2, resource: buf_b.as_entire_binding() },
+                ],
+            });
+            (pipe, bg, params_buf, gain_buf)
+        });
         let bg_scan = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bg_scan"),
             layout: &scan_pipe.layout,
@@ -2067,6 +2115,11 @@ impl WgpuBackend {
             // 4. Print spectral: buf_a → buf_b (log_raw_print)
             dispatch(&mut encoder, &print_pipe, &bg_print, n_pixels);
             profiler.mark("print_spectral", &mut encoder);
+            // 4a. Dodging and burning, before the enlarger's diffusion as on the CPU.
+            if let Some((pipe, bg, _, _)) = print_local_pass.as_ref() {
+                dispatch(&mut encoder, pipe, bg, n_pixels);
+                profiler.mark("print_local", &mut encoder);
+            }
             if let (Some(l2l), Some(ds), Some(l2g)) = (
                 enlarger_log_to_linear_state.as_ref(),
                 enlarger_diffusion_state.as_ref(),
@@ -7023,6 +7076,7 @@ mod film_cache_tests {
             }),
             enlarger_diffusion: None,
             print_exposure_scale: 1.0,
+            print_local: None,
             print_tone: None,
             output_cctf_encoding: true,
             output_encode_matrix: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
@@ -7105,6 +7159,17 @@ mod film_cache_tests {
             ("print exposure", |p| p.print_normalization_factor = 1.6),
             ("print exposure scale", |p| p.print_exposure_scale = 1.2),
             ("print curves", |p| p.print_density_curves = leak(vec![[0.5; 3]; 5]).as_slice()),
+            ("dodge and burn", |p| {
+                p.print_local = Some(crate::PrintLocalGpu {
+                    gain: leak(vec![1.0f32, 2.0, 1.0, 0.5]).as_slice(),
+                    map_width: 2,
+                    map_height: 2,
+                    frame_width: 4,
+                    frame_height: 2,
+                    left: 0,
+                    top: 0,
+                })
+            }),
             ("print tone", |p| p.print_tone = Some(crate::PrintToneGpu { start: 0.1, end: 2.0, offsets: leak(vec![0.0, 0.1, 0.0]).as_slice() })),
             ("paper densities", |p| p.print_channel_density = leak(vec![[0.7; 3]; 81]).as_slice()),
             ("preflash", |p| p.preflash = [0.01; 3]),

@@ -191,6 +191,7 @@ extension EditorModel {
         original = nil; originalCache = nil; originalLoad?.cancel(); originalLoad = nil; holdingOriginal = false
         originalDetail = nil; originalDetailLoad?.cancel(); originalDetailLoad = nil
         sourceGeneration += 1
+        retouch.photographChanged()
         imageIsMask = false
         let generation = sourceGeneration
         customFilmFormat = false

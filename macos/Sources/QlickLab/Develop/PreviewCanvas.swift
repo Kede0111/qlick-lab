@@ -29,6 +29,8 @@ struct PreviewCanvas: NSViewRepresentable {
     var detail: (image: AnyObject, rect: CGRect)?
     /// A double-click on the photograph; true if it's zoomed from fitting.
     var doubleClick: ((_ zoomed: Bool) -> Void)?
+    /// What the spotting and dodge & burn tools draw over the photograph.
+    var overlay: RetouchOverlay?
 
     func makeNSView(context: Context) -> ImageScrollView {
         let scroll = ImageScrollView()
@@ -71,6 +73,7 @@ struct PreviewCanvas: NSViewRepresentable {
         photo.show(image, size: size, rotation: rotation, crop: crop, border: border, filmTexture: filmTexture, filmStrip: filmStrip)
         photo.turned = upsideDown
         photo.showDetail(detail?.image, rect: detail?.rect ?? .zero)
+        photo.showOverlay(overlay)
         if oldSize != documentSize {
             if commanded || scroll.fitting || oldSize.width == 0 {
                 photo.setFrameSize(documentSize)
@@ -86,6 +89,19 @@ struct PreviewCanvas: NSViewRepresentable {
             scroll.applyZoom()
         } else if oldSize != documentSize || recropped, scroll.fitting { scroll.applyZoom() }
     }
+}
+
+/// A tool that draws on the photograph (spotting, dodge and burn): it takes the
+/// canvas's clicks and drags, at points given as fractions of the whole
+/// photograph from its top left, before the crop and the turns (past its
+/// edges while dragging).
+@MainActor protocol CanvasMarking: AnyObject {
+    func markDown(at point: CGPoint, modifiers: NSEvent.ModifierFlags, clicks: Int)
+    func markDragged(to point: CGPoint, modifiers: NSEvent.ModifierFlags)
+    func markUp(at point: CGPoint)
+    /// The pointer over the photograph; nil off it.
+    func markMoved(to point: CGPoint?)
+    var markCursor: NSCursor { get }
 }
 
 /// How many screen pixels a pixel of the photograph covers at the canvas's
@@ -118,6 +134,8 @@ struct PreviewCanvas: NSViewRepresentable {
     var picking = false { didSet { if picking != oldValue { refreshCursor() } } }
     /// The eyedropper's click, as fractions of the whole photograph from its top left, before crop and turns.
     var picked: ((CGPoint) -> Void)?
+    /// The tool drawing on the photograph, if one is held.
+    weak var marking: CanvasMarking? { didSet { if marking !== oldValue { refreshCursor() } } }
     /// The photograph's right-click menu, for a click at `point` (the document's).
     var contextMenu: ((_ point: CGPoint) -> NSMenu?)?
     /// A room covers the canvas: its pointer isn't the photograph's.
@@ -255,6 +273,7 @@ final class ImageScrollView: NSScrollView {
         setMagnification(min(max(amount, minMagnification), maxMagnification), centeredAt: NSPoint(x: size.width / 2, y: size.height / 2))
         reportGeometry()
         photograph?.refreshSharp()
+        photograph?.refreshOverlayLines()
     }
     /// Every scroll and zoom, gestures included, moves the clip view's bounds.
     weak var canvasScale: CanvasScale?
@@ -264,6 +283,7 @@ final class ImageScrollView: NSScrollView {
         if magnification != reportedMagnification { reportedMagnification = magnification; canvasScale?.changed?() }
         canvasScale?.moved?()
         photograph?.refreshSharp()
+        photograph?.refreshOverlayLines()
     }
 
     // Written on the main actor; read once more by deinit, when nothing else holds the object.
@@ -416,6 +436,9 @@ final class PhotographView: NSView {
     /// own layer, so the crop, the straightening and the turns carry it.
     private let detail = CALayer()
     private var detailRect = CGRect.zero
+    /// Over the photograph, in its own layer: what the spotting and dodge & burn tools draw.
+    private let marks = CALayer()
+    private var overlay: RetouchOverlay?
     private var borderLayers: BorderLayers!
     private var image: AnyObject?
     private var size = CGSize.zero
@@ -455,10 +478,15 @@ final class PhotographView: NSView {
         detail.isHidden = true
         let none = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "transform": NSNull(), "hidden": NSNull()]
         photo.actions = none; clip.actions = none; turn.actions = none; sharp.actions = none; detail.actions = none
+        marks.actions = none
         clip.masksToBounds = true
         photo.addSublayer(detail)
+        // The raking light is a filter on the photograph's layers.
+        layerUsesCoreImageFilters = true
         clip.addSublayer(photo)
         clip.addSublayer(sharp)
+        // Over the resampled photograph too, laid as the photograph is (`placeMarks`).
+        clip.addSublayer(marks)
         turn.addSublayer(clip)
         layer?.addSublayer(turn)
         borderLayers = BorderLayers(in: turn, around: clip)
@@ -486,6 +514,107 @@ final class PhotographView: NSView {
         placeDetail()
         CATransaction.commit()
     }
+    // MARK: The tools' marks
+
+    /// Draws `overlay` over the photograph, or nothing.
+    func showOverlay(_ overlay: RetouchOverlay?) {
+        guard overlay != self.overlay else { return }
+        let raking = overlay?.raking ?? false
+        if raking != (self.overlay?.raking ?? false) { setRaking(raking) }
+        self.overlay = overlay
+        drawOverlay()
+    }
+
+    /// Lines keep their width on screen at any zoom.
+    func refreshOverlayLines() {
+        guard overlay != nil else { return }
+        drawOverlay()
+    }
+
+    private var pointSize: CGFloat {
+        let magnification = enclosingScrollView?.magnification ?? 1
+        return 1 / max(magnification, 0.001)
+    }
+
+    private func drawOverlay() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        defer { CATransaction.commit() }
+        marks.sublayers = nil
+        placeMarks()
+        guard let overlay, size.width > 0, size.height > 0 else { return }
+        let unit = pointSize, long = max(size.width, size.height)
+        let red = Theme.NS.accent
+        func place(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * size.width, y: (1 - p.y) * size.height) }
+        for path in overlay.paths where path.points.count >= 1 {
+            let cg = CGMutablePath()
+            cg.addLines(between: path.points.map(place))
+            if path.closed { cg.closeSubpath() }
+            let colour: NSColor = switch path.ink {
+            case .selected: red
+            case .draft: red
+            case .outline: NSColor(white: 1, alpha: 0.75)
+            case .source: NSColor(white: 1, alpha: 0.9)
+            case .found: NSColor(white: 0.85, alpha: 0.7)
+            case .brush: NSColor(white: 1, alpha: 0.85)
+            }
+            if let thickness = path.thickness {
+                // A stroke as wide as the hand made it: the safelight over it.
+                let band = CAShapeLayer()
+                band.path = cg
+                band.fillColor = nil
+                band.strokeColor = red.withAlphaComponent(path.ink == .selected ? 0.38 : 0.2).cgColor
+                band.lineWidth = max(thickness * long, unit)
+                band.lineCap = .round; band.lineJoin = .round
+                marks.addSublayer(band)
+            }
+            // A dark edge under every line, so it reads on a light photograph too.
+            for (width, stroke) in [(3.0 * unit, NSColor(white: 0, alpha: 0.45)), (1.25 * unit, colour)] {
+                let line = CAShapeLayer()
+                line.path = cg
+                line.fillColor = path.fill && stroke == colour ? red.withAlphaComponent(0.12).cgColor : nil
+                line.strokeColor = stroke.cgColor
+                line.lineWidth = width
+                line.lineJoin = .round; line.lineCap = .round
+                if path.dashed { line.lineDashPattern = [NSNumber(value: Double(5 * unit)), NSNumber(value: Double(4 * unit))] }
+                marks.addSublayer(line)
+            }
+        }
+        for handle in overlay.handles {
+            let dot = CAShapeLayer()
+            let side = 7 * unit
+            let p = place(handle)
+            dot.path = CGPath(rect: CGRect(x: p.x - side / 2, y: p.y - side / 2, width: side, height: side), transform: nil)
+            dot.fillColor = NSColor.white.cgColor
+            dot.strokeColor = red.cgColor
+            dot.lineWidth = 1.5 * unit
+            marks.addSublayer(dot)
+        }
+    }
+
+    /// The marks' layer lies exactly over the photograph's: its size, place and straightening.
+    private func placeMarks() {
+        marks.bounds = photo.bounds
+        marks.position = photo.position
+        marks.setAffineTransform(photo.affineTransform())
+    }
+
+    /// The raking light: the photograph's tones pulled hard apart, without colour, so that a speck of dust in a
+    /// smooth sky stands out. Only the view changes.
+    private func setRaking(_ on: Bool) {
+        // On the photograph's layers only: the marks over them keep their red.
+        guard on else { photo.filters = nil; sharp.filters = nil; return }
+        func filters() -> [CIFilter] {
+            let sharpen = CIFilter(name: "CIUnsharpMask")
+            sharpen?.setValue(16.0, forKey: kCIInputRadiusKey)
+            sharpen?.setValue(2.5, forKey: kCIInputIntensityKey)
+            let flat = CIFilter(name: "CIColorControls")
+            flat?.setValue(0.0, forKey: kCIInputSaturationKey)
+            flat?.setValue(1.6, forKey: kCIInputContrastKey)
+            return [sharpen, flat].compactMap { $0 }
+        }
+        photo.filters = filters(); sharp.filters = filters()
+    }
+
     /// Layers are y-up: the rectangle's top-left origin flips.
     private func placeDetail() {
         detail.frame = CGRect(x: detailRect.minX, y: size.height - detailRect.maxY, width: detailRect.width, height: detailRect.height)
@@ -513,6 +642,7 @@ final class PhotographView: NSView {
         placeTurn()
         Self.layout(clip: clip, photo: photo, size: size, crop: crop, rotation: rotation, center: CGPoint(x: bounds.midX, y: bounds.midY))
         placeDetail()
+        placeMarks()
         borderLayers.layout(border, photo: displaySize, host: turn, texture: filmTexture, filmStrip: filmStrip)
         refreshSharp()
         CATransaction.commit()
@@ -709,6 +839,7 @@ final class PhotographView: NSView {
     private var loupeDown: CGPoint?
     /// The pointer for the tool: a magnifier in (−, with ⌥) for the zoom tool, the hand otherwise.
     var cursorNow: NSCursor {
+        if let marking = markingTool { return marking.markCursor }
         if picking { return Self.eyedropper }
         guard loupeOn else { return grabbing ? .closedHand : .openHand }
         if #available(macOS 15.0, *) { return NSEvent.modifierFlags.contains(.option) ? .zoomOut : .zoomIn }
@@ -747,6 +878,47 @@ final class PhotographView: NSView {
         guard let scale = (enclosingScrollView as? ImageScrollView)?.canvasScale else { return false }
         return scale.picking && !scale.spaceHeld
     }
+    /// The drawing tool, unless Space is held for the hand.
+    private var markingTool: CanvasMarking? {
+        guard let scale = (enclosingScrollView as? ImageScrollView)?.canvasScale, !scale.spaceHeld, !scale.covered else { return nil }
+        return scale.marking
+    }
+    /// A press of the drawing tool is under way.
+    private var markingDown = false
+
+    /// The window's point over a place on the whole photograph (fractions from its top left): `photoFraction`'s reverse.
+    func windowPoint(forFraction fraction: CGPoint) -> CGPoint? {
+        guard let layer, size.width > 0, size.height > 0 else { return nil }
+        let bounds = photo.bounds
+        let inPhoto = CGPoint(x: bounds.minX + fraction.x * bounds.width, y: bounds.minY + (1 - fraction.y) * bounds.height)
+        return convert(photo.convert(inPhoto, to: layer), to: nil)
+    }
+
+    /// Where `point` (the view's) falls on the whole photograph, as `photoFraction`, past its edges too.
+    func photoFractionAnywhere(at point: CGPoint) -> CGPoint? {
+        guard let layer, size.width > 0, size.height > 0 else { return nil }
+        let inPhoto = layer.convert(point, to: photo)
+        let bounds = photo.bounds
+        guard bounds.width > 0, bounds.height > 0 else { return nil }
+        return CGPoint(x: (inPhoto.x - bounds.minX) / bounds.width, y: 1 - (inPhoto.y - bounds.minY) / bounds.height)
+    }
+
+    private var tracking: NSTrackingArea?
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tracking = area
+    }
+    override func mouseMoved(with event: NSEvent) {
+        guard let marking = markingTool else { return super.mouseMoved(with: event) }
+        marking.markMoved(to: photoFraction(at: convert(event.locationInWindow, from: nil)))
+    }
+    override func mouseExited(with event: NSEvent) {
+        markingTool?.markMoved(to: nil)
+        super.mouseExited(with: event)
+    }
 
     /// Where `point` (the view's) falls on the whole photograph, as fractions of its width and height
     /// from its top left, before the crop and the turns; nil off it.
@@ -768,6 +940,13 @@ final class PhotographView: NSView {
     override func menu(for event: NSEvent) -> NSMenu? { enclosingScrollView?.menu(for: event) }
 
     override func mouseDown(with event: NSEvent) {
+        if let marking = markingTool {
+            guard let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) else { return }
+            markingDown = true
+            marking.markDown(at: point, modifiers: event.modifierFlags, clicks: event.clickCount)
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         if event.modifierFlags.contains(.shift), event.clickCount == 1, let scroll = enclosingScrollView as? ImageScrollView,
            !(scroll.canvasScale?.spaceHeld ?? false) {
             scrub = (event.locationInWindow.x, scroll.magnification, convert(event.locationInWindow, from: nil))
@@ -786,6 +965,14 @@ final class PhotographView: NSView {
         } else if !grabbing { grabbing = true; NSCursor.closedHand.push() }
     }
     override func mouseDragged(with event: NSEvent) {
+        if markingDown, let marking = markingTool {
+            if let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) {
+                marking.markDragged(to: point, modifiers: event.modifierFlags)
+            }
+            // Drawing near the edge of a zoomed view moves it along.
+            autoscroll(with: event)
+            return
+        }
         if let scrub, let scroll = enclosingScrollView as? ImageScrollView {
             // Twice as large every 120 points to the right, half every 120 to the left.
             let target = scrub.magnification * pow(2, (event.locationInWindow.x - scrub.x) / 120)
@@ -801,6 +988,14 @@ final class PhotographView: NSView {
         scroll.contentView.scroll(to: point); scroll.reflectScrolledClipView(scroll.contentView)
     }
     override func mouseUp(with event: NSEvent) {
+        if markingDown {
+            markingDown = false
+            if let marking = (enclosingScrollView as? ImageScrollView)?.canvasScale?.marking, let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) {
+                marking.markUp(at: point)
+            }
+            window?.invalidateCursorRects(for: self)
+            return
+        }
         if scrub != nil {
             scrub = nil
             NSCursor.pop()

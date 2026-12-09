@@ -350,7 +350,8 @@ final class SidecarFormatTests: XCTestCase {
         // Nor is the colour mixer: its lanes are zero, no change, so the engine's defaults stand in for them.
         // Nor are the film's headroom for Auto Exposure (stored with every new edit, false for those before) and Tone
         // on the print (its defaults are the scene's tone, as before it).
-        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
+        // Nor are the spots and the dodges and burns: empty lists, kept with the edit as stored values.
+        for path in ["spotting", "dodge_burn", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "camera.auto_exposure_headroom", "print_render.tone",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
                      "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] {

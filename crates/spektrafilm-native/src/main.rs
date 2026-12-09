@@ -120,6 +120,30 @@ enum Command {
         x: f64,
         y: f64,
     },
+    /// Qlick Lab: where a spot at (`x`, `y`) of `radius` is best mended from
+    /// (spotting, `spektrafilm_core::spotting`), on the photograph as read;
+    /// `end` makes it a line. Answers `{"source": [x, y]}`, fractions of the
+    /// frame as the spot's.
+    FindSpotSource {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        x: f64,
+        y: f64,
+        radius: f64,
+        #[serde(default)]
+        end: Option<[f64; 2]>,
+    },
+    /// Qlick Lab: the sensor dust on the photograph as read, as spots with
+    /// their sources: `{"spots": [...]}`. `sensitivity` 0 to 100.
+    FindDust {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        sensitivity: f64,
+    },
     /// Fit the graded exposure to an embedded camera-preview reference without
     /// replacing the current render or changing the decoded source.
     PlaceExposure {
@@ -800,6 +824,20 @@ impl Session {
 
     /// Qlick Lab: a photograph opened (a new generation) whose proxy is on disk takes it as its source at once,
     /// with its As Shot fit: no RAW is read for anything up to `PROXY_LONG` pixels. True if it did.
+    /// Qlick Lab: the photograph as read, for spotting: the source there is,
+    /// if it's this photograph; else read reduced.
+    fn spotting_source(&mut self, input: &Path, source_generation: u64, params: &RuntimeParams) -> Result<&ImageBuf> {
+        let lens = params.io.lens_correction;
+        let interpretation = params.io.input_interpretation.clone();
+        self.adopt_proxy(input, source_generation, lens, &interpretation);
+        let mine = self.source_generation == source_generation
+            && self.source.as_ref().is_some_and(|s| s.path == input && s.lens == lens);
+        if !mine {
+            self.load_source(input, source_generation, params.io.raw_white_balance, lens, interpretation, 3000)?;
+        }
+        Ok(&self.source.as_ref().context("The photograph couldn't be read")?.image)
+    }
+
     fn adopt_proxy(
         &mut self,
         input: &Path,
@@ -1308,6 +1346,18 @@ impl Session {
                 .context("No white balance makes that point neutral")?;
                 Ok(json!({"temperature": temperature, "tint": tint}))
             }
+            Command::FindSpotSource { input, source_generation, params, x, y, radius, end } => {
+                ensure!(x.is_finite() && y.is_finite() && radius.is_finite() && radius > 0.0, "Choose a place on the photograph");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end);
+                Ok(json!({"source": source}))
+            }
+            Command::FindDust { input, source_generation, params, sensitivity } => {
+                ensure!(sensitivity.is_finite(), "Invalid sensitivity");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let spots = spektrafilm_core::spotting::find_dust(image, sensitivity);
+                Ok(json!({"spots": spots}))
+            }
             Command::PlaceExposure { input, source_generation, film, paper, mut params, reference_path } => {
                 spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
                 let started = Instant::now();
@@ -1748,7 +1798,7 @@ impl Session {
                 };
                 // Prep's base is the whole frame's, so it works on the frame before the cut; without it the
                 // part is cut first, and the frame is neither copied for its balance nor sent whole.
-                let prep_whole = !params.prep.is_identity() && !params.prep.is_exposure_only();
+                let prep_whole = (!params.prep.is_identity() && !params.prep.is_exposure_only()) || !params.spotting.is_identity();
                 let mut part = None;
                 if let Some((window, grown)) = asked.filter(|_| !prep_whole) {
                     let base = working_source(source, &mut self.scaled, dimensions, rescale_preview_input_fast);

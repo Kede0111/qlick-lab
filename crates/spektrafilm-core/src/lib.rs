@@ -6,6 +6,7 @@ pub mod couplers_presets;
 pub mod data;
 pub mod effects;
 pub mod data_fs;
+pub mod dodge_burn;
 pub mod enlarger;
 pub mod exposure_placement;
 pub mod film_light;
@@ -26,6 +27,7 @@ pub mod print_morph;
 pub mod print_tone;
 pub mod profile;
 pub mod spectral_service;
+pub mod spotting;
 pub mod stages;
 pub mod tone_curve;
 

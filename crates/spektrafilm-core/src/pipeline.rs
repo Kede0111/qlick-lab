@@ -1062,6 +1062,7 @@ impl Pipeline {
             result
         } else {
             let t = Instant::now();
+            let local = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, filmed.width, filmed.height);
             let printed = stages::printing::process_with_calibration(
                 filmed,
                 &self.film,
@@ -1072,6 +1073,7 @@ impl Pipeline {
                 self.print_exposure_factor,
                 self.preflash_raw,
                 color_ref.printing_exposure_correction,
+                local.as_ref(),
             );
             print_stage_timing(stage_timings, "printing", t);
             tracing::info!("pipeline: printing complete");
@@ -1108,6 +1110,7 @@ impl Pipeline {
         }
         let density = stages::no_film::negative_density(linear, &self.film, &self.params);
         let density = stages::no_film::grain(density, &self.film, &self.params);
+        let local = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, density.width, density.height);
         let printed = stages::printing::process_with_calibration(
             density,
             &self.film,
@@ -1118,6 +1121,7 @@ impl Pipeline {
             self.print_exposure_factor,
             self.preflash_raw,
             color_ref.printing_exposure_correction,
+            local.as_ref(),
         );
         stages::scanning::process(printed, &self.print, &self.params, backend, color_ref, &self.output_gamut)
     }
@@ -1168,6 +1172,7 @@ impl Pipeline {
                 self.print_exposure_factor,
                 self.preflash_raw,
                 color_ref.printing_exposure_correction,
+                None,
             );
             return (log_film, Some(log_paper), scan);
         }
@@ -1186,6 +1191,7 @@ impl Pipeline {
             self.print_exposure_factor,
             self.preflash_raw,
             color_ref.printing_exposure_correction,
+            None,
         );
         let printed = stages::printing::develop(&log_paper, &self.print, &self.params, backend);
         let scan = stages::scanning::process(printed, &self.print, &self.params, backend, &color_ref, &self.output_gamut);
@@ -1211,6 +1217,8 @@ impl Pipeline {
         params.camera.diffusion_filter.active = false;
         params.camera.lens_blur_um = 0.0;
         params.enlarger.diffusion_filter.active = false;
+        // The straight print is metered: no spots on its coarse cells, no dodges.
+        params.spotting = Default::default();
         let color_ref = crate::color_reference::ColorReference::compute(
             &self.film,
             &self.print,
@@ -1247,6 +1255,7 @@ impl Pipeline {
             self.print_exposure_factor,
             self.preflash_raw,
             color_ref.printing_exposure_correction,
+            None,
         );
         let log_exposure = self.print.log_exposure_f64();
         // The paper ungraded: the meter chooses the grade.
@@ -1443,8 +1452,10 @@ impl Pipeline {
         // Exposure-only Prep is a uniform gain: it joins the exposure scale
         // below (float rounding from the CPU's per-pixel multiply, approved
         // for the GPU path), so the upload keeps its source key.
-        let fold_prep_exposure = self.params.prep.is_exposure_only();
-        let prep_active = !self.params.prep.is_identity() && !fold_prep_exposure;
+        // Spotting mends the frame's pixels, so it needs Prep's copy.
+        let spotting = !self.params.spotting.is_identity();
+        let fold_prep_exposure = self.params.prep.is_exposure_only() && !spotting;
+        let prep_active = (!self.params.prep.is_identity() || spotting) && !fold_prep_exposure;
         // Other Prep changes the upload, including through its whole-frame spatial base.
         // A source-image cache key cannot identify these newly prepared pixels;
         // a kept prepared frame has its own, so a Lab edit doesn't upload it again.
@@ -1507,6 +1518,7 @@ impl Pipeline {
                 name.extend(autoexposure_ev.to_bits().to_le_bytes());
                 name.extend(self.params.camera.exposure_compensation_ev.to_bits().to_le_bytes());
                 name.extend(format!("{:?}", self.params.prep).as_bytes());
+                name.extend(format!("{:?}", self.params.spotting).as_bytes());
             }
             if let Some(Window { x, y, width, height }) = window {
                 name.extend(b"window");
@@ -1879,6 +1891,17 @@ impl Pipeline {
                 None
             };
 
+        // Qlick Lab: the dodges and burns over the frame, this image's part of it.
+        let local_map = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, frame_size.0, frame_size.1);
+        let print_local = local_map.as_ref().map(|map| spektrafilm_gpu::PrintLocalGpu {
+            gain: &map.gain,
+            map_width: map.width,
+            map_height: map.height,
+            frame_width: frame_size.0,
+            frame_height: frame_size.1,
+            left: window.map_or(0, |w| w.x),
+            top: window.map_or(0, |w| w.y),
+        });
         let params = spektrafilm_gpu::FilmChainParams {
             image,
             image_key,
@@ -1916,6 +1939,7 @@ impl Pipeline {
             print_tone: print_tone
                 .as_ref()
                 .map(|t| spektrafilm_gpu::PrintToneGpu { start: t.start, end: t.end, offsets: &t.offsets }),
+            print_local,
             // The GPU post-scan passes only know the sRGB curve; other
             // curves are encoded on the CPU (`gpu_encodes_output`).
             output_cctf_encoding: self.params.io.output_cctf_encoding && self.gpu_encodes_output(),
