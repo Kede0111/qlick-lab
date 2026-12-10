@@ -62,8 +62,15 @@ pub struct Mask {
     pub points: Vec<[f64; 2]>,
     /// Hand: each stroke's points, as `points`.
     pub strokes: Vec<Vec<[f64; 2]>>,
-    /// Hand: strokes rubbed out again, as `strokes`, after them.
+    /// Hand: strokes rubbed out again, as `strokes`.
     pub erase: Vec<Vec<[f64; 2]>>,
+    /// Hand: for each rubbed-out stroke, how many of `strokes` were painted
+    /// before it; strokes painted after it cover again what it took away.
+    /// Missing entries (older files): after all of them.
+    pub erase_at: Vec<usize>,
+    /// Half the rubbing brush's width, as `radius`; 0: the hand's own.
+    /// Any shape but the Edges can be rubbed out by hand.
+    pub erase_radius: f64,
     /// Hand: half the stroke's width; Edges: how far in the burn reaches.
     /// Fractions of the long side.
     pub radius: f64,
@@ -91,6 +98,8 @@ impl Default for Mask {
             points: Vec::new(),
             strokes: Vec::new(),
             erase: Vec::new(),
+            erase_at: Vec::new(),
+            erase_radius: 0.0,
             radius: 0.02,
             radii: [0.1, 0.1],
             angle: 0.0,
@@ -335,6 +344,21 @@ impl Grid {
     }
 
     fn rasterise(&self, mask: &Mask, out: &mut [f32]) {
+        self.shape(mask, out);
+        // A shape rubbed out by hand where the brush passed, its edge as soft as the shape's.
+        if matches!(mask.kind, MaskKind::Card | MaskKind::Wand | MaskKind::Gradient) && mask.erase.iter().any(|s| !s.is_empty()) {
+            let r = if mask.erase_radius > 0.0 { mask.erase_radius } else { mask.radius } * self.long();
+            let mut rubbed = vec![0.0f32; out.len()];
+            self.paint(&mask.erase, r, &mut rubbed);
+            let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
+            blur(&mut rubbed, self.width, self.height, sigma.max(0.6));
+            for (o, e) in out.iter_mut().zip(&rubbed) {
+                *o *= 1.0 - e;
+            }
+        }
+    }
+
+    fn shape(&self, mask: &Mask, out: &mut [f32]) {
         match mask.kind {
             MaskKind::Gradient => return self.gradient(mask, out),
             MaskKind::Edges => return self.edges(mask, out),
@@ -360,14 +384,24 @@ impl Grid {
             }
             MaskKind::Hand => {
                 let r = mask.radius * self.long();
-                self.paint(&mask.strokes, r, out);
-                if mask.erase.iter().any(|s| !s.is_empty()) {
-                    let mut rubbed = vec![0.0f32; out.len()];
-                    self.paint(&mask.erase, r, &mut rubbed);
+                let rub = if mask.erase_radius > 0.0 { mask.erase_radius * self.long() } else { r };
+                // In the order the hand made them: painted, rubbed out, painted again.
+                let mut painted = 0;
+                let mut rubbed = vec![0.0f32; out.len()];
+                for (k, stroke) in mask.erase.iter().enumerate() {
+                    let at = mask.erase_at.get(k).copied().unwrap_or(usize::MAX).min(mask.strokes.len()).max(painted);
+                    self.paint(&mask.strokes[painted..at], r, out);
+                    painted = at;
+                    if stroke.is_empty() {
+                        continue;
+                    }
+                    rubbed.iter_mut().for_each(|v| *v = 0.0);
+                    self.paint(std::slice::from_ref(stroke), rub, &mut rubbed);
                     for (o, e) in out.iter_mut().zip(&rubbed) {
                         *o *= 1.0 - e;
                     }
                 }
+                self.paint(&mask.strokes[painted..], r, out);
             }
         }
         let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
@@ -575,6 +609,32 @@ mod tests {
 
     fn wand(stops: f64) -> Mask {
         Mask { kind: MaskKind::Wand, points: vec![[0.5, 0.5]], radii: [0.1, 0.1], stops, height: 0.005, ..Mask::default() }
+    }
+
+    #[test]
+    fn a_hand_rubbed_out_and_painted_again_covers_again() {
+        let line = vec![[0.2, 0.5], [0.8, 0.5]];
+        let hand = |erase_at: Vec<usize>, strokes: usize| Mask {
+            kind: MaskKind::Hand,
+            strokes: vec![line.clone(); strokes],
+            erase: vec![vec![[0.4, 0.5], [0.6, 0.5]]],
+            erase_at,
+            radius: 0.05,
+            height: 0.0,
+            stops: 1.0,
+            ..Mask::default()
+        };
+        let at = |mask: Mask| ExposureMap::build(&DodgeBurnParams { masks: vec![mask] }, 1000, 1000).unwrap().sample(500.0, 500.0, (1000, 1000));
+        // Rubbed out after the only stroke: uncovered.
+        assert!((at(hand(vec![1], 1)) - 1.0).abs() < 1e-3);
+        // A wand rubbed out in its middle.
+        let wand_rubbed = Mask { erase: vec![vec![[0.5, 0.5]]], erase_radius: 0.08, ..wand(1.0) };
+        let map = ExposureMap::build(&DodgeBurnParams { masks: vec![wand_rubbed] }, 1000, 1000).unwrap();
+        assert!(map.sample(500.0, 500.0, (1000, 1000)) < 1.2);
+        // Painted over again after: covered.
+        assert!((at(hand(vec![1], 2)) - 2.0).abs() < 1e-3);
+        // An older file, no order: the rubbing out comes last.
+        assert!((at(hand(vec![], 2)) - 1.0).abs() < 1e-3);
     }
 
     #[test]

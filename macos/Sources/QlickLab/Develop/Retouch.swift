@@ -67,6 +67,11 @@ struct LabMask: Codable, Equatable, Sendable {
     var strokes: [[[Double]]] = []
     /// Hand: what was rubbed out again (⌥ while painting), as `strokes`.
     var erase: [[[Double]]] = []
+    /// For each rubbed-out stroke, how many strokes were painted before it: painting
+    /// after it covers again.
+    var eraseAt: [Int] = []
+    /// The rubbing brush's half width (0: the hand's own).
+    var eraseRadius = 0.0
     var radius = 0.02
     var radii = [0.1, 0.1]
     var angle = 0.0
@@ -79,13 +84,15 @@ struct LabMask: Codable, Equatable, Sendable {
 
     init(kind: MaskShape) { self.kind = kind; stops = kind.startingStops }
 
-    enum CodingKeys: String, CodingKey { case kind, points, strokes, erase, radius, radii, angle, stops, grade, height, invert, enabled }
+    enum CodingKeys: String, CodingKey { case kind, points, strokes, erase, eraseAt = "erase_at", eraseRadius = "erase_radius", radius, radii, angle, stops, grade, height, invert, enabled }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = (try? c.decodeIfPresent(MaskShape.self, forKey: .kind)) ?? .card
         points = (try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []
         strokes = (try? c.decodeIfPresent([[[Double]]].self, forKey: .strokes)) ?? []
         erase = (try? c.decodeIfPresent([[[Double]]].self, forKey: .erase)) ?? []
+        eraseAt = (try? c.decodeIfPresent([Int].self, forKey: .eraseAt)) ?? []
+        eraseRadius = (try? c.decodeIfPresent(Double.self, forKey: .eraseRadius)) ?? 0
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.02
         radii = (try? c.decodeIfPresent([Double].self, forKey: .radii)) ?? [0.1, 0.1]
         angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
@@ -583,6 +590,19 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     private enum Grip: Equatable { case handle(Int), rotate, feather, scale, gradientEnd(Int), body }
 
     /// The middle of a mask's points, for turning and growing it.
+    /// A mask's pin: where it is chosen and carried from, all a mask not chosen shows.
+    private func pin(_ mask: LabMask) -> CGPoint? {
+        switch mask.kind {
+        case .wand, .gradient: return middle(mask)
+        case .card:
+            let p = mask.point
+            guard !p.isEmpty else { return nil }
+            return CGPoint(x: p.map(\.x).reduce(0, +) / Double(p.count), y: p.map(\.y).reduce(0, +) / Double(p.count))
+        case .hand: return mask.strokePoints.first?.first
+        case .edges: return nil
+        }
+    }
+
     private func middle(_ mask: LabMask) -> CGPoint {
         switch mask.kind {
         case .wand: return mask.point.first ?? .zero
@@ -746,9 +766,15 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     var hoveredMask: Int?
     /// The heal under the pointer, its place shown.
     var hoveredHeal: Int?
+    /// The mask whose pin is under the pointer: what it covers is shown.
+    var hoveredPin: Int?
+    /// ⌥ held: the brush takes away.
+    var optionHeld = false
 
     /// ⌥ pressed or let go: the pointer's look follows at once.
     func modifiersChanged() {
+        let option = NSEvent.modifierFlags.contains(.option)
+        if optionHeld != option { optionHeld = option }
         guard tool != nil else { return }
         refreshCursorNow()
     }
@@ -759,6 +785,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             let masks = model.masks
             let under = point.flatMap { p in masks.indices.reversed().first { masks[$0].enabled && covers(masks[$0], p) } }
             if hoveredMask != under { hoveredMask = under }
+            let pinned = point.flatMap { p in masks.indices.reversed().first { pin(masks[$0]).map { distance($0, p) < onScreen(8) } ?? false } }
+            if hoveredPin != pinned { hoveredPin = pinned }
         }
         if drag == nil, tool == .spotting, brush == .heal, let model {
             let heals = model.heals
@@ -846,7 +874,7 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         case .erase(let i):
             var masks = model.masks
             guard masks.indices.contains(i), var stroke = masks[i].erase.last else { return }
-            if let last = stroke.last, distance(CGPoint(x: last[0], y: last[1]), p) < masks[i].radius * 0.3 { return }
+            if let last = stroke.last, distance(CGPoint(x: last[0], y: last[1]), p) < handSize * 0.3 { return }
             stroke.append([p.x, p.y])
             masks[i].erase[masks[i].erase.count - 1] = stroke
             model.setMasks(masks)
@@ -1022,7 +1050,7 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         }
         let masks = model.masks
         // The chosen mask's grips first, then any mask under the click, the last drawn on top.
-        if let i = selectedMask, masks.indices.contains(i) {
+        if let i = selectedMask, masks.indices.contains(i), !(shape == .hand && flip) {
             let mask = masks[i]
             // A double-click: a wand to fill the frame, a point added to a card's edge.
             if clicks >= 2, mask.kind == .wand, covers(mask, p) {
@@ -1073,8 +1101,14 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
                 if drag != nil { refreshCursorNow(); return }
             }
         }
+        // A mask's pin chooses it, and carries it.
+        if !(shape == .hand && flip), let i = masks.indices.reversed().first(where: { pin(masks[$0]).map { distance($0, p) < onScreen(8) } ?? false }) {
+            selectedMask = i
+            if masks[i].kind != .edges { model.beginInteraction(); drag = .move(i, from: p, original: masks[i]) }
+            return
+        }
         let order = masks.indices.reversed().sorted { a, b in a == selectedMask && b != selectedMask }
-        if !(shape == .hand && selectedMask.map { masks.indices.contains($0) && masks[$0].kind == .hand } == true),
+        if !(shape == .hand && flip), !(shape == .hand && selectedMask.map { masks.indices.contains($0) && masks[$0].kind == .hand } == true),
            let i = order.first(where: { masks[$0].enabled && covers(masks[$0], p) }) {
             // Its grips work at once: a gradient turns by its middle line on the first press.
             if i != selectedMask, masks[i].kind != .edges, grip(masks[i], p) != nil {
@@ -1108,16 +1142,24 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             model.setMasks(masks + [mask])
             drag = .create(masks.count, from: p)
         case .hand:
+            // ⌥: the brush takes away from the chosen mask (or the one under it), whatever its shape.
+            if flip {
+                let target = selectedMask.flatMap { masks.indices.contains($0) && masks[$0].kind != .edges ? $0 : nil }
+                    ?? masks.indices.reversed().first { masks[$0].kind != .edges && covers(masks[$0], p) }
+                guard let i = target else { NSSound.beep(); return }
+                selectedMask = i
+                model.beginInteraction()
+                var all = masks
+                all[i].erase.append([[p.x, p.y]])
+                all[i].eraseAt.append(all[i].strokes.count)
+                all[i].eraseRadius = handSize
+                model.setMasks(all)
+                drag = .erase(i)
+                return
+            }
             model.beginInteraction()
             if let i = selectedMask, masks.indices.contains(i), masks[i].kind == .hand {
                 var all = masks
-                if flip {
-                    // ⌥: rubbed out again.
-                    all[i].erase.append([[p.x, p.y]])
-                    model.setMasks(all)
-                    drag = .erase(i)
-                    return
-                }
                 // ⇧: a straight stroke from where the last ended.
                 if modifiers.contains(.shift), let last = lastHand {
                     all[i].strokes.append([[last.x, last.y], [p.x, p.y]])
@@ -1351,19 +1393,19 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     @ObservationIgnored private var coverGeneration = 0
     @ObservationIgnored private var coverFor: String?
     @ObservationIgnored private var coverTask: Task<Void, Never>?
-    @ObservationIgnored private var coverWaiting: [LabMask]?
+    @ObservationIgnored private var coverWaiting: ([LabMask], Int?)?
     @ObservationIgnored private var painted: (key: String, image: CGImage)?
 
     /// Asks the engine again when the masks or the choice changed; the newest answer wins.
-    private func refreshCover(_ masks: [LabMask]) {
+    private func refreshCover(_ masks: [LabMask], only: Int?) {
         guard let model else { return }
-        let key = (String(data: (try? JSONEncoder().encode(masks)) ?? Data(), encoding: .utf8) ?? "") + "|\(selectedMask ?? -1)|\(model.imageSize)"
+        let key = (String(data: (try? JSONEncoder().encode(masks)) ?? Data(), encoding: .utf8) ?? "") + "|\(only ?? -1)|\(model.imageSize)"
         guard key != coverFor else { return }
         coverFor = key
         // One asked at a time: during a drag the overlay keeps up with the newest shape
         // instead of waiting for the hand to stop.
-        if coverTask != nil { coverWaiting = masks; return }
-        let selected = selectedMask.flatMap { masks.indices.contains($0) ? $0 : nil }
+        if coverTask != nil { coverWaiting = (masks, only); return }
+        let selected = only.flatMap { masks.indices.contains($0) ? $0 : nil }
         coverTask = Task { [weak self] in
             let found = await model.maskCoverage(masks, selected: selected)
             guard let self else { return }
@@ -1372,22 +1414,22 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             if let next = self.coverWaiting {
                 self.coverWaiting = nil
                 self.coverFor = nil
-                self.refreshCover(next)
+                self.refreshCover(next.0, only: next.1)
             }
         }
     }
 
     /// The coverage painted as `maskView` shows it.
-    private func paintedCover() -> CGImage? {
+    private func paintedCover(view: MaskView) -> CGImage? {
         guard let cover else { return nil }
-        let key = "\(coverGeneration)|\(maskView)|\(maskTint)|\(maskOpacity)"
+        let key = "\(coverGeneration)|\(view)|\(maskTint)|\(maskOpacity)"
         if let painted, painted.key == key { return painted.image }
         let (w, h) = (cover.width, cover.height)
         let (r, g, b) = maskTint.rgb
         var pixels = [UInt8](repeating: 0, count: w * h * 4)
         for i in 0..<(w * h) {
             let c = Double(cover.bytes[i]) / 255
-            let (alpha, rgb): (Double, (Double, Double, Double)) = switch maskView {
+            let (alpha, rgb): (Double, (Double, Double, Double)) = switch view {
             case .colour, .colourOnGrey: (c * maskOpacity, (r, g, b))
             case .white: (1, (c, c, c))
             case .onBlack: (1 - c, (0, 0, 0))
@@ -1495,10 +1537,14 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         guard let tool else { return nil }
         var overlay = RetouchOverlay()
         // O: what the masks cover, over the photograph.
-        if tool == .dodgeBurn, maskOverlay {
-            refreshCover(masks)
-            overlay.coverage = paintedCover()
-            overlay.grey = maskView == .colourOnGrey
+        // A pin pointed at, or the brush at work: that mask's cover, in colour, for as long.
+        var brushing = false
+        if let drag { switch drag { case .stroke, .erase: brushing = true; default: break } }
+        let glimpse = hoveredPin.flatMap { masks.indices.contains($0) ? $0 : nil } ?? (brushing ? selectedMask : nil)
+        if tool == .dodgeBurn, maskOverlay || glimpse != nil {
+            refreshCover(masks, only: maskOverlay ? selectedMask : glimpse)
+            overlay.coverage = paintedCover(view: maskOverlay ? maskView : .colour)
+            overlay.grey = maskOverlay && maskView == .colourOnGrey
         }
         // H: the print without the marks, the tool still held; the brush's ring stays.
         if marksHidden {
@@ -1514,7 +1560,14 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
                 let ink: RetouchOverlay.Ink = chosen ? .selected : !mask.enabled ? .off : i == hoveredMask ? .brush : .outline
                 // A burn's outline is drawn whole, a dodge's dashed: which is which reads at a glance.
                 let dashed = mask.stops < 0
-                // What a mask covers is shown by the overlay (O) alone: no tint of its own.
+                // What a mask covers is shown by the overlay (O) or its pin pointed at. Not chosen,
+                // a mask is its pin alone; chosen, its handles too. A brushed mask never shows its strokes.
+                if let at = pin(mask) {
+                    let dot = ring(at, onScreen(4.5), count: 20)
+                    overlay.paths.append(.init(points: dot, closed: true, ink: chosen ? .selected : i == hoveredPin ? .brush : .outline,
+                                               fill: chosen))
+                }
+                guard chosen else { continue }
                 switch mask.kind {
                 case .card:
                     overlay.paths.append(.init(points: Self.smoothClosed(mask.point), closed: true, ink: ink, dashed: dashed))
@@ -1542,13 +1595,7 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
                     overlay.paths.append(.init(points: [offset(mid, reach, across), offset(mid, -reach, across)], closed: false,
                                                ink: chosen ? ink : .off, dashed: true))
                 case .hand:
-                    for stroke in mask.strokePoints {
-                        overlay.paths.append(.init(points: stroke, closed: false, ink: ink, dashed: dashed))
-                    }
-                    // What was rubbed out: a dashed line along it.
-                    for stroke in mask.erasePoints where chosen {
-                        overlay.paths.append(.init(points: stroke, closed: false, ink: .off, dashed: true))
-                    }
+                    break
                 case .edges:
                     overlay.paths.append(.init(points: mask.point, closed: true, ink: ink, dashed: true))
                 }
@@ -1564,6 +1611,12 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             }
             if shape == .hand, let hover {
                 overlay.paths.append(.init(points: ring(hover, handSize), closed: true, ink: .brush))
+                // + paints, − (⌥) takes away.
+                let arm = onScreen(4)
+                overlay.paths.append(.init(points: [offset(hover, arm, 0), offset(hover, -arm, 0)], closed: false, ink: .brush))
+                if !optionHeld {
+                    overlay.paths.append(.init(points: [offset(hover, arm, .pi / 2), offset(hover, -arm, .pi / 2)], closed: false, ink: .brush))
+                }
             }
         case .spotting:
             // Healed strokes: a pin each; the place healed in the safelight's red when
