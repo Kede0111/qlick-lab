@@ -594,6 +594,11 @@ import AppKit
             case "overlay": retouch.maskOverlay = words.dropFirst().first != "off"
             case "view": if let view = MaskView(rawValue: words.dropFirst().first ?? "") { retouch.maskView = view; retouch.maskOverlay = true }
             case "select": retouch.selectedMask = words.dropFirst().first.flatMap(Int.init)
+            case "point":
+                // point u v: the pointer resting over the photograph there.
+                let at = words.dropFirst().compactMap(Double.init)
+                if at.count == 2 { retouch.markMoved(to: CGPoint(x: at[0], y: at[1])) }
+            case "heals": try? JSONEncoder().encode(model.heals).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             case "masks": try? JSONEncoder().encode(model.masks).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             case "dump": try? JSONEncoder().encode(["masks": model.masks.count, "spots": model.spots.count, "draft": retouch.draft.count, "can": model.canChangeEdits ? 1 : 0]).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             default: retouch.tool = nil
@@ -611,6 +616,14 @@ import AppKit
             func event(_ type: NSEvent.EventType, _ at: CGPoint) -> NSEvent? {
                 NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags, timestamp: ProcessInfo.processInfo.systemUptime,
                                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: words.contains("double") ? 2 : 1, pressure: 1)
+            }
+            // Each mark its own undo step, as a real press is: an event through the loop closes
+            // the group its registrations open (the events above went straight to the canvas).
+            defer {
+                if let nudge = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                                  windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) {
+                    NSApp.postEvent(nudge, atStart: false)
+                }
             }
             if let down = event(.leftMouseDown, first) { photo.mouseDown(with: down) }
             for (a, b) in zip(points, points.dropFirst()) {
@@ -886,7 +899,8 @@ import AppKit
         let window = main.attachedSheet ?? main
         window.makeKeyAndOrderFront(nil)
         for character in text {
-            let (chars, code): (String, UInt16) = character == "⏎" ? ("\r", 36) : character == "⎋" ? ("\u{1b}", 53) : (String(character), 0)
+            let (chars, code): (String, UInt16) = character == "⏎" ? ("\r", 36) : character == "⎋" ? ("\u{1b}", 53)
+                : character == "⌫" ? ("\u{7f}", 51) : (String(character), 0)
             for kind in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, characters: chars,

@@ -588,6 +588,7 @@ final class PhotographView: NSView {
                 band.lineCap = .round; band.lineJoin = .round
                 marks.addSublayer(band)
             }
+            if path.bare { continue }
             // A dark edge under every line, so it reads on a light photograph too.
             for (width, stroke) in [(3.0 * unit, NSColor(white: 0, alpha: 0.45)), (1.25 * unit, colour)] {
                 let line = CAShapeLayer()
