@@ -47,10 +47,10 @@ fn every_control_at_zero_leaves_the_print_as_it_is() {
 }
 
 /// A frame through the whole chain: with the print's controls at 0, Tone on
-/// the print develops exactly as on the scene; on the print, the scene's
-/// tone is set aside, and on the scene the print's.
+/// the print develops exactly as on the scene; the scene's and the print's
+/// tone stack whichever is shown.
 #[test]
-fn print_mode_at_zero_renders_as_scene_mode_and_each_mode_reads_its_own_controls() {
+fn print_mode_at_zero_renders_as_scene_mode_and_both_tones_stack() {
     let dir = data();
     let pipeline = |params: RuntimeParams| {
         Pipeline::new_with_spectral(
@@ -76,15 +76,32 @@ fn print_mode_at_zero_renders_as_scene_mode_and_each_mode_reads_its_own_controls
     print.print_render.tone.mode = print_tone::PRINT.into();
     assert_eq!(render(&print), base, "the print's controls at 0");
 
-    let mut hidden = print.clone();
-    hidden.prep.contrast = 60.0;
-    hidden.prep.shadows = -40.0;
-    assert_eq!(render(&hidden), base, "the scene's tone is set aside on the print");
+    let mut scene_toned = scene.clone();
+    scene_toned.prep.contrast = 60.0;
+    scene_toned.prep.shadows = -40.0;
+    let scene_only = render(&scene_toned);
+    assert_ne!(scene_only, base, "the scene's tone changes the print");
+    let mut shown_on_print = scene_toned.clone();
+    shown_on_print.print_render.tone.mode = print_tone::PRINT.into();
+    assert_eq!(render(&shown_on_print), scene_only, "the mode only picks what Develop shows");
 
-    let mut kept = scene.clone();
-    kept.print_render.tone.contrast = 60.0;
-    kept.print_render.tone.brightness = 50.0;
-    assert_eq!(render(&kept), base, "the print's tone is set aside on the scene");
+    let mut print_toned = scene.clone();
+    print_toned.print_render.tone.contrast = 60.0;
+    print_toned.print_render.tone.brightness = 50.0;
+    let print_only = render(&print_toned);
+    assert_ne!(print_only, base, "the print's tone applies with the scene shown");
+
+    let mut both = scene_toned.clone();
+    both.print_render.tone.contrast = 60.0;
+    both.print_render.tone.brightness = 50.0;
+    let stacked = render(&both);
+    assert!(stacked != scene_only && stacked != print_only, "the two tones stack");
+
+    let mut scanned = both.clone();
+    scanned.io.scan_film = true;
+    let mut scanned_scene = scene_toned.clone();
+    scanned_scene.io.scan_film = true;
+    assert_eq!(render(&scanned), render(&scanned_scene), "a scanned film has no print to tone");
 
     let mut graded = print.clone();
     graded.print_render.tone.contrast = 60.0;

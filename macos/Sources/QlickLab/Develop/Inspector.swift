@@ -849,7 +849,6 @@ extension AdjustmentInspector {
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
-        if model.isModified(PrintTone.mode) { count += 1 }
         count += ColorMixer.paths.filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
@@ -1147,7 +1146,7 @@ struct AdjustmentInspector: View {
         }
     }
 
-    /// Tone, on the scene before the film or on the print after it. Each keeps its own values when the other shows.
+    /// Tone, on the scene before the film or on the print after it. Both apply; the switch picks which one shows.
     @ViewBuilder private var toneSection: some View {
         let scanning = model.value("io.scan_film").bool
         let onPrint = PrintTone.onPrint(model)
@@ -1156,12 +1155,12 @@ struct AdjustmentInspector: View {
         }
         let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } : scene
         let timed = onPrint && model.isModified(PrintTone.printExposure)
-        InkSection(title: "Tone", edited: model.isModified(PrintTone.mode) || timed || shown.contains { InspectorEdits.isModified($0, model) }) {
+        let toned = (prepToneControls + printToneControls).contains { InspectorEdits.isModified($0, model) }
+        InkSection(title: "Tone", edited: timed || toned) {
             if !scanning {
                 ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
-                          selection: onPrint ? PrintTone.print : PrintTone.scene, changed: model.isModified(PrintTone.mode),
+                          selection: onPrint ? PrintTone.print : PrintTone.scene, changed: false,
                           help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
-                    .resettable(model, PrintTone.mode)
             }
             if onPrint { PrintToneHead(model: model) }
             ForEach(shown) { control($0) }
