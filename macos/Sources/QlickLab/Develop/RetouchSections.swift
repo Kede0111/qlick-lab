@@ -118,58 +118,26 @@ struct DodgeBurnSection: View {
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.vertical, 4)
             OverlayRow(retouch: retouch, held: held)
-            // A row per mask; a mask of several parts lists them under it.
-            ForEach(Self.groups(masks), id: \.lowerBound) { g in
-                let head = masks[g.lowerBound]
-                MaskRow(mask: head, title: g.count > 1 ? "Mask" : nil, chosen: chosen.map { g.contains($0) && (g.count == 1 || $0 == g.lowerBound) } ?? false,
-                        choose: { retouch.selectedMask = g.lowerBound; if !held { retouch.take(.dodgeBurn) } },
-                        toggle: { retouch.change(g.lowerBound) { $0.enabled.toggle() } },
-                        remove: { retouch.removeGroup(g.lowerBound) })
-                if g.count > 1 {
-                    ForEach(Array(g), id: \.self) { k in
-                        PartRow(part: masks[k], first: k == g.lowerBound, chosen: chosen == k,
-                                choose: { retouch.selectedMask = k; if !held { retouch.take(.dodgeBurn) } },
-                                toggle: { retouch.change(k) { $0.enabled.toggle() } },
-                                remove: { retouch.selectedMask = k; retouch.removeSelectedMask() })
-                    }
-                }
+            ForEach(Array(masks.enumerated()), id: \.offset) { index, mask in
+                MaskRow(mask: mask, chosen: index == chosen,
+                        choose: { retouch.selectedMask = index; if !held { retouch.take(.dodgeBurn) } },
+                        toggle: { retouch.change(index) { $0.enabled.toggle() } },
+                        remove: { retouch.selectedMask = index; retouch.removeSelectedMask() })
             }
             if let i = chosen {
                 let mask = masks[i]
-                let lead = masks[retouch.group(of: i, in: masks).lowerBound]
-                // Add to the mask, or take from it: the next shape drawn.
-                HStack(spacing: 6) {
-                    ForEach([MaskJoin.add, .subtract], id: \.self) { join in
-                        let waiting = retouch.pendingJoin?.join == join
-                        Menu {
-                            ForEach(MaskShape.allCases.filter { $0 != .edges }) { shape in
-                                Button { retouch.beginJoin(join, shape: shape) } label: { Label(shape.title, systemImage: shape.symbol) }
-                            }
-                        } label: {
-                            Text(join == .add ? "Add" : "Subtract").font(Theme.ui(11.5))
-                                .foregroundStyle(waiting ? Theme.accent : Theme.label)
-                        }
-                        .menuStyle(.borderlessButton)
-                        .fixedSize()
-                        .disabled(mask.kind == .edges)
-                        .help(join == .add ? "Draw a shape that adds to this mask" : "Draw a shape taken away from this mask")
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, Theme.Size.gutter)
-                .frame(height: Theme.Size.row)
-                LabeledSlider(title: "Exposure", value: Binding(get: { lead.stops }, set: { stops in
-                                  retouch.changeGroup(i) { $0.stops = ((stops * 6).rounded() / 6).clamped(to: -2...2) }
+                LabeledSlider(title: "Exposure", value: Binding(get: { mask.stops }, set: { stops in
+                                  retouch.change(i) { $0.stops = ((stops * 6).rounded() / 6).clamped(to: -2...2) }
                               }),
-                              range: -2...2, step: 0.01, unit: "", defaultValue: 0, modified: lead.stops != 0,
-                              reset: { retouch.changeGroup(i) { $0.stops = 0 } },
+                              range: -2...2, step: 0.01, unit: "", defaultValue: 0, modified: mask.stops != 0,
+                              reset: { retouch.change(i) { $0.stops = 0 } },
                               editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
                               help: "In stops: + burns, − dodges")
-                LabeledSlider(title: "Grade", value: Binding(get: { lead.grade }, set: { grade in
-                                  retouch.changeGroup(i) { $0.grade = ((grade * 2).rounded() / 2).clamped(to: -3...3) }
+                LabeledSlider(title: "Grade", value: Binding(get: { mask.grade }, set: { grade in
+                                  retouch.change(i) { $0.grade = ((grade * 2).rounded() / 2).clamped(to: -3...3) }
                               }),
-                              range: -3...3, step: 0.5, unit: "", defaultValue: 0, modified: lead.grade != 0,
-                              reset: { retouch.changeGroup(i) { $0.grade = 0 } },
+                              range: -3...3, step: 0.5, unit: "", defaultValue: 0, modified: mask.grade != 0,
+                              reset: { retouch.change(i) { $0.grade = 0 } },
                               editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
                               help: "Paper grade under the mask: + harder, − softer")
                 switch mask.kind {
@@ -205,15 +173,6 @@ struct DodgeBurnSection: View {
                         changed: mask.invert, help: nil)
             }
         }
-    }
-
-    /// The masks' parts, a range per mask.
-    static func groups(_ masks: [LabMask]) -> [Range<Int>] {
-        var out: [Range<Int>] = []
-        for i in masks.indices {
-            if i == 0 || masks[i].join == .new { out.append(i..<(i + 1)) } else if let last = out.popLast() { out.append(last.lowerBound..<(i + 1)) }
-        }
-        return out
     }
 
     /// The Height slider (0 to 100) and the mask's softness (a fraction of the long side): finer near the paper.
@@ -253,47 +212,8 @@ private struct OverlayRow: View {
     }
 }
 
-/// A part of a mask of several: its shape, added or taken away; on or off, removed alone.
-private struct PartRow: View {
-    let part: LabMask
-    let first: Bool
-    let chosen: Bool
-    let choose: () -> Void
-    let toggle: () -> Void
-    let remove: () -> Void
-
-    var body: some View {
-        HStack(spacing: 8) {
-            Text(first ? "" : part.join == .subtract ? "−" : "+").font(Theme.ui(12, weight: .semibold))
-                .foregroundStyle(part.join == .subtract ? Theme.accent : Theme.label).frame(width: 10)
-            Image(systemName: part.kind.symbol).font(.system(size: 10.5)).frame(width: 14)
-                .foregroundStyle(chosen ? Theme.accent : Theme.label)
-            Text(part.kind.title + (part.invert ? " (inverted)" : "")).font(Theme.ui(11.5))
-                .foregroundStyle(part.enabled ? (chosen ? Theme.paper : Theme.label) : Theme.dim)
-            Spacer(minLength: 4)
-            Button(action: toggle) {
-                Image(systemName: part.enabled ? "eye" : "eye.slash").font(.system(size: 10))
-                    .foregroundStyle(part.enabled ? Theme.label : Theme.dim).frame(width: 18, height: 18).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help(part.enabled ? "Turn off" : "Turn on")
-            Button(action: remove) {
-                Image(systemName: "xmark").font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(Theme.dim).frame(width: 18, height: 18).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help("Remove this part")
-        }
-        .padding(.leading, Theme.Size.gutter + 14)
-        .padding(.trailing, Theme.Size.gutter)
-        .frame(height: Theme.Size.row - 4)
-        .background(chosen ? Color.white.opacity(0.05) : .clear)
-        .contentShape(Rectangle())
-        .onTapGesture(perform: choose)
-    }
-}
-
 private struct MaskRow: View {
     let mask: LabMask
-    var title: String? = nil
     let chosen: Bool
     let choose: () -> Void
     let toggle: () -> Void
@@ -304,7 +224,7 @@ private struct MaskRow: View {
         HStack(spacing: 8) {
             Image(systemName: mask.kind.symbol).font(.system(size: 11)).frame(width: 16)
                 .foregroundStyle(chosen ? Theme.accent : Theme.label)
-            Text(title ?? mask.kind.title).font(Theme.ui(12)).foregroundStyle(chosen ? Theme.paper : Theme.label)
+            Text(mask.kind.title).font(Theme.ui(12)).foregroundStyle(chosen ? Theme.paper : Theme.label)
             Text(mask.words).font(Theme.serif(13, italic: true)).foregroundStyle(mask.enabled ? Theme.paper : Theme.dim).lineLimit(1)
             Spacer(minLength: 4)
             Button(action: toggle) {

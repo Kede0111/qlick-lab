@@ -74,7 +74,7 @@ Retouching is kept in `params` too, as lists the tables lack: `spotting.spots` (
 of the frame and of its long side, an optional `source` and `end` point, `found` for those Find Dust placed), `spotting.heals`
 (the healing brush's strokes: `points` and `radius`; the engine rebuilds what a stroke covers from the photograph
 round it, and older `offsets` are ignored) and
-`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `erase` (strokes rubbed out again by the brush, on any shape but the edges), `erase_at` (for each, how many strokes came before it: painting after covers again), `erase_radius` (the rubbing brush's half width), `join` (`new`, `add` or `subtract`: a part joining the mask before it; missing means `new`, and a mask's first part holds its `stops` and `grade`), `radius`,
+`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `erase` (strokes rubbed out again by the brush, on any shape but the edges), `erase_at` (for each, how many strokes came before it: painting after covers again), `erase_radius` (the rubbing brush's half width), `radius`,
 `radii`, `angle`, `stops` (+ burns, − dodges), `grade` (the paper grade under
 the mask, + harder, − softer), `height` (the softness), `invert`, `enabled`). Places are fractions of
 the whole frame from its top left, before the crop and the turns. Edits without them have none. Recipes never carry

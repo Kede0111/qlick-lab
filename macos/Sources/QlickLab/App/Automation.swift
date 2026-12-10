@@ -594,10 +594,6 @@ import AppKit
             case "overlay": retouch.maskOverlay = words.dropFirst().first != "off"
             case "view": if let view = MaskView(rawValue: words.dropFirst().first ?? "") { retouch.maskView = view; retouch.maskOverlay = true }
             case "select": retouch.selectedMask = words.dropFirst().first.flatMap(Int.init)
-            case "join":
-                // join add|subtract <shape>: the next shape drawn joins the chosen mask.
-                let rest = Array(words.dropFirst())
-                if rest.count == 2, let shape = MaskShape(rawValue: rest[1]) { retouch.beginJoin(rest[0] == "subtract" ? .subtract : .add, shape: shape) }
             case "point":
                 // point u v: the pointer resting over the photograph there.
                 let at = words.dropFirst().compactMap(Double.init)

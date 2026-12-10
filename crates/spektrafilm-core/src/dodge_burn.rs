@@ -53,22 +53,7 @@ pub enum MaskKind {
     Edges,
 }
 
-/// How a part joins the mask before it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Join {
-    /// A mask of its own.
-    #[default]
-    New,
-    /// Covers more of the mask before it.
-    Add,
-    /// Takes away from the mask before it.
-    Subtract,
-}
-
-/// One dodge or burn, or a part of one (`join`): a mask is its first part and
-/// the parts that join it, read in order; the first part's exposure and grade
-/// are the mask's.
+/// One dodge or burn.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Mask {
@@ -104,7 +89,6 @@ pub struct Mask {
     /// The mask works everywhere but where it is drawn.
     pub invert: bool,
     pub enabled: bool,
-    pub join: Join,
 }
 
 impl Default for Mask {
@@ -124,7 +108,6 @@ impl Default for Mask {
             height: 0.01,
             invert: false,
             enabled: true,
-            join: Join::New,
         }
     }
 }
@@ -139,30 +122,8 @@ pub struct DodgeBurnParams {
 impl DodgeBurnParams {
     /// Nothing changes the print.
     pub fn is_identity(&self) -> bool {
-        !groups(&self.masks).any(|g| acts(&self.masks[g]))
+        !self.masks.iter().any(Mask::acts)
     }
-}
-
-/// The masks as their parts: each range a first part and the parts joining it.
-pub fn groups(masks: &[Mask]) -> impl Iterator<Item = std::ops::Range<usize>> + '_ {
-    let mut start = 0;
-    (0..masks.len()).filter_map(move |i| {
-        let last = i + 1 == masks.len() || masks[i + 1].join == Join::New;
-        if !last {
-            return None;
-        }
-        let range = start..i + 1;
-        start = i + 1;
-        Some(range)
-    })
-}
-
-/// A mask of parts changes the print: its first part on and timed, and a part drawn.
-fn acts(parts: &[Mask]) -> bool {
-    let head = &parts[0];
-    let stops = head.stops.is_finite() && head.stops != 0.0;
-    let grade = head.grade.is_finite() && head.grade != 0.0;
-    head.enabled && (stops || grade) && parts.iter().any(|p| p.enabled && p.drawn())
 }
 
 impl Mask {
@@ -223,17 +184,14 @@ impl ExposureMap {
         let n = (width * height) as usize;
         let mut log2_gain = vec![0.0f32; n];
         let mut coverage = vec![0.0f32; n];
-        let acting: Vec<_> = groups(&params.masks).filter(|g| acts(&params.masks[g.clone()])).collect();
-        let graded = acting.iter().any(|g| {
-            let m = &params.masks[g.start];
-            m.grade.is_finite() && m.grade != 0.0
-        });
+        let graded = params.masks.iter().any(|m| m.acts() && m.grade.is_finite() && m.grade != 0.0);
         let mut log2_contrast = if graded { vec![0.0f32; n] } else { Vec::new() };
         let grid = Grid { width: width as usize, height: height as usize };
-        let mut part = vec![0.0f32; n];
-        for g in acting {
-            let mask = &params.masks[g.start];
-            grid.cover(&params.masks[g], &mut coverage, &mut part);
+        for mask in params.masks.iter().filter(|m| m.acts()) {
+            coverage.iter_mut().for_each(|v| *v = 0.0);
+            grid.rasterise(mask, &mut coverage);
+            let invert = mask.invert;
+            coverage.iter_mut().for_each(|c| *c = (if invert { 1.0 - *c } else { *c }).clamp(0.0, 1.0));
             let stops = if mask.stops.is_finite() { mask.stops.clamp(-MAX_STOPS, MAX_STOPS) as f32 } else { 0.0 };
             for (out, &c) in log2_gain.iter_mut().zip(&coverage) {
                 *out += stops * c;
@@ -333,8 +291,6 @@ impl MapSampler<'_> {
 /// What the masks cover, to be seen on the photograph: `only` one of them (with what it does
 /// or not) or all those in use, each with its softness and turned inside out as it is, the
 /// greatest where they meet. A `long_side` grid, the frame's shape, row by row from the top left.
-/// What the masks cover, 0 to 1, on a grid of `long_side` cells on the long side: all
-/// masks that act, or only the mask holding part `only`.
 pub fn coverage(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_height: u32, long_side: u32) -> (u32, u32, Vec<f32>) {
     let long = frame_width.max(frame_height).max(1) as f64;
     let side = |v: u32| ((v as f64 * long_side as f64 / long).round() as u32).max(2);
@@ -343,18 +299,18 @@ pub fn coverage(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_hei
     let n = (width * height) as usize;
     let mut out = vec![0.0f32; n];
     let mut one = vec![0.0f32; n];
-    let mut part = vec![0.0f32; n];
-    for g in groups(masks) {
-        let parts = &masks[g.clone()];
+    for (i, mask) in masks.iter().enumerate() {
         let shown = match only {
-            Some(only) => g.contains(&only) && parts.iter().any(|p| p.enabled && p.drawn()),
-            None => acts(parts),
+            Some(only) => only == i && mask.drawn(),
+            None => mask.acts(),
         };
         if !shown {
             continue;
         }
-        grid.cover(parts, &mut one, &mut part);
+        one.iter_mut().for_each(|v| *v = 0.0);
+        grid.rasterise(mask, &mut one);
         for (o, &c) in out.iter_mut().zip(&one) {
+            let c = (if mask.invert { 1.0 - c } else { c }).clamp(0.0, 1.0);
             *o = o.max(c);
         }
     }
@@ -385,24 +341,6 @@ impl Grid {
     /// A point of the frame in cells.
     fn cell(&self, p: [f64; 2]) -> [f64; 2] {
         [p[0] * self.width as f64, p[1] * self.height as f64]
-    }
-
-    /// A mask of parts, 0 to 1: each part drawn (and inverted if it is), added or taken away in order.
-    fn cover(&self, parts: &[Mask], out: &mut [f32], part: &mut [f32]) {
-        out.iter_mut().for_each(|v| *v = 0.0);
-        for (k, p) in parts.iter().enumerate() {
-            if !p.enabled || !p.drawn() {
-                continue;
-            }
-            part.iter_mut().for_each(|v| *v = 0.0);
-            self.rasterise(p, part);
-            let invert = p.invert;
-            let subtract = k > 0 && p.join == Join::Subtract;
-            for (o, &c) in out.iter_mut().zip(part.iter()) {
-                let c = (if invert { 1.0 - c } else { c }).clamp(0.0, 1.0);
-                *o = if subtract { *o * (1.0 - c) } else { o.max(c) };
-            }
-        }
     }
 
     fn rasterise(&self, mask: &Mask, out: &mut [f32]) {
@@ -671,22 +609,6 @@ mod tests {
 
     fn wand(stops: f64) -> Mask {
         Mask { kind: MaskKind::Wand, points: vec![[0.5, 0.5]], radii: [0.1, 0.1], stops, height: 0.005, ..Mask::default() }
-    }
-
-    #[test]
-    fn a_mask_of_parts_adds_and_takes_away_in_order() {
-        let at = |masks: Vec<Mask>, x: f64| ExposureMap::build(&DodgeBurnParams { masks }, 1000, 1000).unwrap().sample(x, 500.0, (1000, 1000));
-        let big = wand(1.0);
-        // A smaller wand taken from its middle, timed by the first part only.
-        let hole = Mask { radii: [0.04, 0.04], join: Join::Subtract, stops: 3.0, ..wand(1.0) };
-        assert!((at(vec![big.clone(), hole.clone()], 500.0) - 1.0).abs() < 1e-3);
-        assert!((at(vec![big.clone(), hole.clone()], 570.0) - 2.0).abs() < 1e-3);
-        // Added again after: covered.
-        let again = Mask { radii: [0.02, 0.02], join: Join::Add, ..wand(0.0) };
-        assert!((at(vec![big.clone(), hole.clone(), again], 500.0) - 2.0).abs() < 1e-3);
-        // A part that comes after a mask of its own starts a new one.
-        let other = Mask { points: vec![[0.2, 0.5]], ..wand(1.0) };
-        assert!((at(vec![big, hole, other], 200.0) - 2.0).abs() < 1e-3);
     }
 
     #[test]
