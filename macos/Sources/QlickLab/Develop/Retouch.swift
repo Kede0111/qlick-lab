@@ -443,7 +443,7 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         /// A wand's softness, from its outer ring.
         case feather(Int)
         case stroke(Int)
-        /// ⌥ with the hand: rubbing out.
+        /// ⌥ held with the brush: rubbing out.
         case erase(Int)
         case spot(Int, from: CGPoint, original: LabSpot)
         case source(Int)
@@ -771,12 +771,40 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     /// ⌥ held: the brush takes away.
     var optionHeld = false
 
-    /// ⌥ pressed or let go: the pointer's look follows at once.
+    /// ⌥ pressed or let go: the pointer's look follows at once, and a brush at work
+    /// turns between painting and rubbing out without lifting.
     func modifiersChanged() {
         let option = NSEvent.modifierFlags.contains(.option)
-        if optionHeld != option { optionHeld = option }
+        if optionHeld != option { optionHeld = option; brushTurned(option: option) }
         guard tool != nil else { return }
         refreshCursorNow()
+    }
+
+    /// ⌥ held, the brush rubs out; let go, it paints again, on the same mask and in the
+    /// same undo step, from where the brush is. A shape other than a brushed one is only
+    /// rubbed out: let go, the brush rests until ⌥ again.
+    private func brushTurned(option: Bool) {
+        guard let model, let drag, let at = hover else { return }
+        var masks = model.masks
+        switch drag {
+        case .stroke(let i) where option:
+            guard masks.indices.contains(i) else { return }
+            masks[i].erase.append([[at.x, at.y]])
+            masks[i].eraseAt.append(masks[i].strokes.count)
+            masks[i].eraseRadius = handSize
+            self.drag = .erase(i)
+        case .erase(let i) where !option:
+            guard masks.indices.contains(i), masks[i].kind == .hand else { return }
+            masks[i].strokes.append([[at.x, at.y]])
+            self.drag = .stroke(i)
+        case .erase(let i) where option:
+            // ⌥ again over a shape: a new rubbing from here, not a line across the pause.
+            guard masks.indices.contains(i) else { return }
+            masks[i].erase.append([[at.x, at.y]])
+            masks[i].eraseAt.append(masks[i].strokes.count)
+        default: return
+        }
+        model.setMasks(masks)
     }
 
     func markMoved(to point: CGPoint?) {
@@ -828,6 +856,9 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
 
     func markDown(at p: CGPoint, modifiers: NSEvent.ModifierFlags, clicks: Int) {
         guard let model, model.canChangeEdits else { NSSound.beep(); return }
+        // The press says whether ⌥ is held, should its key have been missed.
+        let option = modifiers.contains(.option)
+        if optionHeld != option { optionHeld = option }
         switch tool {
         case .spotting: spotDown(p, modifiers: modifiers, model: model)
         case .dodgeBurn: maskDown(p, modifiers: modifiers, clicks: clicks, model: model)
@@ -872,6 +903,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             guard let last = healing.last else { return }
             if distance(last, p) >= spotSize * 0.25 { healing.append(p) }
         case .erase(let i):
+            // ⌥ let go over a shape that is not brushed: the brush rests.
+            if !modifiers.contains(.option), model.masks.indices.contains(i), model.masks[i].kind != .hand { return }
             var masks = model.masks
             guard masks.indices.contains(i), var stroke = masks[i].erase.last else { return }
             if let last = stroke.last, distance(CGPoint(x: last[0], y: last[1]), p) < handSize * 0.3 { return }
