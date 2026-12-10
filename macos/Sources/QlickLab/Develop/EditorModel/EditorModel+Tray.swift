@@ -181,11 +181,22 @@ extension EditorModel {
         // Any other edit keeps the stock being tried and closes the tray, so
         // the visit stays one undo step before it.
         endTray(keep: true)
+        // Another part of the edit changed: the retouch tool is put down, its marks with it.
+        if retouch.tool != nil, Self.withoutRetouch(next) != Self.withoutRetouch(state) { retouch.tool = nil }
         if !interacting { registerUndo(restoring: state, action: action) }
         replaceState(next)
     }
     /// A border, crop, or rotation change only redraws the canvas; anything
     /// else re-renders.
+    /// The edit without what the retouch tools draw (dodge and burn, spotting).
+    private static func withoutRetouch(_ edit: EditState) -> EditState {
+        var edit = edit
+        if case .object(var top) = edit.params {
+            top["dodge_burn"] = nil; top["spotting"] = nil
+            edit.params = .object(top)
+        }
+        return edit
+    }
     func replaceState(_ next: EditState) {
         guard !closing else { return }
         // The edges burn follows the crop, whatever changed it.

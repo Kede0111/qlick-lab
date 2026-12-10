@@ -443,6 +443,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         /// A gradient's end line moved along its axis.
         case gradientEnd(Int, Int, from: CGPoint, original: LabMask)
         case heal
+        /// A heal carried elsewhere, whole.
+        case healMove(Int, from: CGPoint, original: LabHeal)
     }
 
     /// Another photograph: nothing of this one's stays chosen.
@@ -696,7 +698,17 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     /// What the pointer would do here, as its look.
     private func cursorHere() -> NSCursor {
         switch tool {
-        case .spotting: return .crosshair
+        case .spotting:
+            if let drag {
+                if case .healMove = drag { return .closedHand }
+                return .crosshair
+            }
+            // Over a heal: a hand to carry it, ⌥ scissors to take it away.
+            if brush == .heal, hoveredHeal != nil, let hover, let model {
+                if NSEvent.modifierFlags.contains(.option) { return Self.cutCursor }
+                if held(model.heals, hover) != nil { return .openHand }
+            }
+            return .crosshair
         case nil: return .arrow
         case .dodgeBurn:
             if let drag {
@@ -711,7 +723,14 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             let masks = model.masks
             if let i = selectedMask, masks.indices.contains(i), let grip = grip(masks[i], hover) {
                 switch grip {
-                case .handle: return masks[i].kind == .gradient ? .openHand : .crosshair
+                case .handle(let h):
+                    // The pins carry, the wand's edges grow, ⌥ over a card's point takes it away.
+                    switch masks[i].kind {
+                    case .gradient: return .openHand
+                    case .wand: return h == 0 ? .openHand : Self.growCursor
+                    case .card: return NSEvent.modifierFlags.contains(.option) ? Self.cutCursor : .crosshair
+                    default: return .crosshair
+                    }
                 case .rotate: return Self.turnCursor
                 case .feather: return Self.softCursor
                 case .scale: return Self.growCursor
@@ -727,6 +746,12 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     var hoveredMask: Int?
     /// The heal under the pointer, its place shown.
     var hoveredHeal: Int?
+
+    /// ⌥ pressed or let go: the pointer's look follows at once.
+    func modifiersChanged() {
+        guard tool != nil else { return }
+        refreshCursorNow()
+    }
 
     func markMoved(to point: CGPoint?) {
         if hover != point { hover = point }
@@ -766,9 +791,12 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
     }
     private static let turnCursor = symbolCursor("arrow.clockwise")
+    private static let cutCursor = symbolCursor("scissors")
     private static let softCursor = symbolCursor("circle.dotted")
     private static let growCursor = symbolCursor("arrow.up.left.and.arrow.down.right")
     private static let slideCursor = symbolCursor("arrow.up.and.down")
+
+    private func inFrame(_ p: CGPoint) -> Bool { (0...1).contains(p.x) && (0...1).contains(p.y) }
 
     func markDown(at p: CGPoint, modifiers: NSEvent.ModifierFlags, clicks: Int) {
         guard let model, model.canChangeEdits else { NSSound.beep(); return }
@@ -806,6 +834,12 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             let end = original.point[h]
             masks[i].points[h] = [end.x + along * ux / length / aspect.width, end.y + along * uy / length / aspect.height]
             model.setMasks(masks)
+        case .healMove(let i, let from, let original):
+            var heals = model.heals
+            guard heals.indices.contains(i) else { return }
+            let (dx, dy) = (p.x - from.x, p.y - from.y)
+            heals[i].points = original.points.map { [$0[0] + dx, $0[1] + dy] }
+            model.setHeals(heals)
         case .heal:
             guard let last = healing.last else { return }
             if distance(last, p) >= spotSize * 0.25 { healing.append(p) }
@@ -961,6 +995,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             model.endInteraction(action: "Spotting")
         case .heal:
             finishHeal(model: model)
+        case .healMove:
+            model.endInteraction(action: "Move Heal")
         }
         refreshCursorNow()
     }
@@ -1050,6 +1086,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             if masks[i].kind != .edges { model.beginInteraction(); drag = .move(i, from: p, original: masks[i]) }
             return
         }
+        // A press beside the photograph, on nothing: the tool is put down, its marks with it.
+        if !inFrame(p) { tool = nil; return }
         var mask = LabMask(kind: shape)
         if flip { mask.stops = -mask.stops }
         switch shape {
@@ -1159,7 +1197,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             model.beginInteraction(); drag = .spot(i, from: p, original: spots[i])
             return
         }
-        guard pending == nil, (0...1).contains(p.x), (0...1).contains(p.y) else { return }
+        if !inFrame(p) { tool = nil; return }
+        guard pending == nil else { return }
         var spot = LabSpot(at: p, radius: spotSize)
         // ⇧-click: a line from the last spot, for a hair or a scratch.
         if modifiers.contains(.shift), let last = lastSpot {
@@ -1196,6 +1235,15 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             finishHeal(model: model)
             return
         }
+        let heals = model.heals
+        if let i = held(heals, p) {
+            selectedHeal = i
+            model.beginInteraction()
+            drag = .healMove(i, from: p, original: heals[i])
+            refreshCursorNow()
+            return
+        }
+        if !inFrame(p) { tool = nil; return }
         healing = [p]
         drag = .heal
     }
@@ -1217,6 +1265,13 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         lastHeal = stroke.last
         model.setHeals(model.heals + [LabHeal(points: stroke, radius: spotSize)])
         selectedHeal = nil
+    }
+
+    /// The heal a press there carries: by its pin, or the chosen one anywhere on it.
+    /// Elsewhere on a heal the brush paints on.
+    private func held(_ heals: [LabHeal], _ p: CGPoint) -> Int? {
+        if let i = selectedHeal, heals.indices.contains(i), hits(heals[i], p) { return i }
+        return heals.indices.reversed().first { heals[$0].point.first.map { distance($0, p) < onScreen(8) } ?? false }
     }
 
     private func hits(_ heal: LabHeal, _ p: CGPoint) -> Bool {

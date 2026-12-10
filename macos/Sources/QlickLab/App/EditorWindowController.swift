@@ -253,9 +253,10 @@ final class EdgeSplitView: NSSplitView {
     /// The window's own keys, before the menus and the views see them. True
     /// if the event was handled.
     func handleKey(_ event: NSEvent) -> Bool {
-        // ⌥ turns the zoom tool's pointer from in to out. Nothing else reads a modifier's own event.
+        // ⌥ turns the zoom tool's pointer from in to out, and the retouch pointer over a heal to scissors.
         if event.type == .flagsChanged {
             if model.lab.developLoupe { model.canvasScale.refreshCursor() }
+            model.retouch.modifiersChanged()
             return false
         }
         if alertKeys(event) { return true }
