@@ -102,6 +102,13 @@ struct PreviewCanvas: NSViewRepresentable {
     /// The pointer over the photograph; nil off it.
     func markMoved(to point: CGPoint?)
     var markCursor: NSCursor { get }
+    /// A mouse's wheel turned over the photograph, `delta` in notches (up: more). True if taken.
+    func markWheel(_ delta: CGFloat, shift: Bool) -> Bool
+    /// ⌃⌥-drag: the brush's size and feather set by the hand. False: no brush held.
+    func sizeDragBegan() -> Bool
+    /// Points on screen from the press: right, and up.
+    func sizeDragged(dx: CGFloat, dy: CGFloat)
+    func sizeDragEnded()
 }
 
 /// How many screen pixels a pixel of the photograph covers at the canvas's
@@ -357,6 +364,8 @@ final class ImageScrollView: NSScrollView {
     override func magnify(with event: NSEvent) { fitting = false; super.magnify(with: event) }
     /// A right-click on the photograph or beside it opens Develop's menu.
     override func menu(for event: NSEvent) -> NSMenu? {
+        // ⌃⌥ with a brush held is the size drag, not a right-click.
+        if event.type == .leftMouseDown, event.modifierFlags.contains([.control, .option]), (canvasScale?.marking as? Retouch)?.brushHeld == true { return nil }
         guard let canvasScale, !canvasScale.covered, let documentView else { return super.menu(for: event) }
         return canvasScale.contextMenu?(documentView.convert(event.locationInWindow, from: nil)) ?? super.menu(for: event)
     }
@@ -389,6 +398,12 @@ final class ImageScrollView: NSScrollView {
     }
 
     override func scrollWheel(with event: NSEvent) {
+        // A brush held: a mouse's wheel sizes it (⇧: its feather); ⌥ still zooms, a trackpad still scrolls.
+        if !event.hasPreciseScrollingDeltas, !event.modifierFlags.contains(.option), event.momentumPhase == [],
+           let marking = canvasScale?.marking {
+            let delta = event.scrollingDeltaY != 0 ? event.scrollingDeltaY : event.scrollingDeltaX
+            if marking.markWheel(delta, shift: event.modifierFlags.contains(.shift)) { return }
+        }
         // Scrolling zooms about the pointer (Settings › Photographs › Viewer): a mouse's wheel, with or without smooth
         // scrolling, or every scroll; ⌥ always does. Its momentum is let go, so the zoom stops with the fingers.
         let mode = CanvasScale.scrollZoom
@@ -566,9 +581,19 @@ final class PhotographView: NSView {
             marks.addSublayer(cover)
         }
         for path in overlay.paths where path.points.count >= 1 {
-            let cg = CGMutablePath()
-            cg.addLines(between: path.points.map(place))
-            if path.closed { cg.closeSubpath() }
+            var cg: CGPath = {
+                let cg = CGMutablePath()
+                var points = path.points.map(place)
+                // A single dab drawn round needs a length to have a round.
+                if points.count == 1, path.outlined { points.append(CGPoint(x: points[0].x + 0.01, y: points[0].y)) }
+                cg.addLines(between: points)
+                if path.closed { cg.closeSubpath() }
+                return cg
+            }()
+            if path.outlined, let thickness = path.thickness {
+                // The round of a stroke as wide as the brush, one line all round it.
+                cg = cg.copy(strokingWithWidth: max(thickness * long, unit), lineCap: .round, lineJoin: .round, miterLimit: 1).normalized()
+            }
             let colour: NSColor = switch path.ink {
             case .selected: red
             case .draft: red
@@ -578,7 +603,7 @@ final class PhotographView: NSView {
             case .brush: NSColor(white: 1, alpha: 0.85)
             case .off: NSColor(white: 1, alpha: 0.35)
             }
-            if let thickness = path.thickness {
+            if let thickness = path.thickness, !path.outlined {
                 // A stroke as wide as the hand made it: the safelight over it.
                 let band = CAShapeLayer()
                 band.path = cg
@@ -944,7 +969,14 @@ final class PhotographView: NSView {
 
     override func menu(for event: NSEvent) -> NSMenu? { enclosingScrollView?.menu(for: event) }
 
+    /// ⌃⌥-drag sizing the brush: where the press was, on screen.
+    private var sizingFrom: CGPoint?
+
     override func mouseDown(with event: NSEvent) {
+        if let marking = markingTool, event.modifierFlags.contains([.control, .option]), marking.sizeDragBegan() {
+            sizingFrom = event.locationInWindow
+            return
+        }
         if let marking = markingTool {
             guard let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) else { return }
             markingDown = true
@@ -970,6 +1002,10 @@ final class PhotographView: NSView {
         } else if !grabbing { grabbing = true; NSCursor.closedHand.push() }
     }
     override func mouseDragged(with event: NSEvent) {
+        if let from = sizingFrom {
+            markingTool?.sizeDragged(dx: event.locationInWindow.x - from.x, dy: event.locationInWindow.y - from.y)
+            return
+        }
         if markingDown, let marking = markingTool {
             if let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) {
                 marking.markDragged(to: point, modifiers: event.modifierFlags)
@@ -993,6 +1029,11 @@ final class PhotographView: NSView {
         scroll.contentView.scroll(to: point); scroll.reflectScrolledClipView(scroll.contentView)
     }
     override func mouseUp(with event: NSEvent) {
+        if sizingFrom != nil {
+            sizingFrom = nil
+            markingTool?.sizeDragEnded()
+            return
+        }
         if markingDown {
             markingDown = false
             if let marking = (enclosingScrollView as? ImageScrollView)?.canvasScale?.marking, let point = photoFractionAnywhere(at: convert(event.locationInWindow, from: nil)) {

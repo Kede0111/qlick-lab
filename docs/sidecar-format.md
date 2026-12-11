@@ -71,10 +71,11 @@ edit develops as shot, so it stores `camera.auto_exposure: false` and `io.as_sho
 lacks is always stored). Edits without `io.as_shot_exposure` read it as false: the brightness they were made with.
 
 Retouching is kept in `params` too, as lists the tables lack: `spotting.spots` (each `x`, `y`, `radius` as fractions
-of the frame and of its long side, an optional `source` and `end` point, `found` for those Find Dust placed), `spotting.heals`
-(the healing brush's strokes: `points` and `radius`; the engine rebuilds what a stroke covers from the photograph
-round it, and older `offsets` are ignored) and
-`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `erase` (strokes rubbed out again by the brush, on any shape but the edges), `erase_at` (for each, how many strokes came before it: painting after covers again), `erase_radius` (the rubbing brush's half width), `radius`,
+of the frame and of its long side, an optional `source` and `end` point, `found` for those an earlier dust search placed), `spotting.heals`
+(the healing brush's strokes: `points`, `radius` and `source_offset`, from the stroke to the place it is copied
+from in fractions of the frame's width and height; without it the engine looks for one nearby, and older `offsets`
+are ignored) and
+`dodge_burn.masks` (each `kind` — `card`, `wand`, `gradient`, `hand` or `edges` — its `points`, `strokes`, `erase` (strokes rubbed out again by the brush, on any shape but the edges), `erase_at` (for each, how many strokes came before it: painting after covers again), `erase_radius` (the rubbing brush's half width), `stroke_radii` and `erase_radii` (each stroke's and each rubbing out's own half width, the brush's size when it was made; missing or 0: `radius`, and `erase_radius` for the rubbing), `radius`,
 `radii`, `angle`, `stops` (+ burns, − dodges), `grade` (the paper grade under
 the mask, + harder, − softer), `height` (the softness), `invert`, `enabled`). Places are fractions of
 the whole frame from its top left, before the crop and the turns. Edits without them have none. Recipes never carry

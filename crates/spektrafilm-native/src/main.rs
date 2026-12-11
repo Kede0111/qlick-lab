@@ -138,6 +138,18 @@ enum Command {
         #[serde(default)]
         variant: usize,
     },
+    /// Qlick Lab: the source of a heal stroke, as the offset from it in fractions of the
+    /// frame: `{"offset": [dx, dy]}`. `variant` 0 for the best, 1, 2… for the next ones.
+    FindHealSource {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        points: Vec<[f64; 2]>,
+        radius: f64,
+        #[serde(default)]
+        variant: usize,
+    },
     /// Qlick Lab: what the dodge and burn masks cover, to be seen over the
     /// photograph: one byte a cell, 0 to 255, written to `output`;
     /// `{"width": w, "height": h}`. `selected` alone, or all those in use.
@@ -148,15 +160,6 @@ enum Command {
         width: u32,
         height: u32,
         output: PathBuf,
-    },
-    /// Qlick Lab: the sensor dust on the photograph as read, as spots with
-    /// their sources: `{"spots": [...]}`. `sensitivity` 0 to 100.
-    FindDust {
-        input: PathBuf,
-        #[serde(default)]
-        source_generation: u64,
-        params: Box<RuntimeParams>,
-        sensitivity: f64,
     },
     /// Fit the graded exposure to an embedded camera-preview reference without
     /// replacing the current render or changing the decoded source.
@@ -1366,18 +1369,19 @@ impl Session {
                 let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end, variant);
                 Ok(json!({"source": source}))
             }
+            Command::FindHealSource { input, source_generation, params, points, radius, variant } => {
+                let heal = spektrafilm_core::heal::Heal { points, radius, source_offset: None };
+                ensure!(heal.valid(), "Paint over a place on the photograph");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let offset = spektrafilm_core::heal::find_source(image, &heal, variant);
+                Ok(json!({"offset": offset}))
+            }
             Command::MaskCoverage { masks, selected, width, height, output } => {
                 ensure!(width > 0 && height > 0, "Invalid frame");
                 let (w, h, cover) = spektrafilm_core::dodge_burn::coverage(&masks, selected, width, height, 768);
                 let bytes: Vec<u8> = cover.iter().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
                 std::fs::write(&output, bytes).with_context(|| format!("writing {}", output.display()))?;
                 Ok(json!({"width": w, "height": h}))
-            }
-            Command::FindDust { input, source_generation, params, sensitivity } => {
-                ensure!(sensitivity.is_finite(), "Invalid sensitivity");
-                let image = self.spotting_source(&input, source_generation, &params)?;
-                let spots = spektrafilm_core::spotting::find_dust(image, sensitivity);
-                Ok(json!({"spots": spots}))
             }
             Command::PlaceExposure { input, source_generation, film, paper, mut params, reference_path } => {
                 spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;

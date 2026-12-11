@@ -1,8 +1,8 @@
 // Qlick Lab — GPL-3.0-only.
 import SwiftUI
 
-/// Develop › Spotting: what is mended before the film, healed by hand,
-/// spotted from a source, or found.
+/// Develop › Spotting: what is mended before the film, healed by hand or
+/// spotted from a source.
 struct SpottingSection: View {
     let model: EditorModel
     private var retouch: Retouch { model.retouch }
@@ -11,7 +11,6 @@ struct SpottingSection: View {
         let spots = model.spots, heals = model.heals
         let held = retouch.tool == .spotting
         let chosen = retouch.selectedSpot.flatMap { spots.indices.contains($0) ? $0 : nil }
-        let found = spots.filter(\.found).count
         InkSection(title: "Spotting", edited: !spots.isEmpty || !heals.isEmpty) {
             HStack(spacing: 8) {
                 SegmentBar {
@@ -24,35 +23,25 @@ struct SpottingSection: View {
                         }
                     }
                 }
-                Segment(symbol: "sparkle.magnifyingglass", title: retouch.findingDust ? "Looking…" : "Find Dust", on: false, named: true,
-                        help: "Find sensor dust") {
-                    if !held { retouch.take(.spotting) }
-                    retouch.findDust()
-                }
-                .disabled(retouch.findingDust)
-                .fixedSize()
             }
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.vertical, 4)
+            // The brush's size, once the brush is in the hand.
+            if held {
             LabeledSlider(title: "Size",
                           value: Binding(get: { (chosen.map { spots[$0].radius } ?? retouch.spotSize) * 100 },
                                          set: { size in setSize(size / 100, spot: chosen) }),
-                          range: 0.1...5, step: 0.05, unit: "%", defaultValue: 1.2, modified: false,
-                          reset: { setSize(0.012, spot: chosen) },
+                          range: 0.1...5, step: 0.05, unit: "%", defaultValue: 0.4, modified: false,
+                          reset: { setSize(0.004, spot: chosen) },
                           editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Spot Size") },
-                          help: "[ ]")
-            if found > 0 || retouch.dustNote != nil {
-                LabeledSlider(title: "Dust sensitivity", value: Binding(get: { retouch.sensitivity }, set: { retouch.sensitivity = $0.rounded() }),
-                              range: 0...100, step: 1, defaultValue: 50, modified: retouch.sensitivity != 50,
-                              reset: { retouch.sensitivity = 50 }, editing: { _ in }, help: nil)
+                          help: "[ ] · wheel · ⌃⌥-drag")
             }
-            if !spots.isEmpty || !heals.isEmpty || retouch.dustNote != nil {
+            if !spots.isEmpty || !heals.isEmpty {
                 HStack(spacing: 12) {
-                    Text(Self.count(heals: heals.count, spots: spots.count, found: found, note: retouch.dustNote))
+                    Text(Self.count(heals: heals.count, spots: spots.count))
                         .font(Theme.serif(13, italic: true)).foregroundStyle(Theme.dim).lineLimit(1)
                     Spacer(minLength: 0)
                     if chosen != nil { WordButton(title: "Other Source", size: 12.5) { retouch.otherSource() } }
-                    if found > 0 { WordButton(title: "Clear Found", size: 12.5) { retouch.clearFound() } }
                     if !spots.isEmpty || !heals.isEmpty {
                         WordButton(title: "Clear All", size: 12.5) {
                             var next = model.state
@@ -77,12 +66,12 @@ struct SpottingSection: View {
         }
     }
 
-    /// "2 healed · 7 spots, 7 found".
-    static func count(heals: Int, spots: Int, found: Int, note: String?) -> String {
+    /// "2 healed · 7 spots".
+    static func count(heals: Int, spots: Int) -> String {
         var parts: [String] = []
         if heals > 0 { parts.append("\(heals) healed") }
-        if spots > 0 { parts.append(found == spots ? "\(spots) found" : found > 0 ? "\(spots) spots, \(found) found" : spots == 1 ? "1 spot" : "\(spots) spots") }
-        return parts.isEmpty ? (note ?? "") : parts.joined(separator: " · ")
+        if spots > 0 { parts.append(spots == 1 ? "1 spot" : "\(spots) spots") }
+        return parts.joined(separator: " · ")
     }
 
     private func setSize(_ size: Double, spot: Int?) {
@@ -117,6 +106,21 @@ struct DodgeBurnSection: View {
             }
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.vertical, 4)
+            // The brush in the hand: its size and feather in view, for the strokes to come.
+            let brushing = held && retouch.shape == .hand
+            if brushing {
+                LabeledSlider(title: "Size", value: Binding(get: { retouch.handSize * 200 }, set: { v in retouch.handSize = (v / 200).clamped(to: 0.004...0.3) }),
+                              range: 0.8...60, step: 0.1, unit: "%", defaultValue: 10, modified: false,
+                              reset: { retouch.handSize = 0.05 }, editing: { _ in },
+                              help: "[ ] · wheel · ⌃⌥-drag")
+                LabeledSlider(title: "Feather", value: Binding(get: { Self.height(of: retouch.brushFeather) }, set: { v in
+                                  retouch.setBrushFeather(Self.feather(v), action: nil)
+                              }),
+                              range: 0...100, step: 1, defaultValue: Self.height(of: 0.02), modified: false,
+                              reset: { retouch.setBrushFeather(0.02) },
+                              editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Softness") },
+                              help: "⇧[ ⇧] · ⇧-wheel")
+            }
             OverlayRow(retouch: retouch, held: held)
             ForEach(Array(masks.enumerated()), id: \.offset) { index, mask in
                 MaskRow(mask: mask, chosen: index == chosen,
@@ -150,17 +154,24 @@ struct DodgeBurnSection: View {
                 case .gradient:
                     EmptyView()
                 default:
-                    if mask.kind == .hand {
-                        LabeledSlider(title: "Width", value: Binding(get: { mask.radius * 200 }, set: { v in
-                                          let radius = (v / 200).clamped(to: 0.002...0.3)
-                                          retouch.handSize = radius
-                                          retouch.change(i) { $0.radius = radius }
+                    if mask.kind == .wand {
+                        // Its size, as its handles give it: the larger diameter, in a share of the long side.
+                        LabeledSlider(title: "Size", value: Binding(get: { max(mask.radii[0], mask.radii[1]) * 200 }, set: { v in
+                                          retouch.change(i) { m in
+                                              let k = (v / 200).clamped(to: 0.002...1) / max(m.radii[0], m.radii[1], 1e-6)
+                                              m.radii = m.radii.map { $0 * k }
+                                          }
                                       }),
-                                      range: 0.4...60, step: 0.1, unit: "%", defaultValue: 10, modified: false,
-                                      reset: { retouch.change(i) { $0.radius = 0.05 } },
+                                      range: 0.4...200, step: 0.1, unit: "%", defaultValue: 20, modified: false,
+                                      reset: { retouch.change(i) { m in
+                                          let k = 0.1 / max(m.radii[0], m.radii[1], 1e-6)
+                                          m.radii = m.radii.map { $0 * k }
+                                      } },
                                       editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
                                       help: "[ ]")
                     }
+                    // A brushed mask: each stroke keeps its own width; its feather is the brush's, above, while it is held.
+                    if !(mask.kind == .hand && brushing) {
                     LabeledSlider(title: "Height", value: Binding(get: { Self.height(of: mask.height) }, set: { v in
                                       retouch.change(i) { $0.height = Self.feather(v) }
                                   }),
@@ -168,6 +179,7 @@ struct DodgeBurnSection: View {
                                   reset: { retouch.change(i) { $0.height = 0.015 } },
                                   editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Dodge & Burn") },
                                   help: "Softness of the edge")
+                    }
                 }
                 TickRow(title: "Invert", isOn: Binding(get: { mask.invert }, set: { on in retouch.change(i) { $0.invert = on } }),
                         changed: mask.invert, help: nil)

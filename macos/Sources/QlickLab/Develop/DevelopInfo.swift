@@ -103,6 +103,12 @@ struct CaptionOptions: Codable, Equatable, Sendable {
     func menu(at point: CGPoint?) -> NSMenu? {
         guard lab.workspace == .develop, model.mode == .photo, !model.cropping, model.alert == nil, let item = model.sourceItem else { return nil }
         self.item = item; self.point = point
+        // A right-click on a dodge or burn's pin: that mask's own commands.
+        if model.retouch.tool == .dodgeBurn, model.canChangeEdits, let i = model.retouch.hoveredPin, model.masks.indices.contains(i) {
+            return pinMenu(i)
+        }
+        // A brush in the hand: its size (and the dodge and burn's feather) at the pointer.
+        if model.retouch.brushHeld { return brushMenu() }
         let menu = NSMenu()
         menu.autoenablesItems = false
         menu.appearance = NSAppearance(named: .darkAqua)
@@ -197,6 +203,73 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         add(menu, "Show in Finder", #selector(reveal))
         menu.addItem(.separator())
         add(menu, "Remove…", #selector(remove), enabled: model.canDelete)
+        return menu
+    }
+
+    /// The mask whose pin was right-clicked.
+    private var pin: Int?
+
+    private func pinMenu(_ i: Int) -> NSMenu {
+        pin = i
+        model.retouch.selectedMask = i
+        let mask = model.masks[i]
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.appearance = NSAppearance(named: .darkAqua)
+        add(menu, "Duplicate", #selector(duplicatePin), enabled: mask.kind != .edges)
+        add(menu, "Invert", #selector(invertPin), key: "'", modifiers: [], on: mask.invert)
+        add(menu, "On", #selector(switchPin), on: mask.enabled)
+        menu.addItem(.separator())
+        add(menu, "Delete", #selector(deletePin), key: "\u{8}", modifiers: [])
+        return menu
+    }
+    @objc private func duplicatePin() { if let pin { model.retouch.duplicateMask(pin) } }
+    @objc private func invertPin() { if let pin { model.retouch.change(pin, action: "Invert") { $0.invert.toggle() } } }
+    @objc private func switchPin() { if let pin { model.retouch.change(pin) { $0.enabled.toggle() } } }
+    @objc private func deletePin() {
+        guard let pin else { return }
+        model.retouch.selectedMask = pin
+        model.retouch.removeSelectedMask()
+    }
+
+    /// The brush's settings where the right-click was: sliders in the menu, as in the panel.
+    private func brushMenu() -> NSMenu {
+        let retouch = model.retouch
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        menu.appearance = NSAppearance(named: .darkAqua)
+        menu.delegate = self
+        let spotting = retouch.tool == .spotting
+        // Sizes on a log scale, as a hand feels them; shown as the brush's width in a share of the long side.
+        let size = spotting ? retouch.spotSize : retouch.handSize
+        let range = spotting ? (0.001, 0.1) : (0.004, 0.3)
+        menu.addItem(BrushMenuSlider.item(title: "Size", value: log(size), range: log(range.0)...log(range.1),
+                                          text: { String(format: "%.1f%%", exp($0) * 200) }) { [weak self] v in
+            guard let self else { return }
+            let r = self.model.retouch
+            if r.tool == .spotting {
+                if r.brush == .spot, let i = r.selectedSpot, self.model.spots.indices.contains(i) {
+                    if self.model.interactionStart == nil { self.model.beginInteraction() }
+                    var spots = self.model.spots
+                    spots[i].radius = exp(v)
+                    self.model.setSpots(spots)
+                }
+                r.spotSize = exp(v)
+            } else {
+                r.handSize = exp(v)
+            }
+        })
+        if !spotting {
+            menu.addItem(BrushMenuSlider.item(title: "Feather", value: DodgeBurnSection.height(of: retouch.brushFeather), range: 0...100,
+                                              text: { "\(Int($0.rounded()))" }) { [weak self] v in
+                guard let self else { return }
+                let r = self.model.retouch
+                if let i = r.selectedMask, self.model.masks.indices.contains(i), self.model.masks[i].kind == .hand, self.model.interactionStart == nil {
+                    self.model.beginInteraction()
+                }
+                r.setBrushFeather(DodgeBurnSection.feather(v), action: nil)
+            })
+        }
         return menu
     }
 
@@ -501,5 +574,65 @@ struct PhotoInfoPanel: View {
             }
             .padding(16)
         }
+    }
+}
+
+
+extension DevelopCommands: NSMenuDelegate {
+    /// The brush's menu closed: a feather or spot size changed in it is one undo step.
+    func menuDidClose(_ menu: NSMenu) {
+        guard model.interactionStart != nil else { return }
+        model.endInteraction(action: model.retouch.tool == .spotting ? "Spot Size" : "Softness")
+    }
+}
+
+/// A slider in a menu: its title, the slider, and the value as words.
+@MainActor final class BrushMenuSlider: NSView {
+    private let slider: NSSlider
+    private let value = NSTextField(labelWithString: "")
+    private let text: (Double) -> String
+    private let changed: (Double) -> Void
+
+    static func item(title: String, value: Double, range: ClosedRange<Double>, text: @escaping (Double) -> String,
+                     changed: @escaping (Double) -> Void) -> NSMenuItem {
+        let item = NSMenuItem()
+        item.view = BrushMenuSlider(title: title, value: value, range: range, text: text, changed: changed)
+        return item
+    }
+
+    private init(title: String, value start: Double, range: ClosedRange<Double>, text: @escaping (Double) -> String,
+                 changed: @escaping (Double) -> Void) {
+        slider = NSSlider(value: start, minValue: range.lowerBound, maxValue: range.upperBound, target: nil, action: nil)
+        self.text = text
+        self.changed = changed
+        super.init(frame: NSRect(x: 0, y: 0, width: 240, height: 28))
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 12)
+        value.font = .monospacedDigitSystemFont(ofSize: 11, weight: .regular)
+        value.textColor = .secondaryLabelColor
+        value.alignment = .right
+        value.stringValue = text(start)
+        slider.isContinuous = true
+        slider.controlSize = .small
+        slider.target = self
+        slider.action = #selector(moved)
+        for view in [label, slider, value] as [NSView] { view.translatesAutoresizingMaskIntoConstraints = false; addSubview(view) }
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 14),
+            label.widthAnchor.constraint(equalToConstant: 52),
+            label.centerYAnchor.constraint(equalTo: centerYAnchor),
+            slider.leadingAnchor.constraint(equalTo: label.trailingAnchor, constant: 4),
+            slider.centerYAnchor.constraint(equalTo: centerYAnchor),
+            value.leadingAnchor.constraint(equalTo: slider.trailingAnchor, constant: 6),
+            value.widthAnchor.constraint(equalToConstant: 44),
+            value.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -12),
+            value.centerYAnchor.constraint(equalTo: centerYAnchor),
+        ])
+    }
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func moved() {
+        value.stringValue = text(slider.doubleValue)
+        changed(slider.doubleValue)
     }
 }

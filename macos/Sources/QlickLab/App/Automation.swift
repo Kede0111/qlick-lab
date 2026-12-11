@@ -581,14 +581,13 @@ import AppKit
         case "buildthumbnails": model.buildThumbnails(rest == "all" ? model.library.items.map(\.url) : model.ratingTargets)
         case "rate": if let stars = Int(rest) { model.setRating(stars) }
         case "flag": model.setFlag(rest == "pick" ? .pick : rest == "reject" ? .reject : nil)
-        // retouch spotting|dodge|off | shape <card…> | find | brush heal|spot — the retouching tools.
+        // retouch spotting|dodge|off | shape <card…> | brush heal|spot — the retouching tools.
         case "retouch":
             let retouch = model.retouch
             switch words.first ?? "" {
             case "spotting": if retouch.tool != .spotting { retouch.take(.spotting) }
             case "dodge": if retouch.tool != .dodgeBurn { retouch.take(.dodgeBurn) }
             case "shape": if words.count > 1, let shape = MaskShape(rawValue: words[1]) { retouch.shape = shape; if shape == .edges { retouch.addEdges() } }
-            case "find": retouch.findDust()
             case "brush": retouch.brush = SpotBrush(rawValue: words.dropFirst().first ?? "") ?? .heal
             case "close": retouch.closeCard()
             case "overlay": retouch.maskOverlay = words.dropFirst().first != "off"
