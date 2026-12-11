@@ -445,6 +445,8 @@ enum DNGMetadata {
     /// For the tests: a write in place stops after this many pieces are written, as a share that drops; `restores`
     /// says whether the old bytes can be put back at once (false: the disk is gone, the journal stays).
     nonisolated(unsafe) static var failAfter: (pieces: Int, restores: Bool)?
+    /// For the tests: called once a write in place is read back right, before its journal entry goes.
+    nonisolated(unsafe) static var beforeJournalRemoved: (() -> Void)?
     #endif
 
     /// What a write changes: the bytes written and where, the ranges of the original file they change (what
@@ -602,6 +604,10 @@ enum DNGMetadata {
     /// (only what changed, and the packet as the lab reads it), the dates put back. Anything wrong puts the old
     /// bytes back; a disk gone meanwhile has them put back when it returns (`DNGJournal.recover`).
     private static func inPlace(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
+        try DNGJournal.writing(file.path) { try journaled(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected) }
+    }
+
+    private static func journaled(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
         let fd = open(file.path, O_RDWR)
         guard fd >= 0 else { throw EngineError(message: String(cString: strerror(errno))) }
         defer { close(fd) }
@@ -651,6 +657,9 @@ enum DNGMetadata {
             if (try? DNGJournal.restore(entry, into: fd)) != nil { DNGJournal.remove(file.path) }
             throw error
         }
+        #if DEBUG
+        beforeJournalRemoved?()
+        #endif
         DNGJournal.remove(file.path)
     }
 
