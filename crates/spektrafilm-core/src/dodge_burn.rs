@@ -71,6 +71,11 @@ pub struct Mask {
     /// Half the rubbing brush's width, as `radius`; 0: the hand's own.
     /// Any shape but the Edges can be rubbed out by hand.
     pub erase_radius: f64,
+    /// Hand: each stroke's own half width, as `radius`: the brush's size when it
+    /// was painted. Missing or 0 (older files): `radius`.
+    pub stroke_radii: Vec<f64>,
+    /// Each rubbing out's own half width. Missing or 0: `erase_radius`, else `radius`.
+    pub erase_radii: Vec<f64>,
     /// Hand: half the stroke's width; Edges: how far in the burn reaches.
     /// Fractions of the long side.
     pub radius: f64,
@@ -100,6 +105,8 @@ impl Default for Mask {
             erase: Vec::new(),
             erase_at: Vec::new(),
             erase_radius: 0.0,
+            stroke_radii: Vec::new(),
+            erase_radii: Vec::new(),
             radius: 0.02,
             radii: [0.1, 0.1],
             angle: 0.0,
@@ -347,9 +354,10 @@ impl Grid {
         self.shape(mask, out);
         // A shape rubbed out by hand where the brush passed, its edge as soft as the shape's.
         if matches!(mask.kind, MaskKind::Card | MaskKind::Wand | MaskKind::Gradient) && mask.erase.iter().any(|s| !s.is_empty()) {
-            let r = if mask.erase_radius > 0.0 { mask.erase_radius } else { mask.radius } * self.long();
             let mut rubbed = vec![0.0f32; out.len()];
-            self.paint(&mask.erase, r, &mut rubbed);
+            for (k, stroke) in mask.erase.iter().enumerate() {
+                self.paint(std::slice::from_ref(stroke), self.erase_width(mask, k), &mut rubbed);
+            }
             let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
             blur(&mut rubbed, self.width, self.height, sigma.max(0.6));
             for (o, e) in out.iter_mut().zip(&rubbed) {
@@ -383,30 +391,46 @@ impl Grid {
                 );
             }
             MaskKind::Hand => {
-                let r = mask.radius * self.long();
-                let rub = if mask.erase_radius > 0.0 { mask.erase_radius * self.long() } else { r };
+                // Each stroke at the width the brush had when it was painted.
+                let strokes = |from: usize, to: usize, out: &mut [f32]| {
+                    for j in from..to {
+                        self.paint(std::slice::from_ref(&mask.strokes[j]), self.stroke_width(mask, j), out);
+                    }
+                };
                 // In the order the hand made them: painted, rubbed out, painted again.
                 let mut painted = 0;
                 let mut rubbed = vec![0.0f32; out.len()];
                 for (k, stroke) in mask.erase.iter().enumerate() {
                     let at = mask.erase_at.get(k).copied().unwrap_or(usize::MAX).min(mask.strokes.len()).max(painted);
-                    self.paint(&mask.strokes[painted..at], r, out);
+                    strokes(painted, at, out);
                     painted = at;
                     if stroke.is_empty() {
                         continue;
                     }
                     rubbed.iter_mut().for_each(|v| *v = 0.0);
-                    self.paint(std::slice::from_ref(stroke), rub, &mut rubbed);
+                    self.paint(std::slice::from_ref(stroke), self.erase_width(mask, k), &mut rubbed);
                     for (o, e) in out.iter_mut().zip(&rubbed) {
                         *o *= 1.0 - e;
                     }
                 }
-                self.paint(&mask.strokes[painted..], r, out);
+                strokes(painted, mask.strokes.len(), out);
             }
         }
         let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
         // Never quite hard: a card is never on the paper.
         blur(out, self.width, self.height, sigma.max(0.6));
+    }
+
+    /// Stroke `j`'s half width in cells: its own, else the hand's.
+    fn stroke_width(&self, mask: &Mask, j: usize) -> f64 {
+        let own = mask.stroke_radii.get(j).copied().filter(|r| r.is_finite() && *r > 0.0);
+        own.unwrap_or(mask.radius) * self.long()
+    }
+
+    /// Rubbing out `k`'s half width in cells: its own, else the rubbing brush's, else the hand's.
+    fn erase_width(&self, mask: &Mask, k: usize) -> f64 {
+        let own = mask.erase_radii.get(k).copied().filter(|r| r.is_finite() && *r > 0.0);
+        own.unwrap_or(if mask.erase_radius > 0.0 { mask.erase_radius } else { mask.radius }) * self.long()
     }
 
     /// The hand's strokes, `r` cells either side of their lines.
@@ -719,6 +743,30 @@ mod tests {
         let map = ExposureMap::build(&params, 1000, 1000).unwrap();
         assert!((map.sample(500.0, 500.0, (1000, 1000)) - 2.0).abs() < 1e-3);
         assert!((map.sample(500.0, 700.0, (1000, 1000)) - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn each_stroke_keeps_the_width_it_was_painted_at() {
+        // A narrow stroke at y = 0.3, a wide one at y = 0.7: the brush grew between them.
+        let mask = Mask {
+            kind: MaskKind::Hand,
+            strokes: vec![vec![[0.2, 0.3], [0.8, 0.3]], vec![[0.2, 0.7], [0.8, 0.7]]],
+            stroke_radii: vec![0.02, 0.1],
+            radius: 0.05,
+            stops: 1.0,
+            height: 0.0,
+            ..Mask::default()
+        };
+        let map = ExposureMap::build(&DodgeBurnParams { masks: vec![mask.clone()] }, 1000, 1000).unwrap();
+        let at = |y: f64| map.sample(500.0, y, (1000, 1000));
+        // 0.05 off the narrow stroke: outside it; 0.08 off the wide one: inside.
+        assert!((at(350.0) - 1.0).abs() < 1e-3);
+        assert!((at(780.0) - 2.0).abs() < 1e-3);
+        // An older file, no widths: both at the hand's.
+        let old = Mask { stroke_radii: Vec::new(), ..mask };
+        let map = ExposureMap::build(&DodgeBurnParams { masks: vec![old] }, 1000, 1000).unwrap();
+        assert!((map.sample(500.0, 340.0, (1000, 1000)) - 2.0).abs() < 1e-3);
+        assert!((map.sample(500.0, 780.0, (1000, 1000)) - 1.0).abs() < 1e-3);
     }
 
     #[test]
