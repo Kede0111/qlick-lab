@@ -262,7 +262,7 @@ actor PhotoThumbnails {
     func image(for item: PhotoFile, size: Size = .strip, look: String? = nil, edited: EditedThumbnailStore? = nil, ahead: Bool = false) -> CGImage? {
         guard !Task.isCancelled, let cache = caches[size] else { return nil }
         if let look, let edited, let key = edited.key(for: item, look: look) {
-            if let cached = cache.object(forKey: item.url as NSURL), cached.file == item,
+            if let cached = cache.object(forKey: item.url as NSURL), cached.file.keepsSame(as: item),
                cached.look == key || cached.look == Self.previous(key) && !edited.contains(key) { count(ahead, hit: true); return cached.image }
             if let image = edited.image(key, maxPixels: size.rawValue) {
                 count(ahead, hit: false)
@@ -279,7 +279,7 @@ actor PhotoThumbnails {
         // A duplicate shows its photograph's embedded preview.
         let file = item.photo
         let url = file.url
-        if let cached = cache.object(forKey: url as NSURL), cached.file == file, cached.look == nil { count(ahead, hit: true); return cached.image }
+        if let cached = cache.object(forKey: url as NSURL), cached.file.keepsSame(as: file), cached.look == nil { count(ahead, hit: true); return cached.image }
         count(ahead, hit: false)
         // The copy kept on this Mac first; else the file is read once, and its copy kept for next time.
         var image = EmbeddedThumbnails.cached(file, maxPixels: size.rawValue)
