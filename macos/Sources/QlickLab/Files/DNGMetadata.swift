@@ -556,6 +556,11 @@ enum DNGMetadata {
         if current.sidecar == raw, (current.rating ?? 0, current.pick ?? 0) == wanted { return false }
         let plan = try self.plan(layout, body: try updated(old, raw: raw, now: now))
         let expected = Managed(sidecar: raw, rating: wanted.rating, pick: wanted.pick)
+        // A packet at the end makes the file longer, not its pixels different: what's kept of it stays named as it was.
+        if plan.size != Int(before.st_size) {
+            let modified = Date(timeIntervalSince1970: TimeInterval(before.st_mtimespec.tv_sec) + TimeInterval(before.st_mtimespec.tv_nsec) / 1e9)
+            WrittenSizes.shared.grow(path: photo.labStandardized.path, from: Int(before.st_size), to: plan.size, modified: modified)
+        }
         if writesInPlace(file) {
             try inPlace(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected)
         } else {
