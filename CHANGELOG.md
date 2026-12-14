@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.5 — dodge and burn, spotting
+
+- **Dodge & Burn**, first in the Emulsion tab, works as at the enlarger: brush, wand, gradient and card masks, each
+  giving more or less light and a harder or softer grade. Option held turns the brush to rub out; let go, it paints
+  again. Each stroke keeps the width it was painted at; O shows what a mask covers.
+- **Spotting**: Heal mends a speck, a hair or a wire by copying from a nearby place that looks the same and
+  blending it in, grain and all; Spot does the same from a source you carry by hand.
+- **As Shot white balance**: the preview now matches the exported file (#26, #29).
+- **A star rating on a DNG is instant again**: the photograph keeps its thumbnails and previews instead of being
+  developed again, and going back to it no longer shows the embedded JPEG first (#28).
+- **A recipe applied to several photographs** reaches the one open in Develop too, and the open photograph no
+  longer loses its edits when it is read while the lab writes into its DNG.
+- **Blacks** lift the deepest shadows with neutral light instead of turning them blue or magenta.
+- **Tone** works on the scene or on the print; the switch picks which one shows.
+- **Crop**: the photograph keeps clear of the floating Adjustments panel.
+
 ## 0.2.4 — photographs on a network share, tone on the print
 
 - **Photographs on a NAS or a Samba share** open without crashing: a share's large file numbers no longer stop
