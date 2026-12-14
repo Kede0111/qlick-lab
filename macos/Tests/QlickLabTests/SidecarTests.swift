@@ -350,7 +350,8 @@ final class SidecarFormatTests: XCTestCase {
         // Nor is the colour mixer: its lanes are zero, no change, so the engine's defaults stand in for them.
         // Nor are the film's headroom for Auto Exposure (stored with every new edit, false for those before) and Tone
         // on the print (its defaults are the scene's tone, as before it).
-        for path in ["film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
+        // Nor are the spots and the dodges and burns: empty lists, kept with the edit as stored values.
+        for path in ["spotting", "dodge_burn", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "camera.auto_exposure_headroom", "print_render.tone",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
                      "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] {
@@ -462,6 +463,72 @@ final class SidecarFormatTests: XCTestCase {
         try await waitUntil { model.value(EditorModel.autoExposurePath) == .bool(false) }
         XCTAssertEqual(model.value(EditorModel.asShotExposurePath), .bool(true))
         XCTAssertEqual(model.value("prep.exposure_ev").double, 0)
+    }
+
+    /// A change to several photographs (a recipe from the contact sheet) while one of them is opened in Develop
+    /// before its turn: the open photograph shows the change, rather than the edits it opened with over a sidecar
+    /// changed under it, and keeps it once left and opened again.
+    func testAPhotographOpenedWhileSeveralChangeShowsTheChange() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png"), third = try fixture(in: dir, "third.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(first)
+        let film = try XCTUnwrap(model.films.first { $0.id != model.film }?.id)
+        // The third is opened once the batch has read the sidecars, before its own turn: as a photograph opened in
+        // Develop while the recipe is still being written.
+        _ = await model.changeEditsInBatches([second, third], title: nil) { item, base in
+            if item == second { model.open(third) }
+            var next = base; next.film = film; return next
+        }
+        XCTAssertEqual(model.sourceItem, third)
+        XCTAssertEqual(model.film, film, "the open photograph shows the change")
+        model.open(first)
+        await store.flush()
+        for photo in [second, third] {
+            XCTAssertEqual(try store.read(photo: photo)?.variants.first?.edits?["film"], .string(film), photo.lastPathComponent)
+        }
+        model.open(third)
+        XCTAssertEqual(model.film, film)
+    }
+
+    /// A recipe on several photographs names itself only on those it changed: one in a folder the lab can't write
+    /// keeps its edits, and the film card shows no recipe on it.
+    func testARecipeOnSeveralNamesOnlyThePhotographsItChanged() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder(), locked = try folder(), recipes = try folder()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            for folder in [dir, locked, recipes] { try? FileManager.default.removeItem(at: folder) }
+        }
+        let open = try fixture(in: dir, "open.png"), other = try fixture(in: dir, "other.png"), kept = try fixture(in: locked, "kept.png")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        let store = SidecarStore()
+        let model = EditorModel(presetLibrary: PresetLibrary(folder: recipes), sidecars: store)
+        addTeardownBlock { @MainActor in model.shutdown() }
+        await model.start(paths: paths, restoration: Task { nil })
+        model.open(open)
+        let film = try XCTUnwrap(model.films.first { $0.id != model.film }?.id)
+        model.chooseFilm(film)
+        model.newPreset(named: "Batch")
+        try await waitUntil { model.presets.contains { $0.name == "Batch" } }
+        let recipe = try XCTUnwrap(model.presets.first { $0.name == "Batch" })
+        model.chooseFilm(try XCTUnwrap(model.films.first { $0.id != film }?.id))
+
+        model.labApply(recipe, to: [open, other, kept])
+        try await waitUntil { model.libraryNote?.text == "Applied “Batch”" }
+        await store.flush()
+        XCTAssertEqual(model.film, film)
+        XCTAssertEqual(model.appliedPresets[open], recipe.url)
+        XCTAssertEqual(try store.read(photo: other)?.variants.first?.edits?["film"], .string(film))
+        XCTAssertEqual(model.appliedPresets[other], recipe.url)
+        XCTAssertNil(try store.read(photo: kept), "its folder can't be written")
+        XCTAssertNil(model.appliedPresets[kept], "the film card names no recipe the photograph doesn't have")
+        XCTAssertEqual(model.libraryNote?.count, 2)
     }
 
     func testEachPhotographKeepsItsOwnEdits() async throws {

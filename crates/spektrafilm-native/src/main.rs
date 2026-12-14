@@ -120,6 +120,47 @@ enum Command {
         x: f64,
         y: f64,
     },
+    /// Qlick Lab: where a spot at (`x`, `y`) of `radius` is best mended from
+    /// (spotting, `spektrafilm_core::spotting`), on the photograph as read;
+    /// `end` makes it a line. Answers `{"source": [x, y]}`, fractions of the
+    /// frame as the spot's.
+    FindSpotSource {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        x: f64,
+        y: f64,
+        radius: f64,
+        #[serde(default)]
+        end: Option<[f64; 2]>,
+        /// 0 for the best source, 1, 2… for the next ones.
+        #[serde(default)]
+        variant: usize,
+    },
+    /// Qlick Lab: the source of a heal stroke, as the offset from it in fractions of the
+    /// frame: `{"offset": [dx, dy]}`. `variant` 0 for the best, 1, 2… for the next ones.
+    FindHealSource {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        points: Vec<[f64; 2]>,
+        radius: f64,
+        #[serde(default)]
+        variant: usize,
+    },
+    /// Qlick Lab: what the dodge and burn masks cover, to be seen over the
+    /// photograph: one byte a cell, 0 to 255, written to `output`;
+    /// `{"width": w, "height": h}`. `selected` alone, or all those in use.
+    MaskCoverage {
+        masks: Vec<spektrafilm_core::dodge_burn::Mask>,
+        #[serde(default)]
+        selected: Option<usize>,
+        width: u32,
+        height: u32,
+        output: PathBuf,
+    },
     /// Fit the graded exposure to an embedded camera-preview reference without
     /// replacing the current render or changing the decoded source.
     PlaceExposure {
@@ -800,6 +841,20 @@ impl Session {
 
     /// Qlick Lab: a photograph opened (a new generation) whose proxy is on disk takes it as its source at once,
     /// with its As Shot fit: no RAW is read for anything up to `PROXY_LONG` pixels. True if it did.
+    /// Qlick Lab: the photograph as read, for spotting: the source there is,
+    /// if it's this photograph; else read reduced.
+    fn spotting_source(&mut self, input: &Path, source_generation: u64, params: &RuntimeParams) -> Result<&ImageBuf> {
+        let lens = params.io.lens_correction;
+        let interpretation = params.io.input_interpretation.clone();
+        self.adopt_proxy(input, source_generation, lens, &interpretation);
+        let mine = self.source_generation == source_generation
+            && self.source.as_ref().is_some_and(|s| s.path == input && s.lens == lens);
+        if !mine {
+            self.load_source(input, source_generation, params.io.raw_white_balance, lens, interpretation, 3000)?;
+        }
+        Ok(&self.source.as_ref().context("The photograph couldn't be read")?.image)
+    }
+
     fn adopt_proxy(
         &mut self,
         input: &Path,
@@ -1308,6 +1363,26 @@ impl Session {
                 .context("No white balance makes that point neutral")?;
                 Ok(json!({"temperature": temperature, "tint": tint}))
             }
+            Command::FindSpotSource { input, source_generation, params, x, y, radius, end, variant } => {
+                ensure!(x.is_finite() && y.is_finite() && radius.is_finite() && radius > 0.0, "Choose a place on the photograph");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let source = spektrafilm_core::spotting::find_source(image, x, y, radius, end, variant);
+                Ok(json!({"source": source}))
+            }
+            Command::FindHealSource { input, source_generation, params, points, radius, variant } => {
+                let heal = spektrafilm_core::heal::Heal { points, radius, source_offset: None };
+                ensure!(heal.valid(), "Paint over a place on the photograph");
+                let image = self.spotting_source(&input, source_generation, &params)?;
+                let offset = spektrafilm_core::heal::find_source(image, &heal, variant);
+                Ok(json!({"offset": offset}))
+            }
+            Command::MaskCoverage { masks, selected, width, height, output } => {
+                ensure!(width > 0 && height > 0, "Invalid frame");
+                let (w, h, cover) = spektrafilm_core::dodge_burn::coverage(&masks, selected, width, height, 768);
+                let bytes: Vec<u8> = cover.iter().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
+                std::fs::write(&output, bytes).with_context(|| format!("writing {}", output.display()))?;
+                Ok(json!({"width": w, "height": h}))
+            }
             Command::PlaceExposure { input, source_generation, film, paper, mut params, reference_path } => {
                 spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
                 let started = Instant::now();
@@ -1748,7 +1823,7 @@ impl Session {
                 };
                 // Prep's base is the whole frame's, so it works on the frame before the cut; without it the
                 // part is cut first, and the frame is neither copied for its balance nor sent whole.
-                let prep_whole = !params.prep.is_identity() && !params.prep.is_exposure_only();
+                let prep_whole = (!params.prep.is_identity() && !params.prep.is_exposure_only()) || !params.spotting.is_identity();
                 let mut part = None;
                 if let Some((window, grown)) = asked.filter(|_| !prep_whole) {
                     let base = working_source(source, &mut self.scaled, dimensions, rescale_preview_input_fast);

@@ -30,6 +30,9 @@ pub fn per_pixel_params(mut params: RuntimeParams) -> RuntimeParams {
     params.print_render.glare.active = false;
     params.scanner.lens_blur = 0.0;
     params.scanner.unsharp_mask = [0.0, 0.0];
+    // Qlick Lab: what mends or dodges one place of one photograph.
+    params.spotting = Default::default();
+    params.dodge_burn = Default::default();
     params.scanner.white_correction = false;
     params.scanner.black_correction = false;
     // Per-image trims: representable in a LUT, but corrections for one

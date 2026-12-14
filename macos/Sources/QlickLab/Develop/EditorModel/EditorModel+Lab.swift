@@ -160,8 +160,11 @@ extension EditorModel {
                 let onScreen = self.thumbnailsOnScreen
                 let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
                 let action = adapting ? "Apply Recipe “\(preset.name)” with Auto Balance" : "Apply Recipe “\(preset.name)”"
-                // The recipe, on every photograph at once.
-                let before = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { _, base in
+                // The recipe, on every photograph at once. Only those it reached name it: the film card never shows a
+                // recipe on a photograph left as it was (one that couldn't be written, or a stop half way).
+                var applied: [URL] = []
+                let before = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { item, base in
+                    applied.append(item)
                     var next = base
                     next.film = film; next.paper = paper; next.params = params
                     for path in kept { next.params[path] = base.params[path] }
@@ -171,8 +174,8 @@ extension EditorModel {
                 }
                 if !before.isEmpty { self.registerSidecarUndo(before, action: action) }
                 self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”" + (adapting ? ", balancing photograph by photograph" : ""), detail: nil,
-                                               count: items.count, serial: (self.libraryNote?.serial ?? 0) + 1)
-                for item in items { self.notePresetApplied(preset.url, to: item) }
+                                               count: applied.count, serial: (self.libraryNote?.serial ?? 0) + 1)
+                for item in applied { self.notePresetApplied(preset.url, to: item) }
                 // Then each RAW's own white balance, a few at a time, those on screen first. Each change shows as
                 // it's made; undo takes back the recipe and the balances together.
                 if adapting { await self.balanceInBatches(ordered) }
@@ -438,7 +441,8 @@ extension EditorModel {
     /// `changeEdits` for many photographs without holding up the lab. Their sidecars are read off the
     /// main thread a batch at a time, changed here, queued and written, and the contact sheet learns each batch's
     /// looks at once. Returns the sidecars as they were, for one undo; registers none itself. Stops between batches
-    /// when cancelled. The open photograph changes as `changeEdits` changes it.
+    /// when cancelled. The open photograph changes as `changeEdits` changes it, and so does one opened while the
+    /// batches run: its sidecar isn't changed under it, where the lab would show and keep the edits it opened with.
     func changeEditsInBatches(_ items: [URL], title: String?, each transform: @escaping (URL, EditState) -> EditState) async -> [URL: JSONValue?] {
         guard canChangeOthers, sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             if let open = sourceItem, items.contains(open) { apply(transform(open, state), action: title ?? "Change Edits") }
@@ -446,18 +450,27 @@ extension EditorModel {
         }
         flushSidecar()
         var before: [URL: JSONValue?] = [:]
-        let open = sourceItem
-        if let open, items.contains(open), let context = photoSidecar, context.photo == open.photoFile, context.blocked == nil, !context.awaitingCatalog,
-           PhotoLibrary.canWrite(beside: open.photoFile) {
-            before[open.photoFile] = .some(try? sidecars.readPending(photo: open.photoFile))
+        var current: [URL: JSONValue?] = [:]
+        // The open photograph's change, when its edits are the lab's to write: false otherwise, and its sidecar is
+        // changed as the others' are.
+        func changeOpen(_ open: URL, before read: JSONValue??) -> Bool {
+            guard sourceItem == open, let context = photoSidecar, context.photo == open.photoFile, context.blocked == nil, !context.awaitingCatalog,
+                  PhotoLibrary.canWrite(beside: open.photoFile) else { return false }
+            let photo = open.photoFile
+            if before[photo] == nil {
+                let was: JSONValue? = read ?? (try? sidecars.readPending(photo: photo))
+                before[photo] = .some(was)
+            }
             replaceState(transform(open, state))
             flushSidecar()
+            current[photo] = .some(try? sidecars.readPending(photo: photo))
             // Its own history is of edits that are gone.
             undoManager?.removeAllActions(withTarget: self)
-            library.reload(open.photoFile)
+            library.reload(photo)
+            return true
         }
+        let open = sourceItem.flatMap { items.contains($0) && changeOpen($0, before: nil) ? $0 : nil }
         let others = items.filter { $0 != open }
-        var current: [URL: JSONValue?] = [:]
         for start in stride(from: 0, to: others.count, by: 64) {
             if Task.isCancelled { break }
             if let title { backgroundWork = (title, start, others.count) }
@@ -477,6 +490,8 @@ extension EditorModel {
             for entry in read {
                 guard let (item, read) = entry else { continue }
                 let photo = item.photoFile
+                // Opened in Develop since its sidecar was read.
+                if item == sourceItem, changeOpen(item, before: .some(read)) { continue }
                 // A photograph's duplicates in the same batch build on each other.
                 let raw = current[photo] ?? read
                 do {

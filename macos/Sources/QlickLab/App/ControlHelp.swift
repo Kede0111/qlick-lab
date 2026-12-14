@@ -35,7 +35,7 @@ enum ControlHelp {
         "prep.midtone_detail": "Local contrast in the mid-tones.",
 
         // Develop: tone on the print, after the negative.
-        "print_render.tone.mode": "Scene works before the film; Print works on the print, as at the enlarger.",
+        "print_render.tone.mode": "Scene works before the film, Print on the print, as at the enlarger. Both apply.",
         "print_render.tone.contrast": "The paper’s grade: softer or harder.",
         "print_render.tone.brightness": "Lightens or darkens the print’s mid-tones.",
         "print_render.tone.shadows": "Lightens or darkens the print’s shadows.",

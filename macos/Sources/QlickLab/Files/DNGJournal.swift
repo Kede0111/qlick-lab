@@ -106,9 +106,42 @@ enum DNGJournal {
                                  modified: timespec(tv_sec: entry.modified[0], tv_nsec: entry.modified[1]))
     }
 
+    /// The files the lab is writing into now. Their entries are those writes', not writes cut short: a read meanwhile
+    /// (the library, a thumbnail, the open photograph's watcher) waits for the write to finish, rather than putting the
+    /// old bytes back under it and losing the edits just written.
+    private final class Writing: @unchecked Sendable {
+        let condition = NSCondition()
+        var paths: Set<String> = []
+    }
+    private static let writing = Writing()
+
+    /// Runs `work`, a write into `path` with its entry, as the only one into that file; reads of it wait for it.
+    static func writing<T>(_ path: String, _ work: () throws -> T) rethrows -> T {
+        writing.condition.lock()
+        while writing.paths.contains(path) { writing.condition.wait() }
+        writing.paths.insert(path)
+        writing.condition.unlock()
+        defer {
+            writing.condition.lock()
+            writing.paths.remove(path)
+            writing.condition.broadcast()
+            writing.condition.unlock()
+        }
+        return try work()
+    }
+
+    /// Waits while the lab writes into `path`.
+    private static func waitForWrite(_ path: String) {
+        writing.condition.lock()
+        while writing.paths.contains(path) { writing.condition.wait() }
+        writing.condition.unlock()
+    }
+
     /// Puts back the DNG at `path` if a write into it was left unfinished. False when it couldn't be (its disk isn't
     /// there): the entry stays for the next time.
     @discardableResult static func recover(_ path: String) -> Bool {
+        // One being made now isn't unfinished: once done, its entry is gone.
+        waitForWrite(path)
         guard pending(path) else { return true }
         guard let entry = entry(for: path) else { remove(path); return true }
         if VolumeReach.offline(path) { return false }

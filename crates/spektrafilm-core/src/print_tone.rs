@@ -1,6 +1,6 @@
-//! Qlick Lab: tone on the print. Develop's Tone works either on the scene,
-//! before the film (Prep's Highlights, Shadows, Contrast, Lift and Gain), or,
-//! as at the enlarger, on the print: Contrast is the paper's grade, and
+//! Qlick Lab: tone on the print. Develop's Tone works on the scene, before
+//! the film (Prep's Highlights, Shadows, Contrast, Lift and Gain), and, as at
+//! the enlarger, on the print; the two stack. On the print: Contrast is the paper's grade, and
 //! Brightness, Shadows and Highlights move the print's own lightness, from
 //! paper black to paper white, without moving either.
 //!
@@ -16,7 +16,7 @@ use spektrafilm_math::precision::{from_f64, to_f64};
 use crate::params::RuntimeParams;
 use crate::profile::Profile;
 
-/// Where Develop's Tone works.
+/// Which tone Develop shows.
 pub const SCENE: &str = "scene";
 pub const PRINT: &str = "print";
 
@@ -65,14 +65,11 @@ pub fn on_print(params: &RuntimeParams) -> bool {
     params.print_render.tone.mode == PRINT && !params.io.scan_film
 }
 
-/// Leaves only the tone of the mode in force: on the print, Prep's scene
-/// tone is set aside; on the scene, the print's. Both stay in the edit, so
-/// switching back finds them; the render only reads the ones shown.
+/// Both tones stack: the scene's (Prep's, before the film) and the print's.
+/// The mode only says which one Develop shows. A film scanned as it is has
+/// no paper, so there the print's tone is set aside.
 pub fn apply_mode(params: &mut RuntimeParams) {
-    if on_print(params) {
-        let prep = &mut params.prep;
-        (prep.highlights, prep.shadows, prep.contrast, prep.lift, prep.gain) = (0.0, 0.0, 0.0, 0.0, 0.0);
-    } else {
+    if params.io.scan_film {
         let tone = &mut params.print_render.tone;
         (tone.contrast, tone.brightness, tone.shadows, tone.highlights) = (0.0, 0.0, 0.0, 0.0);
     }

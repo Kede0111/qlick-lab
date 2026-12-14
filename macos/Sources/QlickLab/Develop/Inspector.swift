@@ -849,7 +849,6 @@ extension AdjustmentInspector {
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
-        if model.isModified(PrintTone.mode) { count += 1 }
         count += ColorMixer.paths.filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
@@ -1064,21 +1063,30 @@ struct AdjustmentInspector: View {
             InspectorTabs(model: model, tab: $tab)
                 // Output's settings are in Print now.
                 .onAppear { if tab == .output { tab = .prep } else if tab == .effects { tab = .lab } }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    StockPicker(model: model).padding(.top, 10)
-                    switch tab {
-                    case .prep: prep
-                    case .lab: lab
-                    case .effects: lab
-                    case .output: prep
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 0) {
+                        StockPicker(model: model).padding(.top, 10)
+                        switch tab {
+                        case .prep: prep
+                        case .lab: lab
+                        case .effects: lab
+                        case .output: prep
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // Develop's sections fold and open by their heads.
+                    .environment(\.inkFoldPanel, "develop")
+                }
+                .scrollIndicators(.automatic)
+                // A retouching tool taken brings its section into view, after its tab is shown.
+                .onChange(of: model.retouch.tool) { _, tool in
+                    guard let tool else { return }
+                    DispatchQueue.main.async {
+                        withAnimation(.easeInOut(duration: 0.25)) { reader.scrollTo(tool, anchor: .top) }
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                // Develop's sections fold and open by their heads.
-                .environment(\.inkFoldPanel, "develop")
             }
-            .scrollIndicators(.automatic)
             ResetEditsBar(model: model)
         }
         .disabled(!model.hasCatalog)
@@ -1120,6 +1128,8 @@ struct AdjustmentInspector: View {
         controlSection("Color", prepColorControls)
         ColorMixerSection(model: model)
         controlSection("Detail", prepDetailControls)
+        // Mended before the film, so its grain covers the repair.
+        SpottingSection(model: model).id(RetouchTool.spotting)
         // The curve, where it is looked for.
         CurveSection(model: model)
         // How the file is read; set once per photograph.
@@ -1136,7 +1146,7 @@ struct AdjustmentInspector: View {
         }
     }
 
-    /// Tone, on the scene before the film or on the print after it. Each keeps its own values when the other shows.
+    /// Tone, on the scene before the film or on the print after it. Both apply; the switch picks which one shows.
     @ViewBuilder private var toneSection: some View {
         let scanning = model.value("io.scan_film").bool
         let onPrint = PrintTone.onPrint(model)
@@ -1145,12 +1155,12 @@ struct AdjustmentInspector: View {
         }
         let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } : scene
         let timed = onPrint && model.isModified(PrintTone.printExposure)
-        InkSection(title: "Tone", edited: model.isModified(PrintTone.mode) || timed || shown.contains { InspectorEdits.isModified($0, model) }) {
+        let toned = (prepToneControls + printToneControls).contains { InspectorEdits.isModified($0, model) }
+        InkSection(title: "Tone", edited: timed || toned) {
             if !scanning {
                 ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
-                          selection: onPrint ? PrintTone.print : PrintTone.scene, changed: model.isModified(PrintTone.mode),
+                          selection: onPrint ? PrintTone.print : PrintTone.scene, changed: false,
                           help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
-                    .resettable(model, PrintTone.mode)
             }
             if onPrint { PrintToneHead(model: model) }
             ForEach(shown) { control($0) }
@@ -1189,6 +1199,8 @@ struct AdjustmentInspector: View {
             }
             .padding(.top, 10)
         }
+        // The printer's hands at the enlarger, first in the Lab: only with a print.
+        if !scanning { DodgeBurnSection(model: model).id(RetouchTool.dodgeBurn) }
         InkSection(title: "Camera", edited: InspectorEdits.count(.camera, model) > 0) {
             control(.slider("Negative exposure (EV)", "camera.exposure_compensation_ev", -5...5, 0.1))
             FilmFormatPicker(model: model)

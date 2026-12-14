@@ -3,8 +3,8 @@ import Foundation
 
 /// Develop's Tone on the print (`print_render.tone`, the engine's `print_tone`): as at the enlarger, Print Exposure
 /// is the enlarger's time, Contrast the paper's grade, and Brightness, Shadows and Highlights move the print's
-/// lightness, between paper black and paper white. On the scene, Tone is Prep's, before the film. The render reads
-/// only the mode's own controls; both keep their values.
+/// lightness, between paper black and paper white. On the scene, Tone is Prep's, before the film. Both apply; the mode
+/// only picks which one Tone shows.
 enum PrintTone {
     static let mode = "print_render.tone.mode"
     static let contrast = "print_render.tone.contrast"
@@ -19,7 +19,7 @@ enum PrintTone {
     static let autoHelp = "Sets contrast and exposure for the print."
     static let printExposureHelp = "Enlarger time, in stops."
 
-    /// Tone works on the print: asked for, and there is one (a film scanned as it is has no paper).
+    /// Tone shows the print: asked for, and there is one (a film scanned as it is has no paper).
     @MainActor static func onPrint(_ model: EditorModel) -> Bool {
         model.value(mode).string == print && !model.value("io.scan_film").bool
     }

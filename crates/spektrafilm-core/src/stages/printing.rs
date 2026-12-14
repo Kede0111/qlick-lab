@@ -158,7 +158,20 @@ pub fn expose_calibrated(
     exposure_factor: f64,
     preflash: [f64; 3],
     bw_print_correction: f64,
+    local: Option<&crate::dodge_burn::ExposureMap>,
 ) -> ImageBuf {
+    // Qlick Lab: the dodges and burns, sampled at each pixel of this frame.
+    let (frame_width, frame_height) = (cmy_film.width, cmy_film.height);
+    let sampler = local.map(|map| map.sampler(0, 0, frame_width, (frame_width, frame_height)));
+    // The paper's exposure at a value's place in the image, by its index,
+    // through the dodges, the burns and the grades.
+    let expose_at = |index: usize, raw: f64| -> f64 {
+        sampler.as_ref().map_or(raw, |s| {
+            let pixel = index / 3;
+            let (gain, contrast) = s.local(pixel % frame_width as usize, pixel / frame_width as usize);
+            crate::dodge_burn::ExposureMap::expose(raw, gain, contrast)
+        })
+    };
     // Python parity — `channel_density` and `base_density` are f64 in the profile JSON.
     let channel_density: Vec<[f64; 3]> = film
         .data
@@ -249,10 +262,11 @@ pub fn expose_calibrated(
     let edf = &params.enlarger.diffusion_filter;
     if edf.active {
         let mut lin = log_raw_print;
-        lin.data.par_chunks_mut(BLOCK).for_each(|chunk| {
+        lin.data.par_chunks_mut(BLOCK).enumerate().for_each(|(block, chunk)| {
             let mut tmp: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
             spektrafilm_math::vforce::exp10_inplace(&mut tmp);
-            for (out, &raw) in chunk.iter_mut().zip(tmp.iter()) {
+            for (k, (out, &raw)) in chunk.iter_mut().zip(tmp.iter()).enumerate() {
+                let raw = expose_at(block * BLOCK + k, raw);
                 *out = spektrafilm_math::precision::from_f64(raw * print_exposure * bw);
             }
         });
@@ -279,11 +293,11 @@ pub fn expose_calibrated(
         return lin;
     }
 
-    log_raw_print.data.par_chunks_mut(BLOCK).for_each(|chunk| {
+    log_raw_print.data.par_chunks_mut(BLOCK).enumerate().for_each(|(block, chunk)| {
         let mut tmp: Vec<f64> = chunk.iter().map(|&v| v as f64).collect();
         spektrafilm_math::vforce::exp10_inplace(&mut tmp);
-        for (out, &raw) in chunk.iter_mut().zip(tmp.iter()) {
-            let v = raw * print_exposure * bw;
+        for (k, (out, &raw)) in chunk.iter_mut().zip(tmp.iter()).enumerate() {
+            let v = expose_at(block * BLOCK + k, raw) * print_exposure * bw;
             *out = spektrafilm_math::precision::from_f64((v.max(0.0) + 1e-10).log10());
         }
     });
@@ -314,7 +328,8 @@ pub fn develop(
     density
 }
 
-/// Full printing stage with pre-calibrated enlarger.
+/// Full printing stage with pre-calibrated enlarger. `local`: the dodges
+/// and burns over this frame ([`crate::dodge_burn`]).
 #[allow(clippy::too_many_arguments)]
 pub fn process_with_calibration(
     cmy_film: ImageBuf,
@@ -326,6 +341,7 @@ pub fn process_with_calibration(
     exposure_factor: f64,
     preflash: [f64; 3],
     bw_print_correction: f64,
+    local: Option<&crate::dodge_burn::ExposureMap>,
 ) -> ImageBuf {
     let log_raw = expose_calibrated(
         cmy_film,
@@ -337,6 +353,7 @@ pub fn process_with_calibration(
         exposure_factor,
         preflash,
         bw_print_correction,
+        local,
     );
     develop(&log_raw, print, params, backend)
 }

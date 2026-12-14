@@ -1065,6 +1065,13 @@ pub struct RuntimeParams {
     /// Qlick Lab: effects on the scan, before `post`; see [`crate::effects`].
     #[serde(default)]
     pub effects: crate::effects::EffectsParams,
+    /// Qlick Lab: dust and blemishes taken out of the scene before the film;
+    /// see [`crate::spotting`].
+    #[serde(default)]
+    pub spotting: crate::spotting::SpottingParams,
+    /// Qlick Lab: dodging and burning at the enlarger; see [`crate::dodge_burn`].
+    #[serde(default)]
+    pub dodge_burn: crate::dodge_burn::DodgeBurnParams,
 }
 
 impl Default for RuntimeParams {
@@ -1080,6 +1087,8 @@ impl Default for RuntimeParams {
             settings: SettingsParams::default(),
             post: crate::post::PostParams::default(),
             effects: crate::effects::EffectsParams::default(),
+            spotting: crate::spotting::SpottingParams::default(),
+            dodge_burn: crate::dodge_burn::DodgeBurnParams::default(),
         }
     }
 }

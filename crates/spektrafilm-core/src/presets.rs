@@ -80,9 +80,9 @@ const SKIPPED: [&str; 3] = ["grain.micro_sublayers", "camera.diffusion_filter", 
 /// How the source is read, its colour space and size, the output encoding,
 /// crop and rotation, the speed and memory settings, CAT16 and the colour
 /// management settings (the lab's own switches), the Prep/Post tabs, Develop's tone on the print and the lab's lens
-/// effects (chromatic aberration).
+/// effects (chromatic aberration), and the photograph's own spotting and dodging and burning.
 /// Every other params value comes from the preset or, where Python's GUI has no such setting, the lab's default.
-pub const KEPT: [&str; 28] = [
+pub const KEPT: [&str; 30] = [
     "prep",
     "print_render.tone",
     "io.as_shot_exposure",
@@ -111,6 +111,8 @@ pub const KEPT: [&str; 28] = [
     "settings.spectral_boundary",
     "post",
     "effects",
+    "spotting",
+    "dodge_burn",
 ];
 
 /// Qlick Lab: how the photograph's exposure is set (the meter, or the

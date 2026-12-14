@@ -47,6 +47,13 @@ struct DevelopToolbar: View {
                 }.disabled(!photo)
                 tool("level", "Straighten Automatically", action: model.autoStraighten).disabled(!photo)
             }
+            // The printer's hands: spotting before the film, dodging and burning at the enlarger.
+            group {
+                tool("circle.dotted", "Spotting", on: model.retouch.tool == .spotting) { model.retouch.take(.spotting) }
+                    .disabled(!photo || model.cropping)
+                tool("circle.lefthalf.filled", "Dodge & Burn", on: model.retouch.tool == .dodgeBurn) { model.retouch.take(.dodgeBurn) }
+                    .disabled(!photo || model.cropping)
+            }
             group {
                 tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Zoom: click zooms in, ⌥-click out (Z)", on: lab.developLoupe) {
                     lab.developLoupe.toggle()

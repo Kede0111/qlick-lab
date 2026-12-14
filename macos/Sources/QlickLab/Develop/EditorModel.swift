@@ -41,6 +41,8 @@ import UserNotifications
     }
     var border = BorderSettings()
     var crop = CropSettings()
+    /// The spotting and dodge & burn tools.
+    @ObservationIgnored let retouch = Retouch()
     /// The crop being drawn; nil unless cropping.
     var cropSession: CropSession?
     /// The film border's frame, loaded from the engine's data folder.
@@ -588,6 +590,7 @@ import UserNotifications
         canvasScale.moved = { [weak self] in self?.canvasMoved() }
         canvasScale.loupeZoomed = { [weak self] fit in if let self, self.fitImage != fit { self.fitImage = fit } }
         canvasScale.picked = { [weak self] point in self?.pickWhiteBalance(at: point) }
+        retouch.model = self
         library.filterChanged = { [weak self] in self?.filterChanged() }
         library.looksChanged = { [weak self] in
             guard let self else { return }

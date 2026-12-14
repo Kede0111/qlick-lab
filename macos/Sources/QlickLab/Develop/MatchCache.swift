@@ -46,7 +46,9 @@ final class BrightnessMatchCache: @unchecked Sendable {
         let solved: JSONValue = .object(["film": .string(request.film), "paper": .string(request.paper), "params": request.params])
         let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
         guard let json = try? encoder.encode(solved) else { return nil }
-        var text = Data("1|\(file.labStandardized.path)|\(size)|\(modified.timeIntervalSince1970)|\(engine)|".utf8)
+        // The size before the lab's XMP made the file longer (`WrittenSizes`).
+        let kept = WrittenSizes.shared.cacheSize(path: file.labStandardized.path, size: size, modified: modified) ?? size
+        var text = Data("1|\(file.labStandardized.path)|\(kept)|\(modified.timeIntervalSince1970)|\(engine)|".utf8)
         text.append(json)
         return SHA256.hash(data: text).map { String(format: "%02x", $0) }.joined()
     }

@@ -253,9 +253,10 @@ final class EdgeSplitView: NSSplitView {
     /// The window's own keys, before the menus and the views see them. True
     /// if the event was handled.
     func handleKey(_ event: NSEvent) -> Bool {
-        // ⌥ turns the zoom tool's pointer from in to out. Nothing else reads a modifier's own event.
+        // ⌥ turns the zoom tool's pointer from in to out, and the retouch pointer over a heal to scissors.
         if event.type == .flagsChanged {
             if model.lab.developLoupe { model.canvasScale.refreshCursor() }
+            model.retouch.modifiersChanged()
             return false
         }
         if alertKeys(event) { return true }
@@ -278,7 +279,7 @@ final class EdgeSplitView: NSSplitView {
             if model.lab.loupe != nil { model.lab.loupe = nil; return true }
             return model.lab.workspace == .contactSheet ? escapeToGrid(event) : false
         }
-        return spaceHand(event) || whitePicker(event) || toggleOriginal(event) || developLoupe(event) || holdOriginal(event) || holdUpsideDown(event) || trayKeys(event) || cropKeys(event)
+        return spaceHand(event) || retouchKeys(event) || whitePicker(event) || toggleOriginal(event) || developLoupe(event) || holdOriginal(event) || holdUpsideDown(event) || trayKeys(event) || cropKeys(event)
             || enterInspector(event) || escapeToGrid(event) || arrowsToStep(event)
     }
 
@@ -371,6 +372,14 @@ final class EdgeSplitView: NSSplitView {
         if let current = window?.firstResponder as? NSView, InkKeyLoop.root(of: current) != nil { return false }
         model.canvasScale.spaceHeld = true
         return true
+    }
+
+    /// The spotting and dodge & burn tools' keys while one is held: Esc, Delete, Return, [ and ].
+    private func retouchKeys(_ event: NSEvent) -> Bool {
+        guard event.window === window, model.mode == .photo, model.source != nil, !model.cropping,
+              event.modifierFlags.isDisjoint(with: [.command, .control]),
+              !(window?.firstResponder is NSText) else { return false }
+        return model.retouch.key(event)
     }
 
     /// W takes and puts down the white balance eyedropper; Esc puts it down too.

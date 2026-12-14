@@ -521,6 +521,12 @@ struct InkRule: View {
         save()
     }
 
+    /// Opens a section, as a tool taken from elsewhere shows its settings.
+    func open(_ panel: String, _ title: String) {
+        guard folded.remove("\(panel).\(title)") != nil else { return }
+        save()
+    }
+
     func setAll(_ panel: String, open: Bool) {
         for title in known[panel] ?? [] {
             if open { folded.remove("\(panel).\(title)") } else { folded.insert("\(panel).\(title)") }

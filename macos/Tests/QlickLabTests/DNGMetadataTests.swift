@@ -259,6 +259,7 @@ final class DNGInPlaceTests: XCTestCase {
     override func tearDown() {
         DNGMetadata.forceInPlace = nil
         DNGMetadata.failAfter = nil
+        DNGMetadata.beforeJournalRemoved = nil
         try? FileManager.default.removeItem(at: journal)
         DNGJournal.reset()
     }
@@ -333,6 +334,39 @@ final class DNGInPlaceTests: XCTestCase {
         // And the write goes through after.
         XCTAssertTrue(try DNGMetadata.write(try json(sidecar), to: photo))
         XCTAssertEqual(try DNGMetadata.sidecar(of: photo), try json(sidecar))
+    }
+
+    /// A read of the DNG while the lab is writing into it (the library, a thumbnail, the open photograph's watcher)
+    /// finds the write's journal entry: it waits for the write, and reads what was written, rather than putting the old
+    /// bytes back as for a write cut short, which lost the edits (a recipe on several photographs left the open one
+    /// as it was).
+    func testAReadDuringAWriteWaitsForItAndKeepsWhatWasWritten() throws {
+        let dir = try folder(); defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("D.DNG")
+        _ = try makeDNG(at: photo, xmp: foreignPacket(rating: "3", padding: 10))
+        let path = photo.resolvingSymlinksInPath().path
+        let raw = try json(sidecar)
+        DNGMetadata.forceInPlace = true
+        let midWrite = DispatchSemaphore(value: 0), readStarted = DispatchSemaphore(value: 0), written = DispatchSemaphore(value: 0)
+        DNGMetadata.beforeJournalRemoved = {
+            midWrite.signal()
+            // The read comes while the entry is still there.
+            _ = readStarted.wait(timeout: .now() + 2)
+            Thread.sleep(forTimeInterval: 0.2)
+        }
+        nonisolated(unsafe) var wrote: Result<Bool, Error>?
+        Thread.detachNewThread {
+            wrote = Result { try DNGMetadata.write(raw, to: photo) }
+            written.signal()
+        }
+        XCTAssertEqual(midWrite.wait(timeout: .now() + 5), .success)
+        XCTAssertTrue(DNGJournal.pending(path), "the write's entry, before it goes")
+        readStarted.signal()
+        XCTAssertEqual(try DNGMetadata.sidecar(of: photo), raw, "the read sees what was written")
+        XCTAssertEqual(written.wait(timeout: .now() + 5), .success)
+        XCTAssertEqual(try wrote?.get(), true)
+        XCTAssertFalse(DNGJournal.pending(path))
+        XCTAssertEqual(try DNGMetadata.sidecar(of: photo), raw, "the file keeps it")
     }
 
     func testRecoverAllPutsBackEveryFileWhoseDiskIsThere() throws {

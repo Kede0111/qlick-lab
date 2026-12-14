@@ -26,6 +26,18 @@ fn post_lookup(t: u32, x: f32) -> f32 {
     return a + (b - a) * f;
 }
 
+// `LIFT_KNEE` and `chroma_gain` in post.rs: a pixel's colour scales with its
+// luminance, except a lightened one near black, whose added light is neutral.
+const POST_LIFT_KNEE: f32 = 0.05;
+
+fn post_chroma_gain(y: f32, y2: f32) -> f32 {
+    let ratio = y2 / y;
+    if ratio <= 1.0 {
+        return ratio;
+    }
+    return 1.0 + (ratio - 1.0) * min(y / POST_LIFT_KNEE, 1.0);
+}
+
 // A scan pixel, NaN-free and clipped to [0, 1], adjusted; in the scan's
 // encoding, clipped too.
 fn post_rgb(rgb: vec3<f32>) -> vec3<f32> {
@@ -41,7 +53,7 @@ fn post_rgb(rgb: vec3<f32>) -> vec3<f32> {
     if y <= 1e-9 {
         c = vec3<f32>(y2);
     } else {
-        c = c * (y2 / y);
+        c = y2 + (c - y) * post_chroma_gain(y, y2);
         // Above white, give up saturation rather than luminance or hue.
         let top = max(c.r, max(c.g, c.b));
         if top > 1.0 {

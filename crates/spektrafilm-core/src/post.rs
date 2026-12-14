@@ -49,6 +49,12 @@ impl PostParams {
 const PIVOT: f64 = 0.461_356;
 /// How far Whites and Blacks at ±100 move their end point.
 const LEVELS_RANGE: f64 = 0.15;
+/// Linear luminance below which a lightened pixel's colour is no longer
+/// scaled with it: lifted toward a neutral veil instead, as a print's black
+/// rises. Near black the dyes' small differences and the grain are most of a
+/// pixel's colour; scaled with luminance (×30 at Blacks +100) they turn the
+/// deep shadows blue or magenta.
+pub const LIFT_KNEE: f32 = 0.05;
 const LUT_SIZE: usize = 4096;
 
 /// Luminance weights of an output colour space: the Y row of its RGB → XYZ
@@ -106,6 +112,18 @@ fn tone(params: &PostParams, mut e: f64) -> f64 {
     let black = -LEVELS_RANGE * params.blacks as f64 / 100.0;
     let white = 1.0 - LEVELS_RANGE * params.whites as f64 / 100.0;
     ((e - black) / (white - black)).clamp(0.0, 1.0)
+}
+
+/// How much a pixel's colour (its distance from its own grey) is scaled when
+/// its luminance goes from `y` to `y2`: as much as the luminance when it
+/// darkens or is bright enough, so hues hold; near black, a lightened pixel
+/// keeps its colour as it was and the light added is neutral.
+fn chroma_gain(y: f32, y2: f32) -> f32 {
+    let ratio = y2 / y;
+    if ratio <= 1.0 {
+        return ratio;
+    }
+    1.0 + (ratio - 1.0) * (y / LIFT_KNEE).min(1.0)
 }
 
 /// Linear interpolation in a table sampled on [0, 1].
@@ -166,7 +184,8 @@ impl PostProcess {
         if y <= 1e-9 {
             c = [y2; 3];
         } else {
-            c = c.map(|v| v * (y2 / y));
+            let g = chroma_gain(y, y2);
+            c = c.map(|v| y2 + (v - y) * g);
             // Above white, give up saturation rather than luminance or hue.
             let max = c[0].max(c[1]).max(c[2]);
             if max > 1.0 {
@@ -277,6 +296,22 @@ mod tests {
         assert!(tone(&params(|p| p.whites = -100.0), 1.0) < 0.9);
         assert_eq!(tone(&params(|p| p.blacks = -100.0), LEVELS_RANGE), 0.0);
         assert!(tone(&params(|p| p.blacks = 100.0), 0.0) > 0.1);
+    }
+
+    #[test]
+    fn lifted_blacks_stay_neutral() {
+        // A near-black pixel with a faint blue cast, as a print's deepest
+        // tones often hold, keeps its small cast when Blacks lift it.
+        let lift = PostProcess::new(&params(|p| p.blacks = 100.0), false, "sRGB");
+        let dark = [0.0015, 0.0015, 0.0045];
+        let out = lift.apply_rgb(dark);
+        assert!(out[1] > 0.015, "lifted: {out:?}");
+        assert!(out[2] - out[1] < 2.0 * (dark[2] - dark[1]), "{dark:?} -> {out:?}");
+        // Midtones keep their colour ratios.
+        let bright = PostProcess::new(&params(|p| p.brightness = 50.0), false, "sRGB");
+        let mid = [0.3, 0.15, 0.08];
+        let out = bright.apply_rgb(mid);
+        assert!(((out[0] / out[1]) - (mid[0] / mid[1])).abs() < 1e-3, "{mid:?} -> {out:?}");
     }
 
     #[test]

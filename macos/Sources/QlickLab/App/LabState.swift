@@ -268,9 +268,9 @@ struct SheetOptions: Codable, Equatable, Sendable {
         didSet { if sheet != oldValue { sheet.save() } }
     }
     /// Développement's loupe tool (Z): a click on the photograph zooms to its pixels there.
-    var developLoupe = false { didSet { model.canvasScale.loupe = developLoupe; if developLoupe { pickingWhite = false } } }
+    var developLoupe = false { didSet { model.canvasScale.loupe = developLoupe; if developLoupe { pickingWhite = false; model.retouch.tool = nil } } }
     /// The white balance eyedropper is out (W): a click on the photograph balances it there.
-    var pickingWhite = false { didSet { model.canvasScale.picking = pickingWhite; if pickingWhite { developLoupe = false } } }
+    var pickingWhite = false { didSet { model.canvasScale.picking = pickingWhite; if pickingWhite { developLoupe = false; model.retouch.tool = nil } } }
     /// The photographs' order (`LibrarySort`): a folder's and a list's, and apart from it a Box's or a Roll's, which
     /// is Custom Order (`ManualOrder`) unless another is chosen there.
     var sort: LibrarySort {
