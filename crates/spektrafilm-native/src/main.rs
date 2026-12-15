@@ -492,6 +492,8 @@ struct PendingBalance {
 /// Qlick Lab: a larger Daylight read on a thread of its own, to take the source's place once it's in.
 struct PendingSource {
     path: PathBuf,
+    /// Daylight, or As Shot: the read it makes larger.
+    wb: spektrafilm_io::RawWhiteBalance,
     generation: u64,
     lens: spektrafilm_io::LensCorrection,
     interpretation: spektrafilm_io::InputInterpretation,
@@ -502,8 +504,8 @@ struct PendingSource {
 
 impl PendingSource {
     /// Whether this read is `input`'s, at least `limit` large.
-    fn serves(&self, input: &Path, generation: u64, lens: spektrafilm_io::LensCorrection, limit: u32) -> bool {
-        self.path == input && self.generation == generation && self.lens == lens && (self.limit == 0 || (limit != 0 && limit <= self.limit))
+    fn serves(&self, input: &Path, wb: spektrafilm_io::RawWhiteBalance, generation: u64, lens: spektrafilm_io::LensCorrection, limit: u32) -> bool {
+        self.path == input && self.wb == wb && self.generation == generation && self.lens == lens && (self.limit == 0 || (limit != 0 && limit <= self.limit))
     }
 }
 
@@ -710,10 +712,11 @@ impl Session {
     /// Decodes `input` unless the session already holds it with these
     /// settings, and at least `max_long_side` large (0 is whole: see
     /// [`spektrafilm_io::load_image_colour_limited`]).
-    /// Qlick Lab: once the Daylight read is in (or, with `wait`, once it comes), fits As Shot to it and, while the
-    /// source is still the As Shot read it was made for, takes its place: the frames after are a matrix away
-    /// from any white balance, As Shot included, and look the same.
-    fn take_balance(&mut self, wait: bool) {
+    /// Qlick Lab: once the Daylight read is in (or, with `wait`, once it comes), fits As Shot to it (the values the
+    /// sliders show for As Shot, and Auto) and keeps both reads as the photograph's proxy. With `install` (a frame
+    /// wants a Daylight read: any balance but As Shot), it takes the source's place: those frames are a matrix away
+    /// from it. As Shot keeps its own read, the decoder's balance, which the export has too.
+    fn take_balance(&mut self, wait: bool, install: bool) {
         let Some(pending) = self.pending_balance.as_ref() else { return };
         if !wait && !pending.read.is_finished() {
             return;
@@ -730,28 +733,34 @@ impl Session {
         if log {
             eprintln!("helper prepare_balance: as shot {as_shot:?}, auto {auto:?}");
         }
-        // Kept as the photograph's proxy, for the next time it opens.
+        let as_shot_wb = spektrafilm_io::RawWhiteBalance::default();
+        let as_shot_source = self.source_generation == pending.generation
+            && self.source.as_ref().is_some_and(|s| s.current(&pending.path, as_shot_wb, pending.lens, &pending.interpretation));
+        // Kept as the photograph's proxy, for the next time it opens: the As Shot read with the Daylight one.
         if let Some(file) = proxy_file(&pending.path, pending.lens).filter(|f| !f.exists()) {
             let (image, full, colour, supported) = (loaded.image.clone(), loaded.full_size, loaded.colour.clone(), loaded.lens_correction_supported);
+            let as_shot_image = as_shot_source.then(|| self.source.as_ref().unwrap().image.clone());
             let (path, lens_enabled) = (pending.path.clone(), pending.lens.enabled);
             std::thread::spawn(move || {
-                if let Err(error) = write_proxy(&file, &image, full, &colour, supported, matrix, as_shot, auto) {
+                if let Err(error) = write_proxy(&file, &image, full, &colour, supported, matrix, as_shot, auto, as_shot_image.as_ref()) {
                     eprintln!("proxy {}: {error}", file.display());
                 } else {
                     drop_other_proxy(&path, lens_enabled);
                 }
             });
         }
-        let as_shot_wb = spektrafilm_io::RawWhiteBalance::default();
-        let installs = self.source_generation == pending.generation
-            && self.source.as_ref().is_some_and(|s| s.current(&pending.path, as_shot_wb, pending.lens, &pending.interpretation));
+        let installs = install
+            && self.source_generation == pending.generation
+            && self.source.as_ref().is_some_and(|s| s.path == pending.path && s.lens == pending.lens);
         self.as_shot_fit = Some(AsShotFit { path: pending.path.clone(), generation: pending.generation, lens: pending.lens, matrix, as_shot, auto });
         if !installs {
             return;
         }
         let reduced = loaded.full_size != (loaded.image.width, loaded.image.height);
-        self.install_daylight(
+        let daylight = spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() };
+        self.install_read(
             pending.path,
+            daylight,
             pending.generation,
             pending.lens,
             pending.interpretation,
@@ -777,10 +786,9 @@ impl Session {
             }
             return;
         };
-        let daylight = spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() };
         let smaller = self.source_generation == pending.generation
             && self.source.as_ref().is_some_and(|s| {
-                s.current(&pending.path, daylight, pending.lens, &pending.interpretation)
+                s.current(&pending.path, pending.wb, pending.lens, &pending.interpretation)
                     && s.image.width.max(s.image.height) < loaded.image.width.max(loaded.image.height)
             });
         if !smaller {
@@ -790,8 +798,9 @@ impl Session {
             eprintln!("helper refine: {}×{} takes the source's place", loaded.image.width, loaded.image.height);
         }
         let reduced = loaded.full_size != (loaded.image.width, loaded.image.height);
-        self.install_daylight(
+        self.install_read(
             pending.path,
+            pending.wb,
             pending.generation,
             pending.lens,
             pending.interpretation,
@@ -804,11 +813,13 @@ impl Session {
         );
     }
 
-    /// Qlick Lab: a Daylight read becomes the source, with its caches cleared as a new read clears them.
+    /// Qlick Lab: a read made aside (Daylight, or As Shot) becomes the source, with its caches cleared as a new read
+    /// clears them.
     #[allow(clippy::too_many_arguments)]
-    fn install_daylight(
+    fn install_read(
         &mut self,
         path: PathBuf,
+        wb: spektrafilm_io::RawWhiteBalance,
         generation: u64,
         lens: spektrafilm_io::LensCorrection,
         interpretation: spektrafilm_io::InputInterpretation,
@@ -833,20 +844,17 @@ impl Session {
         if let Some(backend) = &self.backend {
             backend.release_film_cache();
         }
-        let daylight = spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() };
-        self.source = Some(Source { path, full, reduced_to, wb: daylight, lens, lens_correction_supported, interpretation, colour, image });
+        self.source = Some(Source { path, full, reduced_to, wb, lens, lens_correction_supported, interpretation, colour, image });
         self.metering = Some(metering);
         self.source_generation = generation;
     }
 
-    /// Qlick Lab: a photograph opened (a new generation) whose proxy is on disk takes it as its source at once,
-    /// with its As Shot fit: no RAW is read for anything up to `PROXY_LONG` pixels. True if it did.
     /// Qlick Lab: the photograph as read, for spotting: the source there is,
     /// if it's this photograph; else read reduced.
     fn spotting_source(&mut self, input: &Path, source_generation: u64, params: &RuntimeParams) -> Result<&ImageBuf> {
         let lens = params.io.lens_correction;
         let interpretation = params.io.input_interpretation.clone();
-        self.adopt_proxy(input, source_generation, lens, &interpretation);
+        self.adopt_proxy(input, source_generation, params.io.raw_white_balance, lens, &interpretation);
         let mine = self.source_generation == source_generation
             && self.source.as_ref().is_some_and(|s| s.path == input && s.lens == lens);
         if !mine {
@@ -855,19 +863,34 @@ impl Session {
         Ok(&self.source.as_ref().context("The photograph couldn't be read")?.image)
     }
 
+    /// Qlick Lab: a photograph whose proxy is on disk takes it as its source at once, with its As Shot fit: no RAW
+    /// is read for anything up to `PROXY_LONG` pixels. As Shot (`wb`) takes its As Shot read, the decoder's own
+    /// balance as the export has it; any other balance its Daylight read, which a matrix takes to it. Done when the
+    /// photograph opens (a new generation), and when its balance goes to or from As Shot. True if it did.
     fn adopt_proxy(
         &mut self,
         input: &Path,
         generation: u64,
+        wb: spektrafilm_io::RawWhiteBalance,
         lens: spektrafilm_io::LensCorrection,
         interpretation: &spektrafilm_io::InputInterpretation,
     ) -> bool {
-        if self.source_generation == generation && self.source.as_ref().is_some_and(|s| s.path == input && s.lens == lens) {
+        let as_shot = wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::AsShot;
+        if self.source_generation == generation
+            && self.source.as_ref().is_some_and(|s| {
+                s.path == input && s.lens == lens && (s.wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::AsShot) == as_shot
+            })
+        {
             return false;
         }
         let Some(file) = proxy_file(input, lens) else { return false };
         let started = std::time::Instant::now();
-        let Ok(proxy) = read_proxy(&file) else { return false };
+        let Ok(proxy) = read_proxy(&file, as_shot) else { return false };
+        let read_wb = if as_shot {
+            spektrafilm_io::RawWhiteBalance::default()
+        } else {
+            spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() }
+        };
         // Its last use, so the app removes the least recently used first.
         if let Ok(handle) = std::fs::File::options().write(true).open(&file) {
             let _ = handle.set_modified(std::time::SystemTime::now());
@@ -879,8 +902,9 @@ impl Session {
         self.as_shot_fit = Some(AsShotFit {
             path: input.to_path_buf(), generation, lens, matrix: as_shot_balance_matrix(proxy.as_shot).unwrap_or(proxy.matrix), as_shot: proxy.as_shot, auto: proxy.auto,
         });
-        self.install_daylight(
+        self.install_read(
             input.to_path_buf(),
+            read_wb,
             generation,
             lens,
             interpretation.clone(),
@@ -892,7 +916,8 @@ impl Session {
             metering,
         );
         if std::env::var_os("QLICK_RENDER_LOG").is_some() {
-            eprintln!("helper proxy: {} read in {:.0} ms", input.display(), started.elapsed().as_secs_f64() * 1000.0);
+            eprintln!("helper proxy: {} ({}) read in {:.0} ms", input.display(), if as_shot { "as shot" } else { "daylight" },
+                started.elapsed().as_secs_f64() * 1000.0);
         }
         true
     }
@@ -920,9 +945,11 @@ impl Session {
             });
         if reload {
             // Qlick Lab: a Daylight read under way for this photograph is what a balanced frame wants: wait for it
-            // rather than read the RAW twice at once.
-            if self.pending_balance.as_ref().is_some_and(|p| p.path == input && p.generation == source_generation) {
-                self.take_balance(true);
+            // rather than read the RAW twice at once. As Shot reads the RAW with its own balance.
+            if wb.effective().mode != spektrafilm_io::RawWhiteBalanceMode::AsShot
+                && self.pending_balance.as_ref().is_some_and(|p| p.path == input && p.generation == source_generation)
+            {
+                self.take_balance(true, true);
                 let still = self.source_generation != source_generation
                     || self.source.as_ref().is_none_or(|source| {
                         !source.current(input, wb, lens, &interpretation) || !source.covers(max_long_side)
@@ -1015,9 +1042,12 @@ impl Session {
         let interpretation = params.io.input_interpretation.clone();
         interpretation.validate()?;
         let (wb, lens) = (params.io.raw_white_balance, params.io.lens_correction);
-        // Qlick Lab: the photograph's proxy, if it has one, rather than its RAW (a whole read excepted).
+        // Qlick Lab: the photograph's proxy, if it has one, rather than its RAW (a whole read excepted). A preset's
+        // balance never changes the read the canvas keeps.
         if reduced_decode || decode_only {
-            self.adopt_proxy(&input, source_generation, lens, &interpretation);
+            let kept = self.source.as_ref().filter(|s| self.source_generation == source_generation && s.path == input && s.lens == lens);
+            let read = if preset_applied { kept.map_or(wb, |s| s.wb) } else { wb };
+            self.adopt_proxy(&input, source_generation, read, lens, &interpretation);
         }
         // A preset whose RAW white balance isn't the photograph's needs a
         // decode of its own. It gets a reduced copy here, so the main render
@@ -1028,9 +1058,8 @@ impl Session {
             && self.source.as_ref().is_some_and(|s| {
                 s.path == input && s.lens == lens && s.wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::Daylight
             });
-        let matrix_reaches = spektrafilm_io::daylight_adjustment(wb.effective()).is_some()
-            || (wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::AsShot
-                && self.as_shot_matrix(&input, source_generation, lens).is_some());
+        // As Shot is the decoder's own balance, never a matrix away from Daylight.
+        let matrix_reaches = spektrafilm_io::daylight_adjustment(wb.effective()).is_some();
         let own_decode = preset_applied
             && spektrafilm_io::is_raw(&input)
             && self.source_generation == source_generation
@@ -1045,13 +1074,7 @@ impl Session {
             && spektrafilm_io::is_raw(&input)
             && self.source_generation == source_generation
             && self.source.as_ref().is_some_and(|s| s.current(&input, daylight, lens, &interpretation) && !s.current(&input, wb, lens, &interpretation)))
-            .then(|| {
-                spektrafilm_io::daylight_adjustment(wb.effective()).or_else(|| {
-                    (wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::AsShot)
-                        .then(|| self.as_shot_matrix(&input, source_generation, lens))
-                        .flatten()
-                })
-            })
+            .then(|| spektrafilm_io::daylight_adjustment(wb.effective()))
             .flatten();
         let read_wb = if balance.is_some() { daylight } else { wb };
         // The camera preview's colour space beside the decode, which takes
@@ -1071,6 +1094,9 @@ impl Session {
         image_size::clear(&mut params);
         let dimensions = thumbnail_dimensions(full, long_side, crop.as_ref());
         let (working, metering) = if own_decode {
+            // Qlick Lab: As Shot read as it is; any other balance a Daylight read and its matrix, one read for them all.
+            let own_matrix = spektrafilm_io::daylight_adjustment(wb.effective());
+            let wb = if own_matrix.is_some() { daylight } else { wb };
             let found = self.thumbnail_wb_sources.iter().position(|s| s.wb == wb.effective() && s.reduced == reduced_decode);
             let index = match found {
                 Some(index) => index,
@@ -1106,8 +1132,15 @@ impl Session {
             } else {
                 downsample_area(&entry.image, dimensions)
             };
-            let metering = Some(entry.metering.clone());
+            let mut working = working;
+            let mut metering = Some(entry.metering.clone());
             self.thumbnail_wb_sources.push(entry);
+            if let Some(matrix) = own_matrix.filter(|_| !metering.as_ref().is_some_and(is_grey)) {
+                apply_matrix(&mut working, matrix);
+                if let Some(frame) = metering.as_mut() {
+                    apply_matrix(frame, matrix);
+                }
+            }
             (working, metering)
         } else {
             let Source { image: source, colour, .. } = self.source.as_ref().unwrap();
@@ -1176,7 +1209,7 @@ impl Session {
     }
 
     fn handle(&mut self, request: Request, data: &Path) -> Result<Value> {
-        self.take_balance(false);
+        self.take_balance(false, false);
         self.take_refined();
         match request.command {
             Command::Catalog => catalog(data),
@@ -1258,7 +1291,7 @@ impl Session {
                 ensure!(spektrafilm_io::is_raw(&input), "Only a RAW has a white balance to prepare");
                 let lens = params.io.lens_correction;
                 let interpretation = params.io.input_interpretation.clone();
-                self.adopt_proxy(&input, source_generation, lens, &interpretation);
+                self.adopt_proxy(&input, source_generation, params.io.raw_white_balance, lens, &interpretation);
                 if let Some(fit) = self.as_shot_fit.as_ref().filter(|f| f.path == input && f.generation == source_generation && f.lens == lens) {
                     return Ok(json!({"as_shot": [fit.as_shot.0, fit.as_shot.1], "auto": fit.auto.map(|(t, g)| json!([t, g])), "ready": true}));
                 }
@@ -1295,20 +1328,21 @@ impl Session {
                 if file.exists() {
                     return Ok(json!({"made": false, "exists": true}));
                 }
-                // The As Shot read first (small: only its metering frame is kept), then the Daylight one, which the
-                // decoder develops from the sensor data it has just read for the first.
+                // The As Shot read first, kept with its metering frame, then the Daylight one, which the decoder
+                // develops from the sensor data it has just read for the first.
                 let as_shot = spektrafilm_io::load_image_colour_limited(
-                    &input, spektrafilm_io::Formats::Any, spektrafilm_io::RawWhiteBalance::default(), lens, &interpretation, 1024,
+                    &input, spektrafilm_io::Formats::Any, spektrafilm_io::RawWhiteBalance::default(), lens, &interpretation, PROXY_LONG,
                 )?;
                 let as_shot_metering = spektrafilm_core::stages::filming::metering_preview(&as_shot.image);
-                drop(as_shot);
                 let daylight = spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() };
                 let loaded = spektrafilm_io::load_image_colour_limited(&input, spektrafilm_io::Formats::Any, daylight, lens, &interpretation, PROXY_LONG)?;
                 let read_ms = started.elapsed().as_secs_f64() * 1000.0;
                 let daylight_metering = spektrafilm_core::stages::filming::metering_preview(&loaded.image);
+                let as_shot_read = as_shot;
                 let (matrix, as_shot, auto) = fit_balance(&daylight_metering, &as_shot_metering)
                     .context("The photograph has too few usable pixels to fit its white balance")?;
-                write_proxy(&file, &loaded.image, loaded.full_size, &loaded.colour, loaded.lens_correction_supported, matrix, as_shot, auto)?;
+                write_proxy(&file, &loaded.image, loaded.full_size, &loaded.colour, loaded.lens_correction_supported, matrix, as_shot, auto,
+                            Some(&as_shot_read.image))?;
                 drop_other_proxy(&input, lens.enabled);
                 Ok(json!({"made": true, "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0, "read_ms": read_ms,
                     "bytes": std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0)}))
@@ -1319,7 +1353,7 @@ impl Session {
                 let lens = params.io.lens_correction;
                 let interpretation = params.io.input_interpretation.clone();
                 let wb = params.io.raw_white_balance;
-                self.adopt_proxy(&input, source_generation, lens, &interpretation);
+                self.adopt_proxy(&input, source_generation, wb, lens, &interpretation);
                 // The source as it is, if it's this photograph; else read it, reduced, with the asked balance.
                 let mine = self.source_generation == source_generation
                     && self.source.as_ref().is_some_and(|s| s.path == input && s.lens == lens);
@@ -1393,19 +1427,14 @@ impl Session {
                     && (0.1..=1.0).contains(&params.io.upscale_factor), "Invalid working resolution");
                 ensure!(RgbColourspace::find(&params.io.output_color_space).is_some(),
                     "Unknown output colour space: {}", params.io.output_color_space);
-                self.adopt_proxy(&input, source_generation, params.io.lens_correction, &params.io.input_interpretation);
+                self.adopt_proxy(&input, source_generation, params.io.raw_white_balance, params.io.lens_correction,
+                                 &params.io.input_interpretation);
                 let wb = params.io.raw_white_balance.effective();
-                // Qlick Lab: a Daylight read (a proxy) is taken to the asked balance by its matrix.
+                // Qlick Lab: a Daylight read (a proxy) is taken to the asked balance by its matrix; As Shot is its own read.
                 let matrix = self.source.as_ref().filter(|s| {
                     s.wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::Daylight
                         && !s.current(&input, params.io.raw_white_balance, params.io.lens_correction, &params.io.input_interpretation)
-                }).and_then(|_| {
-                    spektrafilm_io::daylight_adjustment(wb).or_else(|| {
-                        (wb.mode == spektrafilm_io::RawWhiteBalanceMode::AsShot)
-                            .then(|| self.as_shot_matrix(&input, source_generation, params.io.lens_correction))
-                            .flatten()
-                    })
-                });
+                }).and_then(|_| spektrafilm_io::daylight_adjustment(wb));
                 let source = self.source.as_ref().context("Open a photograph and wait for its preview before placing exposure")?;
                 ensure!(self.source_generation == source_generation
                     && (matrix.is_some() || source.current(&input, params.io.raw_white_balance, params.io.lens_correction,
@@ -1569,7 +1598,7 @@ impl Session {
                 let lens = params.io.lens_correction;
                 let interpretation = params.io.input_interpretation.clone();
                 interpretation.validate()?;
-                self.adopt_proxy(&input, source_generation, lens, &interpretation);
+                self.adopt_proxy(&input, source_generation, wb, lens, &interpretation);
                 // Qlick Lab: a canvas-size frame of a RAW that has to be read again (its
                 // white balance changed) is read reduced, which takes a fraction of the
                 // whole read; the whole photograph is read again when it's asked for.
@@ -1594,12 +1623,11 @@ impl Session {
                 // after developing at D65, unless the source is read with it already.
                 let exact = self.source_generation == source_generation
                     && self.source.as_ref().is_some_and(|s| s.current(&input, wb, lens, &interpretation));
-                let as_shot_matrix = (wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::AsShot)
-                    .then(|| self.as_shot_matrix(&input, source_generation, lens))
-                    .flatten();
-                // Any preview frame, zoomed in or not: the export alone decodes the RAW with its balance.
+                // Any preview frame, zoomed in or not: the export alone decodes the RAW with its balance. As Shot is the
+                // decoder's own balance, read as such (from the proxy's As Shot read when it can), as the export has it:
+                // no matrix from a Daylight read comes to the same colours.
                 let mut balance = (!exact && spektrafilm_io::is_raw(&input))
-                    .then(|| spektrafilm_io::daylight_adjustment(wb.effective()).or(as_shot_matrix))
+                    .then(|| spektrafilm_io::daylight_adjustment(wb.effective()))
                     .flatten();
                 let asked_wb = wb;
                 let wb = if balance.is_some() {
@@ -1631,7 +1659,7 @@ impl Session {
                 // isn't read again for the margin a new read would take. One that hasn't them (a proxy under a
                 // large canvas, a zoom) shows this frame from what it has, at once, while the larger read comes on
                 // a thread of its own and takes its place for the frames after: the app asks again while the
-                // answer says `refining`. Only a Daylight read, which a matrix takes to any balance.
+                // answer says `refining`. A Daylight read, which a matrix takes to any balance, or an As Shot one.
                 let mut refine = None;
                 let read_limit = match (interactive_scale.filter(|&s| s < 1.0), self.source.as_ref()) {
                     (Some(scale), Some(known))
@@ -1643,7 +1671,10 @@ impl Session {
                                 let have = f64::from(known.image.width.max(known.image.height));
                                 if needed <= have {
                                     read
-                                } else if wb.effective().mode == spektrafilm_io::RawWhiteBalanceMode::Daylight {
+                                } else if matches!(
+                                    wb.effective().mode,
+                                    spektrafilm_io::RawWhiteBalanceMode::Daylight | spektrafilm_io::RawWhiteBalanceMode::AsShot
+                                ) {
                                     // Within a tenth, the frame is as sharp as the canvas can tell.
                                     if needed > have * 1.1 {
                                         refine = Some(read_limit);
@@ -1659,19 +1690,18 @@ impl Session {
                     _ => read_limit,
                 };
                 if let Some(limit) = refine {
-                    if !self.pending_source.as_ref().is_some_and(|pending| pending.serves(&input, source_generation, lens, limit)) {
+                    let read_wb = wb.effective();
+                    if !self.pending_source.as_ref().is_some_and(|pending| pending.serves(&input, read_wb, source_generation, lens, limit)) {
                         let (path, thread_interpretation) = (input.clone(), interpretation.clone());
                         let read = std::thread::Builder::new().name("larger-read".into()).spawn(move || {
-                            let daylight =
-                                spektrafilm_io::RawWhiteBalance { mode: spektrafilm_io::RawWhiteBalanceMode::Daylight, ..Default::default() };
                             let loaded = spektrafilm_io::load_image_colour_limited(
-                                &path, spektrafilm_io::Formats::Any, daylight, lens, &thread_interpretation, limit,
+                                &path, spektrafilm_io::Formats::Any, read_wb, lens, &thread_interpretation, limit,
                             )?;
                             let metering = spektrafilm_core::stages::filming::metering_preview(&loaded.image);
                             Ok((loaded, metering))
                         })?;
                         self.pending_source = Some(PendingSource {
-                            path: input.clone(), generation: source_generation, lens, interpretation: interpretation.clone(), limit, read,
+                            path: input.clone(), wb: read_wb, generation: source_generation, lens, interpretation: interpretation.clone(), limit, read,
                         });
                     }
                 } else if self.pending_source.as_ref().is_some_and(|pending| pending.path != input || pending.generation != source_generation) {
@@ -2453,6 +2483,51 @@ mod tests {
         );
         assert_eq!((reduced["width"].clone(), reduced["height"].clone()), (whole["width"].clone(), whole["height"].clone()));
         assert_eq!(thumbnail(256, true)["reduced_decode"], false);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Qlick Lab: As Shot from the proxy has the colours of As Shot read from the whole RAW, as the export reads it
+    /// (#29). Prints the mean of each channel, 0–255, for both.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "requires a local camera RAW: set SPEKTRAFILM_RAW_TEST_FILE"]
+    fn as_shot_from_the_proxy_is_the_exports() {
+        let input = PathBuf::from(std::env::var_os("SPEKTRAFILM_RAW_TEST_FILE").expect("SPEKTRAFILM_RAW_TEST_FILE"));
+        let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+        let dir = std::env::temp_dir().join(format!("qlick-as-shot-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // SAFETY: the only test of this run that reads it.
+        unsafe { std::env::set_var("QLICK_PROXY_DIR", dir.join("proxies")) };
+        let mut session = Session::default();
+        let made = session.handle(Request { id: 1, command: Command::MakeProxy { input: input.clone(), params: Box::default() } }, &data).unwrap();
+        assert_eq!(made["made"], true, "{made}");
+        let mut thumbnail = |generation: u64, reduced_decode: bool, name: &str| -> Vec<u8> {
+            let answer = session.handle(Request { id: 2, command: Command::Thumbnail {
+                input: input.clone(), source_generation: generation, film: "kodak_gold_200".into(),
+                paper: "kodak_supra_endura".into(), params: Box::default(), long_side: 512,
+                preview_path: dir.join(name), crop: None, preset: None, reduced_decode, decode_only: false,
+                preview_colour_space: false,
+            } }, &data).unwrap();
+            eprintln!("{name}: decode {} ms", answer["timing_ms"]["decode"]);
+            std::fs::read(dir.join(name)).unwrap()
+        };
+        let proxy = thumbnail(1, true, "proxy.rgba");
+        let whole = thumbnail(2, false, "whole.rgba");
+        assert_eq!(proxy.len(), whole.len());
+        let mean = |pixels: &[u8]| -> [f64; 3] {
+            let mut sum = [0.0; 3];
+            for pixel in pixels.chunks_exact(4) {
+                for channel in 0..3 {
+                    sum[channel] += f64::from(pixel[channel]);
+                }
+            }
+            sum.map(|total| total / (pixels.len() / 4) as f64)
+        };
+        let (from_proxy, from_raw) = (mean(&proxy), mean(&whole));
+        eprintln!("As Shot from the proxy {from_proxy:.2?}, from the whole RAW {from_raw:.2?}");
+        for channel in 0..3 {
+            assert!((from_proxy[channel] - from_raw[channel]).abs() < 1.0, "{from_proxy:?} against {from_raw:?}");
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 

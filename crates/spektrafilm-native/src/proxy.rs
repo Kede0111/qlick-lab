@@ -1,4 +1,4 @@
-//! Qlick Lab: a RAW's proxy. Its Daylight read reduced to `PROXY_LONG` pixels, with its As Shot fit, kept on disk
+//! Qlick Lab: a RAW's proxy. Its Daylight read reduced to `PROXY_LONG` pixels, with its As Shot read and fit, kept on disk
 //! (`QLICK_PROXY_DIR`) so that opening the photograph again, editing it at the size it's shown, its brightness match
 //! and its thumbnails never read the RAW. 100 % and the export still do.
 //!
@@ -19,9 +19,10 @@ use std::{
 };
 
 pub const PROXY_LONG: u32 = 2560;
-/// 2: the compact pixels. 3: the colour says the exposure as shot (`as_shot_ev`). A file of another version is
-/// never found (its name differs) nor read; the cache's limit clears it in time.
-const PROXY_VERSION: u32 = 3;
+/// 2: the compact pixels. 3: the colour says the exposure as shot (`as_shot_ev`). 4: the As Shot read beside the
+/// Daylight one, so As Shot shows the decoder's own balance, as the export does. A file of another version is never
+/// found (its name differs) nor read; the cache's limit clears it in time.
+const PROXY_VERSION: u32 = 4;
 pub const PROXY_EXTENSION: &str = "qnproxy2";
 
 /// The codes: 12 bits over the curve from `-NEGATIVE` (a colour outside the gamut reads a little under zero) to
@@ -196,7 +197,7 @@ fn proxy_file_for(input: &Path, lens_enabled: bool) -> Option<PathBuf> {
     Some(dir.join(format!("{hash:016x}.{PROXY_EXTENSION}")))
 }
 
-/// A proxy as read: the reduced Daylight read and what the RAW said with it.
+/// A proxy as read: the reduced Daylight read, or its As Shot read, and what the RAW said with it.
 pub struct Proxy {
     pub image: ImageBuf,
     pub full: (u32, u32),
@@ -218,24 +219,23 @@ pub fn write_proxy(
     matrix: [[f64; 3]; 3],
     as_shot: (f64, f64),
     auto: Option<(f64, f64)>,
+    as_shot_image: Option<&ImageBuf>,
 ) -> Result<()> {
-    let long = image.width.max(image.height);
-    let reduced;
-    let image = if long > PROXY_LONG {
-        let scale = PROXY_LONG as f64 / long as f64;
-        let size = (((image.width as f64 * scale).round() as u32).max(1), ((image.height as f64 * scale).round() as u32).max(1));
-        reduced = spektrafilm_core::preview::downsample_area(image, size);
-        &reduced
-    } else {
-        image
-    };
-    let (strips, pixels) = pack(image)?;
-    let header = json!({
+    let image = reduced(image);
+    let (strips, mut pixels) = pack(&image)?;
+    let mut header = json!({
         "v": PROXY_VERSION, "width": image.width, "height": image.height, "full": [full.0, full.1],
         "colour": colour, "lens_supported": lens_supported, "matrix": matrix,
         "as_shot": [as_shot.0, as_shot.1], "auto": auto.map(|(t, g)| json!([t, g])),
         "strips": strips,
     });
+    // The As Shot read's pixels after the Daylight read's.
+    if let Some(as_shot_image) = as_shot_image {
+        let as_shot_image = reduced(as_shot_image);
+        let (strips, more) = pack(&as_shot_image)?;
+        header["as_shot_read"] = json!({"width": as_shot_image.width, "height": as_shot_image.height, "strips": strips});
+        pixels.extend_from_slice(&more);
+    }
     let mut bytes = serde_json::to_vec(&header)?;
     bytes.push(b'\n');
     bytes.extend_from_slice(&pixels);
@@ -248,15 +248,41 @@ pub fn write_proxy(
     Ok(())
 }
 
-pub fn read_proxy(file: &Path) -> Result<Proxy> {
+/// The image as a proxy keeps it: no larger than `PROXY_LONG`.
+fn reduced(image: &ImageBuf) -> std::borrow::Cow<'_, ImageBuf> {
+    let long = image.width.max(image.height);
+    if long <= PROXY_LONG {
+        return std::borrow::Cow::Borrowed(image);
+    }
+    let scale = PROXY_LONG as f64 / long as f64;
+    let size = (((image.width as f64 * scale).round() as u32).max(1), ((image.height as f64 * scale).round() as u32).max(1));
+    std::borrow::Cow::Owned(spektrafilm_core::preview::downsample_area(image, size))
+}
+
+/// Reads a proxy: its Daylight read, or with `as_shot` its As Shot read (an error if it has none).
+pub fn read_proxy(file: &Path, as_shot: bool) -> Result<Proxy> {
     let bytes = std::fs::read(file)?;
     let end = bytes.iter().position(|&b| b == b'\n').context("Not a proxy")?;
     let header: Value = serde_json::from_slice(&bytes[..end])?;
     ensure!(header["v"].as_u64() == Some(u64::from(PROXY_VERSION)), "A proxy of another version");
-    let (width, height) = (header["width"].as_u64().context("width")? as u32, header["height"].as_u64().context("height")? as u32);
-    ensure!(u64::from(width) * u64::from(height) <= 64_000_000, "A proxy too large");
-    let strips: Vec<usize> = serde_json::from_value(header["strips"].clone()).context("strips")?;
-    let image = unpack(width, height, &strips, &bytes[end + 1..])?;
+    let size = |part: &Value| -> Result<(u32, u32, Vec<usize>)> {
+        let (width, height) = (part["width"].as_u64().context("width")? as u32, part["height"].as_u64().context("height")? as u32);
+        ensure!(u64::from(width) * u64::from(height) <= 64_000_000, "A proxy too large");
+        Ok((width, height, serde_json::from_value(part["strips"].clone()).context("strips")?))
+    };
+    let (width, height, strips) = size(&header)?;
+    let daylight_bytes: usize = strips.iter().sum();
+    let pixels = &bytes[end + 1..];
+    let image = if as_shot {
+        let part = header.get("as_shot_read").context("A proxy without its As Shot read")?;
+        let (width, height, strips) = size(part)?;
+        ensure!(pixels.len() >= daylight_bytes, "A proxy cut short");
+        unpack(width, height, &strips, &pixels[daylight_bytes..])?
+    } else {
+        let more = header.get("as_shot_read").map(size).transpose()?.map_or(0, |(_, _, strips)| strips.iter().sum());
+        ensure!(pixels.len() == daylight_bytes + more, "A proxy cut short");
+        unpack(width, height, &strips, &pixels[..daylight_bytes])?
+    };
     let pair = |value: &Value| -> Option<(f64, f64)> { Some((value.get(0)?.as_f64()?, value.get(1)?.as_f64()?)) };
     Ok(Proxy {
         image,
@@ -340,14 +366,30 @@ mod tests {
         let image = frame(300, 200);
         let colour: spektrafilm_io::InputColour = serde_json::from_value(json!(spektrafilm_io::InputColour::raw("apple"))).unwrap();
         let matrix = [[1.1, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 0.9]];
-        write_proxy(&file, &image, (3000, 2000), &colour, true, matrix, (5200.0, 1.1), None).unwrap();
-        let proxy = read_proxy(&file).unwrap();
+        write_proxy(&file, &image, (3000, 2000), &colour, true, matrix, (5200.0, 1.1), None, None).unwrap();
+        let proxy = read_proxy(&file, false).unwrap();
         assert_eq!((proxy.image.width, proxy.image.height, proxy.full), (300, 200, (3000, 2000)));
         assert_eq!((proxy.matrix, proxy.as_shot, proxy.auto, proxy.lens_supported), (matrix, (5200.0, 1.1), None, true));
+        // Without its As Shot read, As Shot isn't read from it.
+        assert!(read_proxy(&file, true).is_err());
+        // With it, each read comes back as it was written.
+        let mut as_shot = frame(300, 200);
+        for value in &mut as_shot.data {
+            *value *= 0.8 as Scalar;
+        }
+        write_proxy(&file, &image, (3000, 2000), &colour, true, matrix, (5200.0, 1.1), None, Some(&as_shot)).unwrap();
+        let daylight = read_proxy(&file, false).unwrap().image;
+        let shot = read_proxy(&file, true).unwrap().image;
+        assert_eq!((shot.width, shot.height), (300, 200));
+        let (strips, data) = pack(&image).unwrap();
+        assert_eq!(daylight.data, unpack(300, 200, &strips, &data).unwrap().data);
+        let (strips, data) = pack(&as_shot).unwrap();
+        assert_eq!(shot.data, unpack(300, 200, &strips, &data).unwrap().data);
         // Cut short, it isn't read as a photograph.
         let bytes = std::fs::read(&file).unwrap();
         std::fs::write(&file, &bytes[..bytes.len() - 40]).unwrap();
-        assert!(read_proxy(&file).is_err());
+        assert!(read_proxy(&file, false).is_err());
+        assert!(read_proxy(&file, true).is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
