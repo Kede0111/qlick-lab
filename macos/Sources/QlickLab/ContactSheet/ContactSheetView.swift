@@ -3,6 +3,64 @@ import AppKit
 import Observation
 import SwiftUI
 
+/// The contact sheet's pictures, kept from one showing of the sheet to the next: the sheet's view is made anew each
+/// time it's opened, and shows at once what it held when it was left. A picture is read again only when what it was
+/// read from changes (its photograph, its develop, the size it's drawn at), the one before showing meanwhile.
+@MainActor final class SheetPictures {
+    /// What a picture is read from.
+    struct Key: Equatable {
+        var file: PhotoFile
+        var size: PhotoThumbnails.Size
+        var edited: EditedThumbnail?
+        /// The size it is drawn at, in pixels: the thumbnail is scaled to it once, not at every redraw.
+        var drawn: CGSize
+        var sideways: Bool
+    }
+
+    /// The bytes held before those far from the view go: several screens' worth.
+    nonisolated static let limit = 384 * 1024 * 1024
+
+    private var held: [URL: (image: CGImage, key: Key)] = [:]
+    private(set) var bytes = 0
+    /// How many pictures were read, for the tests.
+    private(set) var reads = 0
+    /// The sheet is on screen: its pictures stay, whatever the memory left.
+    var shown = false
+    private var pressure: DispatchSourceMemoryPressure?
+
+    init() {
+        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+        source.setEventHandler { [weak self] in
+            MainActor.assumeIsolated { if let self, !self.shown { self.keep(only: []) } }
+        }
+        source.resume()
+        pressure = source
+    }
+
+    deinit { pressure?.cancel() }
+
+    var count: Int { held.count }
+    func image(_ url: URL) -> CGImage? { held[url]?.image }
+    func key(_ url: URL) -> Key? { held[url]?.key }
+
+    func set(_ image: CGImage, _ key: Key, for url: URL) {
+        remove(url)
+        held[url] = (image, key)
+        reads += 1
+        bytes += image.bytesPerRow * image.height
+    }
+
+    /// Nothing better could be read for `key`: the picture held stands for it.
+    func settle(_ key: Key, for url: URL) { held[url]?.key = key }
+
+    func remove(_ url: URL) {
+        guard let old = held.removeValue(forKey: url) else { return }
+        bytes -= old.image.bytesPerRow * old.image.height
+    }
+
+    func keep(only urls: Set<URL>) { for url in Array(held.keys) where !urls.contains(url) { remove(url) } }
+}
+
 /// The contact sheet itself: strips of film on a sheet, worked on with a red grease pencil.
 ///
 /// One AppKit view draws the whole sheet with `ContactSheetRenderer` (only what's on screen), so a roll of thousands
@@ -25,21 +83,13 @@ import SwiftUI
     private(set) var shelfLayout: BoxShelfLayout?
     private var shelfHost: NSHostingView<BoxShelfView>?
 
-    // Thumbnails: only those near the view are kept.
-    private var images: [URL: CGImage] = [:]
-    private var loadedKeys: [URL: ThumbnailKey] = [:]
+    // Thumbnails: those near the view are read, and kept when the sheet is left.
+    private var pictures: SheetPictures { lab.sheetPictures }
+    /// What each thumbnail being read is read from.
+    private var asked: [URL: SheetPictures.Key] = [:]
     private var loading: [URL: Task<Void, Never>] = [:]
     private var onScreen: Set<URL> = []
     private var retries: [URL: Int] = [:]
-
-    private struct ThumbnailKey: Equatable {
-        var file: PhotoFile
-        var size: PhotoThumbnails.Size
-        var edited: EditedThumbnail?
-        /// The size it is drawn at, in pixels: the thumbnail is scaled to it once, not at every redraw.
-        var drawn: CGSize
-        var sideways: Bool
-    }
 
     /// `image` scaled down to the size its frame shows it at, so drawing the sheet copies pixels instead of resampling
     /// every thumbnail at every pass. Returned as it is when it's already that small.
@@ -102,15 +152,15 @@ import SwiftUI
         }
     }
 
-    private var pictures: [CGRect] { (0..<min(files.count, layout.count)).map(layout.picture) }
+    private var pictureRects: [CGRect] { (0..<min(files.count, layout.count)).map(layout.picture) }
 
-    private func dropBar(_ slot: Int) -> CGRect? { ManualOrder.bar(pictures, slot: slot, gap: layout.pitch - layout.frame.width) }
+    private func dropBar(_ slot: Int) -> CGRect? { ManualOrder.bar(pictureRects, slot: slot, gap: layout.pitch - layout.frame.width) }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard lab.canReorder(lab.dragging) else { dropSlot = nil; return [] }
-        dropSlot = ManualOrder.slot(pictures, at: convert(sender.draggingLocation, from: nil))
+        dropSlot = ManualOrder.slot(pictureRects, at: convert(sender.draggingLocation, from: nil))
         return .move
     }
 
@@ -137,7 +187,8 @@ import SwiftUI
         guard window != nil else {
             for url in onScreen { if let index = indexOf[url] { model.thumbnailShown(files[index], false) } }
             onScreen = []
-            loading.values.forEach { $0.cancel() }; loading = [:]
+            loading.values.forEach { $0.cancel() }; loading = [:]; asked = [:]
+            if lab.sheetView === self || lab.sheetView == nil { pictures.shown = false }
             animationTimer?.invalidate(); animationTimer = nil
             return
         }
@@ -147,7 +198,15 @@ import SwiftUI
             NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: clip)
             NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: clip)
         }
+        pictures.shown = true
         track(tracking)
+    }
+
+    /// The room over the editor is shown once the sheet is already in it: hidden, the sheet had nothing in view, and
+    /// asked for no thumbnail.
+    override func viewDidUnhide() {
+        super.viewDidUnhide()
+        loadVisible()
     }
 
     /// Reads what the sheet shows from the model, and again whenever any of it changes.
@@ -181,7 +240,7 @@ import SwiftUI
         let filesChanged = shown != files
         if filesChanged {
             let gone = Set(files.map(\.url)).subtracting(shown.map(\.url))
-            for url in gone { images[url] = nil; loadedKeys[url] = nil; loading[url]?.cancel(); loading[url] = nil; markAnimations[url] = nil }
+            for url in gone { loading[url]?.cancel(); loading[url] = nil; asked[url] = nil; markAnimations[url] = nil }
             files = shown
             indexOf = Dictionary(shown.enumerated().map { ($1.url, $0) }) { first, _ in first }
         }
@@ -343,9 +402,11 @@ import SwiftUI
         for index in near {
             let file = files[index], url = file.url
             let edited = model.editedThumbnail(for: url)
-            let key = ThumbnailKey(file: file, size: size, edited: edited, drawn: drawn, sideways: options.sidewaysVerticals)
-            guard loadedKeys[url] != key else { continue }
-            loadedKeys[url] = key
+            // A folder opened again: the picture held stays until its edits are read, rather than the camera's own meanwhile.
+            if edited == nil, !model.showsOriginals, !model.library.summariesLoaded, pictures.image(url) != nil { continue }
+            let key = SheetPictures.Key(file: file, size: size, edited: edited, drawn: drawn, sideways: options.sidewaysVerticals)
+            guard asked[url].map({ $0 != key }) ?? (pictures.key(url) != key) else { continue }
+            asked[url] = key
             loading[url]?.cancel()
             loading[url] = Task { [weak self] in
                 let request = Task.detached(priority: .utility) {
@@ -355,9 +416,11 @@ import SwiftUI
                 let image = await withTaskCancellationHandler { await request.value } onCancel: { request.cancel() }
                 guard let self, !Task.isCancelled else { return }
                 self.loading[url] = nil
+                self.asked[url] = nil
                 guard let image, let index = self.indexOf[url] else {
-                    if image == nil, self.loadedKeys[url] == key, self.images[url] == nil {
-                        self.loadedKeys[url] = nil
+                    if image == nil, self.pictures.image(url) != nil {
+                        self.pictures.settle(key, for: url)
+                    } else if image == nil {
                         // Asked again shortly, a few times: a folder just listed can answer before its files are readable.
                         let tries = self.retries[url, default: 0]
                         if tries < 4 {
@@ -368,21 +431,26 @@ import SwiftUI
                     return
                 }
                 self.retries[url] = nil
-                self.images[url] = image
+                self.pictures.set(image, key, for: url)
                 self.model.aspects.note(url, image: image)
                 // The marks and the box are drawn round the picture, which now has its size.
                 self.setNeedsDisplay(self.renderer.markBounds(index))
             }
         }
         // Far from the view: a few screens are kept, the rest is read again when scrolled to.
-        if images.count > 600 {
-            let keep = Set(layout.indices(in: visible.insetBy(dx: 0, dy: -visible.height * 3)).map { files[$0].url })
-            for url in images.keys where !keep.contains(url) { images[url] = nil; loadedKeys[url] = nil }
+        if pictures.bytes > SheetPictures.limit, !visible.isEmpty {
+            pictures.keep(only: Set(layout.indices(in: visible.insetBy(dx: 0, dy: -visible.height * 2)).map { files[$0].url }))
         }
     }
 
+    /// How many of the frames in view have their picture, for the automation's `state`.
+    var picturesInView: (held: Int, shown: Int) {
+        let shown = layout.indices(in: visibleRect).filter { $0 < files.count }
+        return (shown.count { pictures.image(files[$0].url) != nil }, shown.count)
+    }
+
     /// The thumbnails held now, for the printed sheet's first pass.
-    func heldImage(_ url: URL) -> CGImage? { images[url] }
+    func heldImage(_ url: URL) -> CGImage? { pictures.image(url) }
 
     // MARK: Drawing
 
@@ -394,7 +462,7 @@ import SwiftUI
     private func content(_ index: Int) -> SheetFrameContent {
         let file = files[index], url = file.url
         let summary = model.library.summary(for: url), selection = model.selection
-        var content = SheetFrameContent(name: file.name, number: numbers[url] ?? "", image: images[url], flag: flag(url), rating: summary.rating,
+        var content = SheetFrameContent(name: file.name, number: numbers[url] ?? "", image: pictures.image(url), flag: flag(url), rating: summary.rating,
                                         edited: summary.edited, selected: selection.selected.contains(url) && selection.selected.count > 1,
                                         current: selection.current == url)
         content.label = summary.label
@@ -605,7 +673,7 @@ import SwiftUI
         let item = NSPasteboardItem()
         item.setData(Data("qlick-lab".utf8), forType: NSPasteboard.PasteboardType(LabDragItem.type.identifier))
         let dragging = NSDraggingItem(pasteboardWriter: item)
-        let picture = PhotoDragPreview.image(frames.first.flatMap { images[$0] }, count: photos.count, scale: window?.backingScaleFactor ?? 2)
+        let picture = PhotoDragPreview.image(frames.first.flatMap { pictures.image($0) }, count: photos.count, scale: window?.backingScaleFactor ?? 2)
         let size = picture.size
         dragging.setDraggingFrame(CGRect(x: point.x - size.width / 2, y: point.y - size.height / 2, width: size.width, height: size.height), contents: picture)
         beginDraggingSession(with: [dragging], event: event, source: self)
@@ -737,7 +805,7 @@ import SwiftUI
     func hover(at point: CGPoint) {
         guard options.tool == .loupe, lab.loupe == nil, let index = layout.index(at: point, slop: 0), index < files.count else { return hideLens() }
         let file = files[index], url = file.url
-        guard let small = images[url] else { return hideLens() }
+        guard let small = pictures.image(url) else { return hideLens() }
         let (rect, turned) = ContactSheetLayout.fit(aspect: CGFloat(small.width) / CGFloat(max(small.height, 1)), in: layout.picture(index), sideways: options.sidewaysVerticals)
         guard rect.contains(point) else { return hideLens() }
         // The frame's large thumbnail, asked once; its small one until it's in.
@@ -782,7 +850,7 @@ import SwiftUI
         let start = CACurrentMediaTime()
         for _ in 0..<passes { cacheDisplay(in: visible, to: bitmap) }
         let each = (CACurrentMediaTime() - start) / Double(passes)
-        return String(format: "frames=%d inView=%d imagesHeld=%d draw=%.2fms layout=%.4fms height=%.0f", files.count, layout.indices(in: visible).count, images.count,
+        return String(format: "frames=%d inView=%d imagesHeld=%d draw=%.2fms layout=%.4fms height=%.0f", files.count, layout.indices(in: visible).count, pictures.count,
                       each * 1000, layoutTime * 1000, layout.height)
     }
 

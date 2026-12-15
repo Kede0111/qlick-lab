@@ -719,6 +719,7 @@ private struct SheetCell: View {
         .task(id: visible ? Load(file: file, size: thumbnail, edited: edited) : nil) {
             guard visible else { return }
             let file = file, thumbnail = thumbnail, edited = edited
+            if image == nil, let held = PhotoThumbnails.shared.held(for: file, size: thumbnail, edited: edited) { image = held }
             let request = Task.detached(priority: .utility) {
                 await PhotoThumbnails.shared.image(for: file, size: thumbnail, look: edited?.look, edited: edited?.store)
             }

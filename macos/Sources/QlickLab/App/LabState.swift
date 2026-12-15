@@ -353,6 +353,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
     let facts = FrameFactsCache()
     /// The sheet on screen, for commands that need its view (print, automation).
     @ObservationIgnored weak var sheetView: ContactSheetView?
+    /// Its pictures, which outlive it: the sheet is made anew each time it's opened.
+    @ObservationIgnored let sheetPictures = SheetPictures()
 
     @ObservationIgnored private var seenMode = LibraryMode.photo
     /// The sheet is wanted for a folder whose first photograph is still opening.

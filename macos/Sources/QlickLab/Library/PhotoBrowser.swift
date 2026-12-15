@@ -228,9 +228,10 @@ actor PhotoThumbnails {
         case strip = 432, medium = 384, large = 768
         static func grid(points: CGFloat, scale: CGFloat) -> Size { points * scale <= 384 ? .medium : .large }
     }
-    private let caches: [Size: NSCache<NSURL, Cached>] = {
+    /// `NSCache` takes calls from any thread: `held` reads it without waiting for the decodes.
+    private nonisolated(unsafe) let caches: [Size: NSCache<NSURL, Cached>] = {
         var caches: [Size: NSCache<NSURL, Cached>] = [:]
-        for (size, megabytes, count) in [(Size.strip, 48, 120), (.medium, 48, 400), (.large, 96, 200)] {
+        for (size, megabytes, count) in [(Size.strip, 48, 120), (.medium, 128, 400), (.large, 256, 200)] {
             let cache = NSCache<NSURL, Cached>()
             cache.totalCostLimit = megabytes * 1024 * 1024
             cache.countLimit = count
@@ -251,6 +252,20 @@ actor PhotoThumbnails {
     #else
     @inline(__always) private func count(_ ahead: Bool, hit: Bool) {}
     #endif
+
+    /// The thumbnail `image(for:)` would give, if it's in memory: a cell made anew (the grid opened again) shows it at
+    /// once, rather than blank until the reads before its own are done. Never asks the disk.
+    nonisolated func held(for item: PhotoFile, size: Size = .strip, edited: EditedThumbnail?) -> CGImage? {
+        guard let cache = caches[size] else { return nil }
+        guard let edited else {
+            let file = item.photo
+            guard let cached = cache.object(forKey: file.url as NSURL), cached.look == nil, cached.file.keepsSame(as: file) else { return nil }
+            return cached.image
+        }
+        guard let key = edited.store.key(for: item, look: edited.look), let cached = cache.object(forKey: item.url as NSURL),
+              cached.look == key, cached.file.keepsSame(as: item) else { return nil }
+        return cached.image
+    }
 
     func image(for url: URL) -> CGImage? {
         image(for: PhotoFile(url: url))
@@ -703,6 +718,7 @@ private struct StripFrame: View {
         .task(id: visible ? Load(file: file, edited: edited) : nil) {
             guard visible else { return }
             let file = file, edited = edited
+            if image == nil, let held = PhotoThumbnails.shared.held(for: file, edited: edited) { image = held }
             let request = Task.detached(priority: .utility) {
                 await PhotoThumbnails.shared.image(for: file, look: edited?.look, edited: edited?.store)
             }
