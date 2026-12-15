@@ -9,7 +9,7 @@ import Foundation
 /// 2. the bytes go to a hidden file in the destination folder (folder listings skip hidden files, so a copy under
 ///    way is never taken for a photograph);
 /// 3. that file is forced to the disk, read back from the disk, and its hash compared with the source's;
-/// 4. it takes its name by a rename that fails if the name is taken.
+/// 4. it takes its name by a rename that fails if the name is taken (`takeName`).
 ///
 /// Nothing here touches the source. Blocking calls throughout: run it off the main thread.
 enum ImportCopier {
@@ -125,7 +125,7 @@ enum ImportCopier {
         let stem = destination.deletingPathExtension().lastPathComponent, ext = destination.pathExtension
         var target = destination
         for number in 2..<10_000 {
-            if renamex_np(part.path, target.path, UInt32(RENAME_EXCL)) == 0 {
+            if takeName(part, target) {
                 finished = true
                 return Result(outcome: .copied(target), hash: sourceHash, bytes: total)
             }
@@ -137,6 +137,27 @@ enum ImportCopier {
             target = folder.appendingPathComponent("\(stem)-\(number)").appendingPathExtension(ext)
         }
         throw Failure(message: "Couldn’t find a free name for “\(destination.lastPathComponent)”.")
+    }
+
+    /// Renames `part` to `target`, never over a file there: false with `errno` at EEXIST when the name is taken.
+    /// An exFAT or FAT disk and most network shares have no rename that fails on a taken name.
+    private static func takeName(_ part: URL, _ target: URL) -> Bool {
+        if renamex_np(part.path, target.path, UInt32(RENAME_EXCL)) == 0 { return true }
+        guard errno == ENOTSUP || errno == EOPNOTSUPP else { return false }
+        return takeNameByReserving(part, target)
+    }
+
+    /// The same on a disk without that rename: the name is first taken by an empty file, whose creation fails if
+    /// there is one already, then the part is renamed onto that empty file.
+    static func takeNameByReserving(_ part: URL, _ target: URL) -> Bool {
+        let reserved = open(target.path, O_WRONLY | O_CREAT | O_EXCL, 0o644)
+        guard reserved >= 0 else { return false }
+        close(reserved)
+        if rename(part.path, target.path) == 0 { return true }
+        let reason = errno
+        unlink(target.path)
+        errno = reason
+        return false
     }
 
     /// Removes what an interrupted import left in `folder`: its hidden half-written files.

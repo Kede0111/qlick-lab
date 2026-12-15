@@ -200,6 +200,39 @@ final class ImportCopyTests: XCTestCase {
         XCTAssertEqual(visible(destination.deletingLastPathComponent()), ["L1-2.DNG", "L1.DNG"])
     }
 
+    /// The way a name is taken on an exFAT disk or a share, which have no rename that fails on a taken name.
+    func testANameIsReservedWhereTheDiskHasNoExclusiveRename() throws {
+        let part = try write("part", bytes: 5000), bytes = try Data(contentsOf: part)
+        let target = root.appendingPathComponent("L1.DNG")
+        XCTAssertTrue(ImportCopier.takeNameByReserving(part, target))
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: part.path))
+        // A taken name: refused, both files as they were.
+        let second = try write("second", bytes: 300)
+        XCTAssertFalse(ImportCopier.takeNameByReserving(second, target))
+        XCTAssertEqual(errno, EEXIST)
+        XCTAssertEqual(try Data(contentsOf: target), bytes)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: second.path))
+        // A rename that fails leaves no empty file under the name.
+        let other = root.appendingPathComponent("L2.DNG")
+        XCTAssertFalse(ImportCopier.takeNameByReserving(root.appendingPathComponent("none"), other))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: other.path))
+    }
+
+    /// The whole copy on a disk of another format: `QLICK_IMPORT_TEST_FOLDER` is a folder on it.
+    func testCopiesOntoAnotherDisk() throws {
+        guard let path = ProcessInfo.processInfo.environment["QLICK_IMPORT_TEST_FOLDER"] else { throw XCTSkip("QLICK_IMPORT_TEST_FOLDER isn’t set") }
+        let folder = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent("import-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try write("L1.DNG", bytes: 9_000_000), other = try write("other.DNG", bytes: 5000, seed: 7)
+        let target = folder.appendingPathComponent("L1.DNG")
+        XCTAssertEqual(try ImportCopier.copy(first, to: target).outcome, .copied(target))
+        XCTAssertEqual(try ImportCopier.copy(first, to: target).outcome, .alreadyThere(target))
+        XCTAssertEqual(try ImportCopier.copy(other, to: target).outcome, .copied(folder.appendingPathComponent("L1-2.DNG")))
+        XCTAssertEqual(try Data(contentsOf: target), try Data(contentsOf: first))
+        XCTAssertEqual(visible(folder), ["L1-2.DNG", "L1.DNG"])
+    }
+
     func testAStoppedCopyLeavesNothing() throws {
         let source = try write("L1.DNG", bytes: 20_000_000)
         let destination = root.appendingPathComponent("dest/L1.DNG")
