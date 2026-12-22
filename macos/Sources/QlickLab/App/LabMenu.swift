@@ -76,8 +76,8 @@ import AppKit
         add(menu, "Filter Bar", #selector(toggleFilterBar))
         add(menu, "Floating Panel", #selector(toggleFloating))
     }
-    /// View's information: what the camera recorded, on glass over the photograph or under the contact sheet's
-    /// frames, and what the caption over the photograph shows.
+    /// View's information: what the camera recorded, on glass over the photograph, or the contact sheet's
+    /// information card, and what the caption over the photograph shows.
     func addInformationItems(to view: NSMenu) {
         add(view, "Information", #selector(togglePhotoInfo), "i")
         // The contact sheet's own key still does it.

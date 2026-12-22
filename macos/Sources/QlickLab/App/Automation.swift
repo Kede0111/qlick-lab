@@ -338,6 +338,10 @@ import AppKit
         case "sheetmenu":
             guard let sheet, let current = model.selection.current else { break }
             try? Self.menuLines(SheetMenu(sheet: sheet, item: current).menu).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
+        // menubar <file>: the menu bar, written out as it stands.
+        case "menubar":
+            guard let bar = NSApp.mainMenu else { break }
+            try? Self.menuLines(bar).joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
         // developmenu <file>: Develop's right-click menu on the photograph, written out.
         case "developmenu":
             guard let menu = lab.developCommands.menu(at: nil) else { break }
@@ -912,6 +916,8 @@ import AppKit
 
     /// A menu as indented lines: a dash for a separator, "(off)" for what can't be chosen, "✓" for what's ticked.
     private static func menuLines(_ menu: NSMenu, _ indent: String = "") -> [String] {
+        // The lists filled as they open (the films, the Boxes).
+        menu.delegate?.menuNeedsUpdate?(menu)
         menu.update()
         return menu.items.flatMap { item -> [String] in
             if item.isSeparatorItem { return [indent + "—"] }
