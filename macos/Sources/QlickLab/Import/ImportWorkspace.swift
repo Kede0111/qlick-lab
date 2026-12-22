@@ -11,30 +11,38 @@ struct ImportWorkspace: View {
     private var session: ImportSession { model.lab.importer }
 
     var body: some View {
+        GeometryReader { proxy in room(narrow: proxy.size.width < Self.roomy) }
+    }
+
+    /// Narrower than this, the sources fold into a menu over the frames, which keep the room.
+    static let roomy: CGFloat = 1080
+
+    private func room(narrow: Bool) -> some View {
         let session = session
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             if let run = session.run {
                 ImportProgressView(model: model, run: run)
             } else {
                 HStack(spacing: 0) {
-                    ImportSources(session: session, projects: model.lab.projects)
+                    // Nothing chosen yet: the sources are the question, and the panel can wait.
+                    if !narrow || session.source == nil { ImportSources(session: session, projects: model.lab.projects)
                         .frame(width: 208)
                         .background(Color(white: 0.045))
-                        .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1) }
+                        .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1) } }
                     VStack(spacing: 0) {
                         if session.source == nil {
                             ImportEmpty(session: session)
                         } else {
-                            ImportToolbar(model: model)
+                            ImportToolbar(model: model, narrow: narrow)
                             ImportNotices(session: session)
                             ImportBrowser(model: model)
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    ImportPanel(model: model)
+                    if !narrow || session.source != nil { ImportPanel(model: model)
                         .frame(width: 316)
                         .background(Color(white: 0.06))
-                        .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1) }
+                        .overlay(alignment: .leading) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1) } }
                 }
                 ImportFoot(session: session)
             }
@@ -163,8 +171,9 @@ private struct ImportEmpty: View {
         VStack(spacing: 14) {
             Image(systemName: "sdcard").font(.system(size: 38, weight: .light)).foregroundStyle(Theme.faint)
             Text("Put in a card, or choose a folder").font(Theme.title(19)).foregroundStyle(Theme.paper)
-            Text("Its photographs show here at once, as the camera rendered them. Look through them, mark them,\nchoose a recipe and where they go. Nothing is copied, and nothing on the source is ever changed, until you press Import.")
+            Text("Its photographs show here at once, as the camera rendered them. Look through them, mark them, choose a recipe and where they go. Nothing is copied, and nothing on the source is ever changed, until you press Import.")
                 .font(.system(size: 12.5)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
+                .frame(maxWidth: 620).padding(.horizontal, 24)
             HStack(spacing: 8) {
                 ForEach(session.cards) { card in
                     Button { session.open(card) } label: { Label(card.name, systemImage: "sdcard") }.buttonStyle(QPrimaryButtonStyle())
@@ -181,13 +190,37 @@ private struct ImportEmpty: View {
 
 private struct ImportToolbar: View {
     let model: EditorModel
+    /// The sources are folded into the bar's first button.
+    let narrow: Bool
+    @State private var choosing = false
 
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            tools(compact: false)
+            tools(compact: true)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 44)
+        .background(Color(white: 0.04))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+        .popover(isPresented: $choosing, attachmentAnchor: .point(.bottomLeading), arrowEdge: .bottom) {
+            ImportSources(session: model.lab.importer, projects: model.lab.projects).frame(width: 230, height: 360).environment(\.colorScheme, .dark)
+        }
+        .onChange(of: model.lab.importer.source) { choosing = false }
+    }
+
+    private func tools(compact: Bool) -> some View {
         @Bindable var session = model.lab.importer
-        HStack(spacing: 10) {
-            QSegmented(options: [(ImportView.grid, "Grid", "Every frame of the source (G)"),
+        return HStack(spacing: compact ? 6 : 10) {
+            if narrow, let source = session.source {
+                Button { choosing.toggle() } label: {
+                    Label(source.name, systemImage: source.symbol).lineLimit(1).truncationMode(.middle).frame(maxWidth: 110)
+                }
+                .buttonStyle(QPillButtonStyle()).help("Choose another source")
+            }
+            QChoice(options: [(ImportView.grid, "Grid", "Every frame of the source (G)"),
                                  (ImportView.loupe, "Loupe", "One frame large, under its recipe when it has one (Space)"),
-                                 (ImportView.compare, "Compare", "The selected frames side by side (C)")], selection: $session.view)
+                                 (ImportView.compare, "Compare", "The selected frames side by side (C)")], selection: $session.view, menu: compact)
                 .fixedSize()
             Menu {
                 ForEach(ImportFilter.allCases, id: \.self) { filter in
@@ -198,6 +231,7 @@ private struct ImportToolbar: View {
                 }
             } label: {
                 Label("Show: \(session.filter.title)", systemImage: "line.3.horizontal.decrease").font(Theme.caps(12))
+                    .barLabel(compact)
             }
             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             .help("Which frames are shown")
@@ -220,15 +254,17 @@ private struct ImportToolbar: View {
                     }
                 } label: {
                     Label("Type: \(session.fileType?.title ?? "All")", systemImage: "doc.on.doc").font(Theme.caps(12))
+                        .barLabel(compact)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("The kinds of file in the source")
             }
-            Text(counts(session)).font(Theme.value(11.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
-            if !session.datesReady, !session.scanning {
+            // The foot counts what is taken; here, only what the grid itself doesn't say. Whole, or not at all.
+            if !compact, let counts = counts(session) { Text(counts).font(Theme.value(11.5)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize() }
+            if !compact, !session.datesReady, !session.scanning {
                 HStack(spacing: 5) {
                     ProgressView().controlSize(.mini)
-                    Text("Reading dates \(session.factsRead) / \(session.frames.count)").font(Theme.value(11)).foregroundStyle(Theme.dim)
+                    Text("Reading dates \(session.factsRead) / \(session.frames.count)").lineLimit(1).font(Theme.value(11)).foregroundStyle(Theme.dim)
                 }
             }
             Spacer(minLength: 8)
@@ -243,33 +279,36 @@ private struct ImportToolbar: View {
                 QIconButton(symbol: "square.stack.3d.down.right", help: "Keep only the first frame of each burst") { session.keepFirstOfBursts() }
             }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
-            HStack(spacing: 6) {
+            if !compact { HStack(spacing: 6) {
                 Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(Theme.dim)
                 Slider(value: $session.cellSize, in: 110...420).controlSize(.mini).tint(Color(white: 0.75)).frame(width: 96).help("Frame size")
                 Image(systemName: "photo").font(.system(size: 13)).foregroundStyle(Theme.dim)
-            }
+            } }
             FileNamesMenu(lab: model.lab)
             if session.source?.volume != nil {
                 QIconButton(symbol: "eject", help: "Eject “\(session.source?.name ?? "")”") { session.eject() }
             }
         }
-        .padding(.horizontal, 14)
-        .frame(height: 44)
-        .background(Color(white: 0.04))
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+        .padding(.horizontal, compact ? 10 : 14)
     }
 
     private func typeButton(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) { if on { Label(title, systemImage: "checkmark") } else { Text(title) } }
     }
 
-    private func counts(_ session: ImportSession) -> String {
-        if session.scanning { return "Reading “\(session.source?.name ?? "")”…" }
-        var parts = ["\(session.frames.count) photographs"]
+    private func counts(_ session: ImportSession) -> String? {
+        if session.scanning { return "Reading…" }
+        var parts: [String] = []
         if session.shown.count != session.frames.count { parts.append("\(session.shown.count) shown") }
-        if !session.known.isEmpty { parts.append("\(session.known.count) already imported") }
-        if !session.selected.isEmpty { parts.append("\(session.selected.count) selected") }
-        return parts.joined(separator: " · ")
+        if session.selected.count > 1 { parts.append("\(session.selected.count) selected") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+private extension View {
+    /// A menu's name in the bar: its symbol alone when there's no room for the words.
+    @ViewBuilder func barLabel(_ compact: Bool) -> some View {
+        if compact { labelStyle(.iconOnly) } else { labelStyle(.titleAndIcon) }
     }
 }
 
@@ -475,7 +514,8 @@ struct ImportCell: View {
     var body: some View {
         let id = frame.id
         let marks = session.marks(for: id)
-        let included = session.included(id), known = session.known.contains(id)
+        let present = session.present[id]
+        let included = session.included(id) && present == nil, known = session.known.contains(id)
         let selected = session.selected.contains(id), current = session.current == id
         let development = session.developments[id]
         VStack(spacing: 5) {
@@ -494,7 +534,8 @@ struct ImportCell: View {
             .overlay(alignment: .topLeading) {
                 // Part of a selection of several: the whole selection, and only it.
                 Button { session.clickCheck(id) } label: {
-                    Image(systemName: included ? "checkmark.circle.fill" : "circle")
+                    // Checked but not taken: the check is there, empty.
+                    Image(systemName: included ? "checkmark.circle.fill" : present != nil ? "checkmark.circle" : "circle")
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(included ? Theme.accent : Color(white: 0.5), .white)
                         .symbolRenderingMode(included ? .palette : .monochrome)
@@ -502,7 +543,7 @@ struct ImportCell: View {
                         .padding(6).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(included ? "Imported. Click to leave it out (I)" : known ? "Already imported by this catalog. Click to import it again (I)" : "Left out. Click to import it (I)")
+                .help(present != nil ? "Not copied again: the same file is already in the destination" : included ? "Imported. Click to leave it out (I)" : known ? "Already imported by this catalog. Click to import it again (I)" : "Left out. Click to import it (I)")
             }
             .overlay(alignment: .topTrailing) {
                 HStack(spacing: 4) {
@@ -510,6 +551,7 @@ struct ImportCell: View {
                     if session.bursts[id] != nil { badge("BURST", help: "Taken within two seconds of another") }
                     if let first = session.twins[id] { badge("TWICE", help: "The same photograph as \(first.lastPathComponent) in \(first.deletingLastPathComponent().lastPathComponent)") }
                     if session.unreadable.contains(id) { badge("UNREADABLE", help: "Can’t be read: the file may be damaged", warn: true) }
+                    if let present { badge("ALREADY THERE", help: "The same file is in \(present.isEmpty ? "the destination" : present)") }
                     if known { badge("IMPORTED", help: "This catalog imported it before") }
                 }
                 .padding(6)
@@ -634,8 +676,12 @@ private struct ImportFoot: View {
             if session.source != nil {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(sentence).font(Theme.value(12)).foregroundStyle(Theme.paper).lineLimit(1).truncationMode(.middle)
-                    if let blocker { Text(blocker).font(.system(size: 11)).foregroundStyle(Theme.warn).lineLimit(1) }
-                    else if let note { Text(note).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1) }
+                    // What stops the import, then why some frames stay behind.
+                    HStack(spacing: 8) {
+                        if let blocker { Text(blocker).foregroundStyle(Theme.warn).layoutPriority(1) }
+                        if let note = blocker == nil ? note : reasons { Text(note).foregroundStyle(Theme.dim) }
+                    }
+                    .font(.system(size: 11)).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
@@ -654,24 +700,28 @@ private struct ImportFoot: View {
     }
 
     private var sentence: String {
-        let plan = session.plan, options = session.options
-        var parts = ["\(plan.toCopy.count) of \(session.frames.count) photographs"]
-        if options.mode != .add { parts.append(LabNumbers.size(plan.bytes)) }
+        let plan = session.plan, options = session.options, tally = session.tally
+        var parts = ["\(tally.taken) of \(tally.total) \(tally.total == 1 ? "photograph" : "photographs")"]
+        if options.mode != .add, plan.bytes > 0 { parts.append(LabNumbers.size(plan.bytes)) }
         switch options.mode {
         case .add: parts.append("Added where they are")
         case .copy, .move:
             if let destination = options.destination {
                 let first = plan.folders.first.map { " › " + $0.path.replacingOccurrences(of: "/", with: " › ") } ?? ""
-                parts.append("\(options.mode.title) to \(destination.lastPathComponent)\(plan.folders.count == 1 ? first : "")")
+                parts.append("\(options.mode.short) to \(destination.lastPathComponent)\(plan.folders.count == 1 ? first : "")")
             }
         }
         if plan.folders.count > 1 { parts.append("\(plan.folders.count) folders") }
         return parts.joined(separator: " · ")
     }
 
+    private var reasons: String? {
+        let reasons = session.tally.reasons
+        return reasons.isEmpty ? nil : reasons.joined(separator: " · ")
+    }
+
     private var note: String? {
-        var parts: [String] = []
-        if session.plan.duplicates > 0 { parts.append("\(session.plan.duplicates) already imported, left out") }
+        var parts = session.tally.reasons
         let recipes = session.recipesInUse
         if !recipes.isEmpty { parts.append(recipes.count == 1 ? "recipe “\(recipes.keys.first!)”" : "\(recipes.count) recipes") }
         if session.options.secondCopy != nil { parts.append("with a second copy") }

@@ -40,4 +40,25 @@ final class ImportChecksTests: XCTestCase {
         let all = frames.flatMap { ImportPlan.files(of: $0, .both).map(\.url) }
         XCTAssertEqual(ImportSession.leftOut(of: frames, taken: all, within: [URL(fileURLWithPath: "/c", isDirectory: true)]) { _ in false }, [])
     }
+
+    /// The foot says why a frame stays behind, and nothing when they're all taken.
+    func testTheTallySaysWhyFramesStayBehind() {
+        XCTAssertEqual(ImportTally(total: 8, taken: 8).reasons, [])
+        XCTAssertEqual(ImportTally(total: 8, taken: 4, unchecked: 1, crossedOut: 1, present: 2).reasons,
+                       ["2 already in the destination", "1 crossed out", "1 unchecked"])
+    }
+
+    /// A checked photograph whose very file is at the destination isn't copied again: the plan names it, with its folder.
+    func testThePlanNamesWhatIsAlreadyThere() {
+        var options = ImportOptions()
+        options.destination = URL(fileURLWithPath: "/d", isDirectory: true)
+        options.folders = "In"
+        let frames = [ImportFrame(file: ImportFile(url: a, size: 5)), ImportFrame(file: ImportFile(url: b, size: 5))]
+        var world = ImportPlan.World()
+        world.size = { $0.path == "/d/In/A.DNG" ? 5 : nil }
+        world.same = { _, _ in true }
+        let plan = ImportPlan.make(frames, options: options, world: world)
+        XCTAssertEqual(plan.present, [a: "In"])
+        XCTAssertEqual(plan.toCopy.map(\.id), [b])
+    }
 }

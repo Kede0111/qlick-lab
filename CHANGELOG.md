@@ -20,6 +20,8 @@
 - **Small crosses** mark the corners of the photograph, in place of the dashes.
 - **In a small window**: the film strip and the histogram fold by themselves and leave the room to the settings (⌥⌘F, or a
   click on Histogram, opens them), and the bars close up instead of being cut, in every room.
+- **Import in three blocks**, From, To and With, what is rarely changed folded with its value in sight. The foot counts what is
+  really taken and says why the rest stays behind; a checked photograph already in the destination is marked "Already there".
 
 ## 0.2.5 — dodge and burn, spotting
 
