@@ -2,12 +2,12 @@
 import AppKit
 import SwiftUI
 
-/// Where the photographs go and how: the import's choices, each in its own section, with the folders they'll make
-/// shown before anything is written.
+/// The import's choices in three blocks (which photographs, where they go, with what), the folders they'll make shown
+/// before anything is written. What is rarely changed stays folded, its value beside its name.
 struct ImportPanel: View {
     let model: EditorModel
     @State private var profileName = ""
-    @State private var naming = false
+    @State private var askingName = false
     /// Custom chosen while its text is still one of the ready-made forms.
     @State private var customFolders = false
     @State private var customNames = false
@@ -17,18 +17,12 @@ struct ImportPanel: View {
     var body: some View {
         @Bindable var session = model.lab.importer
         let options = session.options
+        let structure = customFolders ? .custom : ImportStructure(template: options.folders)
+        let naming = customNames ? .custom : ImportNaming(template: options.rename)
         ScrollViewReader { reader in
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 0) {
-                // The decision that matters most comes first, in three words.
-                ImportModeChoice(session: session, card: session.source?.kind == .card || session.source?.kind == .phone)
-                    .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
-                    .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
-
-                // The recipe is what the lab is about, so it comes first, right under the mode.
-                PanelSection("Recipe") { RecipeChooser(model: model) }.id("recipe")
-
-                PanelSection("Saved Settings") {
+                VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 6) {
                         Menu {
                             if session.profiles.isEmpty { Text("No saved settings yet") }
@@ -41,31 +35,45 @@ struct ImportPanel: View {
                                     ForEach(session.profiles.keys.sorted(), id: \.self) { name in Button(name) { session.deleteProfile(name) } }
                                 }
                             }
-                        } label: { Label(currentProfile(session) ?? "Choose…", systemImage: "chevron.down").font(Theme.caps(12)).labelStyle(.titleAndIcon) }
+                        } label: { Label(currentProfile(session) ?? "Saved Settings", systemImage: "chevron.down").font(Theme.caps(12)).labelStyle(.titleAndIcon) }
                             .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                         Spacer()
-                        Button("Save…") { profileName = currentProfile(session) ?? ""; naming = true }.buttonStyle(QPillButtonStyle())
+                        Button("Save…") { profileName = currentProfile(session) ?? ""; askingName = true }.buttonStyle(QPillButtonStyle())
                             .help("Saves this panel’s choices under a name, to use again in one click.")
                     }
-                    if naming {
+                    if askingName {
                         HStack(spacing: 6) {
                             PanelField("Name, e.g. Leica trip", text: $profileName)
-                            Button("Save") { session.saveProfile(named: profileName); naming = false }.buttonStyle(QPillButtonStyle())
+                            Button("Save") { session.saveProfile(named: profileName); askingName = false }.buttonStyle(QPillButtonStyle())
                                 .disabled(profileName.trimmingCharacters(in: .whitespaces).isEmpty)
                         }
                     }
                 }
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 12)
+                .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
 
-                PanelSection("Archive") {
-                    ArchiveChooser(model: model, session: session)
+                // Three questions, in order: which photographs, where they go, and with what.
+                PanelSection("From") {
+                    ImportModeChoice(session: session, card: session.source?.kind == .card || session.source?.kind == .phone)
+                    PanelToggle("Leave out what’s already imported", isOn: $session.options.skipDuplicates, help: "Photographs this catalog imported before")
+                    PanelToggle("Leave out the frames crossed out", isOn: $session.options.skipRejected, help: "A cross here means the frame isn’t imported")
+                    if session.frames.contains(where: { $0.companion != nil }) {
+                        HStack {
+                            Text("RAW + JPEG").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
+                            Spacer()
+                            Picker("", selection: $session.options.pairs) { ForEach(ImportPairs.allCases, id: \.self) { Text($0.title).tag($0) } }
+                                .labelsHidden().controlSize(.small).fixedSize()
+                        }
+                    }
                 }
 
-                if options.mode != .add {
-                    PanelSection("Destination") {
+                PanelSection("To") {
+                    ArchiveChooser(model: model, session: session)
+                    if options.mode != .add {
                         if options.mode == .move, session.source?.kind == .card {
                             PanelHint("Move isn’t offered for memory cards. Copy, check, then format the card in the camera.", warn: true)
                         }
-                        FolderRow(title: "To", url: options.destination, placeholder: "Choose a folder…") { session.options.destination = $0 }
+                        FolderRow(title: "Folder", url: options.destination, placeholder: "Choose a folder…") { session.options.destination = $0 }
                         if let free = session.freeSpace {
                             let need = session.bytesNeeded
                             Text("\(LabNumbers.size(free)) free · this import needs \(LabNumbers.size(need))")
@@ -78,52 +86,46 @@ struct ImportPanel: View {
                             FolderRow(title: "Also to", url: second, placeholder: "") { session.options.secondCopy = $0 }
                         }
                     }
-                }
-
-                // The structure is always in sight; leaving the photographs where they are greys it (its tooltip says why).
-                PanelSection("Folders") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ChoiceList(choices: ImportStructure.allCases.map { ($0, $0.title, $0.example) }, selection: Binding(
-                            get: { customFolders ? .custom : ImportStructure(template: options.folders) },
-                            set: { choice in
-                                customFolders = choice == .custom
-                                if let template = choice.template { session.options.folders = template }
-                            }))
-                        if customFolders || ImportStructure(template: options.folders) == .custom {
-                            TemplateEditor(template: $session.options.folders, files: false, placeholder: "e.g. {yyyy}/{month}")
+                    // Always in sight; leaving the photographs where they are greys them (the tooltip says why).
+                    Group {
+                        PanelFold("Folders", summary: structure == .custom ? options.folders : structure.title, open: customFolders) {
+                            ChoiceList(choices: ImportStructure.allCases.map { ($0, $0.title, $0.example) }, selection: Binding(
+                                get: { customFolders ? .custom : ImportStructure(template: options.folders) },
+                                set: { choice in
+                                    customFolders = choice == .custom
+                                    if let template = choice.template { session.options.folders = template }
+                                }))
+                            if customFolders || ImportStructure(template: options.folders) == .custom {
+                                TemplateEditor(template: $session.options.folders, files: false, placeholder: "e.g. {yyyy}/{month}")
+                            }
+                            Stepper(value: Binding(get: { options.clockOffset / 60 }, set: { session.options.clockOffset = $0 * 60 }), in: -23...23) {
+                                Text(options.clockOffset == 0 ? "Camera clock as it is" : "Camera clock \(options.clockOffset > 0 ? "+" : "−")\(abs(options.clockOffset) / 60) h")
+                                    .font(.system(size: 11.5)).foregroundStyle(options.clockOffset == 0 ? Theme.dim : Theme.paper)
+                            }
+                            .controlSize(.small)
+                            .help("Shifts capture times, for a camera left on another time zone")
+                            Stepper(value: $session.options.dayStart, in: 0...8) {
+                                Text(options.dayStart == 0 ? "A day starts at midnight" : "A day starts at 0\(options.dayStart):00")
+                                    .font(.system(size: 11.5)).foregroundStyle(options.dayStart == 0 ? Theme.dim : Theme.paper)
+                            }
+                            .controlSize(.small)
+                            .help("Frames taken before this hour count as the evening before")
                         }
+                        // Asked for by the folders or the names chosen: in sight, whichever is folded.
                         if options.folders.contains("{job}") || options.rename.contains("{job}") {
                             PanelField("Job name", text: $session.options.job)
                         }
-                        Stepper(value: Binding(get: { options.clockOffset / 60 }, set: { session.options.clockOffset = $0 * 60 }), in: -23...23) {
-                            Text(options.clockOffset == 0 ? "Camera clock as it is" : "Camera clock \(options.clockOffset > 0 ? "+" : "−")\(abs(options.clockOffset) / 60) h")
-                                .font(.system(size: 11.5)).foregroundStyle(options.clockOffset == 0 ? Theme.dim : Theme.paper)
-                        }
-                        .controlSize(.small)
-                        .help("Shifts capture times, for a camera left on another time zone")
-                        Stepper(value: $session.options.dayStart, in: 0...8) {
-                            Text(options.dayStart == 0 ? "A day starts at midnight" : "A day starts at 0\(options.dayStart):00")
-                                .font(.system(size: 11.5)).foregroundStyle(options.dayStart == 0 ? Theme.dim : Theme.paper)
-                        }
-                        .controlSize(.small)
-                        .help("Frames taken before this hour count as the evening before")
                         if options.mode != .add { PlanTree(session: session) }
-                    }
-                    .disabled(options.mode == .add)
-                    .opacity(options.mode == .add ? 0.4 : 1)
-                    .help(options.mode == .add ? Self.inPlaceLine : "")
-                }
-
-                PanelSection("File Names") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ChoiceList(choices: ImportNaming.allCases.map { ($0, $0.title, $0.example) }, selection: Binding(
-                            get: { customNames ? .custom : ImportNaming(template: options.rename) },
-                            set: { choice in
-                                customNames = choice == .custom
-                                if let template = choice.template { session.options.rename = template }
-                            }))
-                        if customNames || ImportNaming(template: options.rename) == .custom {
-                            TemplateEditor(template: $session.options.rename, files: true, placeholder: "e.g. {date}_{camera}_{seq:4}")
+                        PanelFold("File Names", summary: naming == .custom ? options.rename : naming.title, open: customNames) {
+                            ChoiceList(choices: ImportNaming.allCases.map { ($0, $0.title, $0.example) }, selection: Binding(
+                                get: { customNames ? .custom : ImportNaming(template: options.rename) },
+                                set: { choice in
+                                    customNames = choice == .custom
+                                    if let template = choice.template { session.options.rename = template }
+                                }))
+                            if customNames || ImportNaming(template: options.rename) == .custom {
+                                TemplateEditor(template: $session.options.rename, files: true, placeholder: "e.g. {date}_{camera}_{seq:4}")
+                            }
                         }
                     }
                     .disabled(options.mode == .add)
@@ -137,48 +139,38 @@ struct ImportPanel: View {
                             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.black.opacity(0.25)))
                             .help("Where the photograph in view goes, and its new name")
                     }
-                }
-
-                PanelSection("Folder Card") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        PanelField("Film loaded, e.g. Portra 400 pushed +1", text: optional($session.options.film))
-                        PanelField("Camera", text: optional($session.options.camera))
-                        PanelField("Notes", text: optional($session.options.notes))
-                    }
-                    .help(options.mode == .add ? "Written on the card of the Folder the photographs are added from: it travels with the folder."
-                                               : "Written on the card of each Folder the import makes: it travels with the folder.")
-                }
-
-                PanelSection("Words") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        PanelField("Keywords, separated by commas", text: $session.options.keywords)
-                        PanelField("Author", text: $session.options.creator)
-                        PanelField("Copyright", text: $session.options.copyright)
-                        PanelField("Caption", text: $session.options.caption)
-                    }
-                    .help("Written in a standard .xmp file beside each photograph, where other programs read them.")
-                }
-
-                PanelSection("Safety") {
                     if options.mode != .add {
                         PanelToggle("Check every copy", isOn: $session.options.verify, help: "Reads each copy back and compares it with its original. Slower, and safe.")
-                    }
-                    PanelToggle("Leave out what’s already imported", isOn: $session.options.skipDuplicates, help: "Photographs this catalog imported before")
-                    PanelToggle("Leave out the frames crossed out", isOn: $session.options.skipRejected, help: "A cross here means the frame isn’t imported")
-                    PanelToggle("Stack the bursts", isOn: Binding(get: { options.stackBursts == true }, set: { session.options.stackBursts = $0 ? true : nil }),
-                                help: "Frames taken within 2 seconds become a stack")
-                    if session.frames.contains(where: { $0.companion != nil }) {
-                        HStack {
-                            Text("RAW + JPEG").font(.system(size: 11.5)).foregroundStyle(Color(white: 0.8))
-                            Spacer()
-                            Picker("", selection: $session.options.pairs) { ForEach(ImportPairs.allCases, id: \.self) { Text($0.title).tag($0) } }
-                                .labelsHidden().controlSize(.small).fixedSize()
+                        if session.source?.volume != nil {
+                            PanelToggle("Eject when it’s done", isOn: $session.options.ejectAfter, help: "Ejects the card once the import is done")
                         }
                     }
-                    if session.source?.volume != nil, options.mode != .add {
-                        PanelToggle("Eject when it’s done", isOn: $session.options.ejectAfter, help: "Ejects the card once the import is done")
+                }
+
+                PanelSection("With") {
+                    RecipeChooser(model: model)
+                    PanelToggle("Stack the bursts", isOn: Binding(get: { options.stackBursts == true }, set: { session.options.stackBursts = $0 ? true : nil }),
+                                help: "Frames taken within 2 seconds become a stack")
+                    PanelFold("Words", summary: Self.filled([options.keywords, options.creator, options.copyright, options.caption])) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PanelField("Keywords, separated by commas", text: $session.options.keywords)
+                            PanelField("Author", text: $session.options.creator)
+                            PanelField("Copyright", text: $session.options.copyright)
+                            PanelField("Caption", text: $session.options.caption)
+                        }
+                        .help("Written in a standard .xmp file beside each photograph, where other programs read them.")
+                    }
+                    PanelFold("Folder Card", summary: Self.filled([options.film, options.camera, options.notes].map { $0 ?? "" })) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PanelField("Film loaded, e.g. Portra 400 pushed +1", text: optional($session.options.film))
+                            PanelField("Camera", text: optional($session.options.camera))
+                            PanelField("Notes", text: optional($session.options.notes))
+                        }
+                        .help(options.mode == .add ? "Written on the card of the Folder the photographs are added from: it travels with the folder."
+                                                   : "Written on the card of each Folder the import makes: it travels with the folder.")
                     }
                 }
+                .id("recipe")
             }
             .padding(.bottom, 16)
         }
@@ -189,6 +181,12 @@ struct ImportPanel: View {
             session.panelSection = nil
         }
         }
+    }
+
+    /// The filled fields of a fold, in its line: the only one's text, or how many.
+    private static func filled(_ texts: [String]) -> String {
+        let written = texts.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+        return written.count > 1 ? "\(written.count) filled in" : written.first ?? "None"
     }
 
     /// An optional text as a field's text: empty is nil.
@@ -227,6 +225,41 @@ struct PanelSection<Content: View>: View {
         .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    }
+}
+
+/// A line of a block that opens on its choices: its name, and what is chosen now. Remembered open or folded.
+struct PanelFold<Content: View>: View {
+    let title: String
+    let summary: String
+    /// Kept open: a choice inside is being written.
+    var held = false
+    @ViewBuilder var content: Content
+    @AppStorage("importFoldsOpen") private var folds = ""
+
+    init(_ title: String, summary: String, open held: Bool = false, @ViewBuilder content: () -> Content) {
+        self.title = title; self.summary = summary; self.held = held; self.content = content()
+    }
+
+    private var names: [String] { folds.split(separator: ",").map(String.init) }
+
+    var body: some View {
+        let open = held || names.contains(title)
+        VStack(alignment: .leading, spacing: 8) {
+            Button { folds = (open ? names.filter { $0 != title } : names + [title]).joined(separator: ",") } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "chevron.right").font(.system(size: 8.5, weight: .semibold)).foregroundStyle(Theme.dim)
+                        .rotationEffect(.degrees(open ? 90 : 0)).frame(width: 10)
+                    Text(title).font(.system(size: 12)).foregroundStyle(Color(white: 0.8))
+                    Spacer(minLength: 8)
+                    Text(summary).font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.middle)
+                }
+                .frame(height: 22).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(open ? "Open" : "Folded")
+            if open { content }
+        }
     }
 }
 
@@ -271,7 +304,7 @@ private struct FolderRow: View {
     var body: some View {
         HStack(spacing: 8) {
             Text(title).font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
-            Button { chooseFolder(title == "To" ? "Import To" : "Second Copy", then: choose) } label: {
+            Button { chooseFolder(title == "Folder" ? "Import To" : "Second Copy", then: choose) } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "folder").font(.system(size: 11))
                     Text(url.map { $0.lastPathComponent } ?? placeholder).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
@@ -303,23 +336,25 @@ private struct ArchiveChooser: View {
         let isNew = chosen == nil && !typed.isEmpty
         let suggested = session.suggestedArchiveName
         VStack(alignment: .leading, spacing: 8) {
-            Menu {
-                Button("New Archive “\(suggested)”") { session.chooseNewArchive(named: suggested) }
-                if !projects.projects.isEmpty {
-                    Divider()
-                    ForEach(recent(projects)) { project in Button(project.name) { session.choose(project: project) } }
+            HStack(spacing: 8) {
+                Text("Archive").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
+                Menu {
+                    Button("New Archive “\(suggested)”") { session.chooseNewArchive(named: suggested) }
+                    if !projects.projects.isEmpty {
+                        Divider()
+                        ForEach(recent(projects)) { project in Button(project.name) { session.choose(project: project) } }
+                    }
+                } label: {
+                    PanelRowLabel(symbol: "archivebox", text: chosen?.name ?? (isNew ? typed : "Choose an Archive…"), placeholder: chosen == nil && !isNew,
+                                  trailing: isNew ? "NEW" : nil)
                 }
-            } label: {
-                PanelRowLabel(symbol: "archivebox", text: chosen?.name ?? (isNew ? typed : "Choose an Archive…"), placeholder: chosen == nil && !isNew,
-                              trailing: isNew ? "NEW" : nil)
+                .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+                .help(chosen.map { "The folders join “\($0.name)”, as they are on the disk." }
+                      ?? (isNew ? "A new Archive, made when the import starts." : "The Archive the import joins"))
             }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .help(chosen.map { "The folders join “\($0.name)”, as they are on the disk." }
-                  ?? (isNew ? "A new Archive, made when the import starts." : "The Archive the import joins"))
             if isNew {
                 PanelField("Name of the new Archive", text: Binding(get: { session.options.project }, set: { session.chooseNewArchive(named: $0) }))
             }
-            if chosen == nil && !isNew { PanelHint("Required: every import goes in an Archive.", warn: true) }
 
             HStack(spacing: 8) {
                 Text("Also in").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
@@ -715,7 +750,6 @@ struct ImportModeChoice: View {
     var body: some View {
         let mode = session.options.mode
         VStack(alignment: .leading, spacing: 8) {
-            CapsLabel("The Photographs")
             QSegmented(options: card ? [(ImportMode.copy, ImportMode.copy.short,
                                          session.source?.kind == .phone ? "An iPhone’s photographs are copied, and checked."
                                              : "A card’s photographs are copied. Format the card in the camera afterwards.")]

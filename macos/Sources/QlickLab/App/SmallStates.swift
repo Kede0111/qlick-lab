@@ -19,23 +19,29 @@ enum EmptyPrint {
     }
 }
 
-/// Four printer's trim marks beside the print's corners (§4.3): 18 × 1.5 pt,
-/// reaching to 26 pt outside each corner, level with the print's top and
-/// bottom edges (`status.css`).
+/// Four small crosses beside the print's corners (§4.3), as a printer's register marks: 13.5 pt, lines of 1.5 pt,
+/// reaching to 23 pt outside each corner, their level line on the print's top and bottom edges.
 struct TrimMarks: Shape {
     var print: CGRect
-    static let length: CGFloat = 18, reach: CGFloat = 26, weight: CGFloat = 1.5
+    static let size: CGFloat = 13.5, reach: CGFloat = 23, weight: CGFloat = 1.5
 
     static func marks(beside print: CGRect) -> [CGRect] {
-        [print.minY, print.maxY - weight].flatMap { y in
-            [CGRect(x: print.minX - reach, y: y, width: length, height: weight),
-             CGRect(x: print.maxX + reach - length, y: y, width: length, height: weight)]
+        let half = (size - weight) / 2
+        return [print.minY - half, print.maxY - weight - half].flatMap { y in
+            [CGRect(x: print.minX - reach, y: y, width: size, height: size),
+             CGRect(x: print.maxX + reach - size, y: y, width: size, height: size)]
         }
+    }
+
+    /// The two lines of the cross that fills `mark`.
+    static func lines(of mark: CGRect) -> [CGRect] {
+        [CGRect(x: mark.minX, y: mark.midY - weight / 2, width: mark.width, height: weight),
+         CGRect(x: mark.midX - weight / 2, y: mark.minY, width: weight, height: mark.height)]
     }
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        for mark in Self.marks(beside: print) { path.addRect(mark) }
+        for mark in Self.marks(beside: print) { for line in Self.lines(of: mark) { path.addPath(Path(line)) } }
         return path
     }
 }
@@ -229,7 +235,7 @@ struct DevelopFailure: View {
 /// The trim marks beside the photograph, which are also crop (§4.3): `track`,
 /// `label` while the pointer is over the photograph, `paper` on the mark
 /// under it. A click on one, or a drag inward, starts cropping. Each takes
-/// clicks ±9 pt round its line.
+/// clicks a few points round it.
 struct CropTrimMarks: View {
     let print: CGRect
     /// The pointer is over the photograph.
@@ -244,8 +250,8 @@ struct CropTrimMarks: View {
                 // Left or right of the print, top or bottom.
                 let handle = CropGeometry.Handle(x: mark.midX < print.midX ? -1 : 1, y: mark.midY < print.midY ? -1 : 1)
                 TrimMark(lit: lit, handle: handle, crop: crop)
-                    .frame(width: mark.width + 8, height: mark.height + 18)
-                    .offset(x: mark.minX - 4, y: mark.minY - 9)
+                    .frame(width: mark.width + 10, height: mark.height + 10)
+                    .offset(x: mark.minX - 5, y: mark.minY - 5)
             }
         }
         // One Crop for VoiceOver, not one per corner.
@@ -266,26 +272,28 @@ private struct TrimMark: View {
     @Environment(\.sheetInk) private var ink
 
     var body: some View {
-        Rectangle()
-            .fill(hovered ? ink.paper : lit ? ink.label : ink.track)
-            .frame(width: TrimMarks.length, height: TrimMarks.weight)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.2), value: lit)
-            .onHover { inside in
-                hovered = inside
-                (inside ? CropEditor.cursor(for: handle) : NSCursor.arrow).set()
+        ZStack {
+            Rectangle().frame(width: TrimMarks.size, height: TrimMarks.weight)
+            Rectangle().frame(width: TrimMarks.weight, height: TrimMarks.size)
+        }
+        .foregroundStyle(hovered ? ink.paper : lit ? ink.label : ink.track)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .animation(.easeOut(duration: 0.2), value: lit)
+        .onHover { inside in
+            hovered = inside
+            (inside ? CropEditor.cursor(for: handle) : NSCursor.arrow).set()
+        }
+        .gesture(DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                // Inward: towards the print's centre from this corner.
+                let inward = -value.translation.width * CGFloat(handle.x) - value.translation.height * CGFloat(handle.y)
+                if !started, inward > 4 { started = true; crop() }
             }
-            .gesture(DragGesture(minimumDistance: 0)
-                .onChanged { value in
-                    // Inward: towards the print's centre from this corner.
-                    let inward = -value.translation.width * CGFloat(handle.x) - value.translation.height * CGFloat(handle.y)
-                    if !started, inward > 4 { started = true; crop() }
-                }
-                .onEnded { value in
-                    defer { started = false }
-                    if !started, hypot(value.translation.width, value.translation.height) < 4 { crop() }
-                })
-            .help("Crop (R)")
+            .onEnded { value in
+                defer { started = false }
+                if !started, hypot(value.translation.width, value.translation.height) < 4 { crop() }
+            })
+        .help("Crop (R)")
     }
 }

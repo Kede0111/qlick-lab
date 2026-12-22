@@ -366,9 +366,9 @@ struct CompareWorkspace: View {
             }
             // The film strip, the parts' shared way through the photographs: ⌘-click or ⇧-click frames in
             // it and they're laid side by side; one chosen is the subject of Films, Recipes and Versions.
-            // Shown and hidden from the bar and with ⌥⌘F (`filmstripVisible`): Develop's leader would stand on the
+            // Shown and hidden from the bar and with ⌥⌘F (`filmstripOpen`): Develop's leader would stand on the
             // last pane's buttons.
-            if !model.library.items.isEmpty, model.filmstripVisible {
+            if !model.library.items.isEmpty, model.filmstripOpen {
                 PhotoBrowser(model: model).frame(maxWidth: .infinity)
             }
         }
@@ -434,7 +434,7 @@ private struct CompareToolbar: View {
             if compare.canAddPane {
                 QIconButton(symbol: "plus.rectangle.on.rectangle", help: lab.compare.kind == .versions ? "New version of this photograph" : "Add a pane") { compare.addPane() }
             }
-            QIconButton(symbol: "film", help: "Film Strip (⌥⌘F)", active: model.filmstripVisible) { model.toggleFilmstrip() }
+            QIconButton(symbol: "film", help: "Film Strip (⌥⌘F)", active: model.filmstripOpen) { model.toggleFilmstrip() }
         }
         .padding(.horizontal, slider ? 16 : 10)
     }

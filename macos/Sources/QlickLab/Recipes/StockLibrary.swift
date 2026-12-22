@@ -147,8 +147,14 @@ struct StockLibrary: View {
     @State private var selected: String?
 
     private var lab: LabState { model.lab }
+    /// Narrower than this, the categories fold into a menu over the stocks.
+    private static let roomy: CGFloat = 940
 
     var body: some View {
+        GeometryReader { proxy in room(narrow: proxy.size.width < Self.roomy) }
+    }
+
+    private func room(narrow: Bool) -> some View {
         // Every stock, hidden ones too: the shelf is where they're shown again.
         let all = papers ? model.papers : model.films
         let stocks = all.filter { !lab.isHidden(stock: $0.id) }
@@ -164,14 +170,10 @@ struct StockLibrary: View {
             return words.allSatisfy { text.localizedStandardContains($0) }
         }
         let current = selected.flatMap { id in all.first { $0.id == id } } ?? stocks.first { $0.id == (papers ? model.paper : model.film) } ?? shown.first
-        HStack(spacing: 0) {
+        return HStack(spacing: 0) {
             // Families.
-            VStack(alignment: .leading, spacing: 2) {
-                // Stocks: films and papers in one room.
-                QSegmented(options: [(false, "Films", "The films, the negative or slide in the camera (⌥⌘6)"),
-                                     (true, "Papers", "The papers the films are printed on")],
-                           selection: Binding(get: { papers }, set: { lab.show($0 ? .papers : .films) }))
-                    .padding(.bottom, 10)
+            if !narrow { VStack(alignment: .leading, spacing: 2) {
+                kinds.padding(.bottom, 10)
                 RoomButton(symbol: papers ? "doc.plaintext" : "film.stack", title: papers ? "All papers" : "All films", on: family == nil && filter == .all,
                            trailing: "\(stocks.count)") { family = nil; filter = .all }
                 RoomButton(symbol: "star", title: "Favourites", on: filter == .favourites, trailing: "\(stocks.filter { lab.isFavourite(stock: $0.id) }.count)") {
@@ -191,24 +193,30 @@ struct StockLibrary: View {
             }
             .padding(10)
             .frame(width: 214)
-            .background(Color(white: 0.045))
+            .background(Color(white: 0.045)) }
 
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    ShelfSearch(prompt: papers ? "Search papers…" : "Search films…", query: $query, width: 280)
+                HStack(spacing: narrow ? 6 : 10) {
+                    if narrow {
+                        kinds
+                        categories(stocks: stocks, families: families, hidden: hiddenCount)
+                    }
+                    ShelfSearch(prompt: narrow ? "Search…" : papers ? "Search papers…" : "Search films…", query: $query, width: narrow ? 110 : 280)
                     Menu {
                         Picker("Sort", selection: $sort) { ForEach(StockSort.allCases, id: \.self) { Text($0.title).tag($0) } }
                             .pickerStyle(.inline).labelsHidden()
-                    } label: { Text("Sort  \(sort.title)").font(Theme.caps(11)) }
+                    } label: {
+                        if narrow { Image(systemName: "arrow.up.arrow.down").font(.system(size: 12, weight: .medium)) } else { Text("Sort  \(sort.title)").font(Theme.caps(11)) }
+                    }
                     .menuStyle(.borderlessButton).fixedSize().help("The order of the \(papers ? "papers" : "films")")
-                    Spacer()
-                    if model.source == nil {
+                    Spacer(minLength: 0)
+                    if narrow { EmptyView() } else if model.source == nil {
                         Text("Open a photograph to see each \(papers ? "paper" : "film") on it.").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
                     } else if let item = model.sourceItem {
                         Text("Previews developed on \(model.library.name(of: item))").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
                     }
                 }
-                .padding(.horizontal, 16).frame(height: 44)
+                .padding(.horizontal, narrow ? 10 : 16).frame(height: 44)
                 .background(Color(white: 0.04))
                 .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
                 ScrollView(.vertical) {
@@ -234,6 +242,39 @@ struct StockLibrary: View {
             }
         }
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Stocks: films and papers in one room.
+    private var kinds: some View {
+        QSegmented(options: [(false, "Films", "The films, the negative or slide in the camera (⌥⌘6)"),
+                             (true, "Papers", "The papers the films are printed on")],
+                   selection: Binding(get: { papers }, set: { lab.show($0 ? .papers : .films) }))
+    }
+
+    /// The left column's choices as one menu.
+    private func categories(stocks: [Stock], families: [StockFacts.Family: [Stock]], hidden: Int) -> some View {
+        let whole = papers ? "All papers" : "All films"
+        let title = family?.title ?? (filter == .favourites ? "Favourites" : filter == .hidden ? "Hidden" : whole)
+        func item(_ text: String, on: Bool, _ action: @escaping () -> Void) -> some View {
+            Button(action: action) { if on { Label(text, systemImage: "checkmark") } else { Text(text) } }
+        }
+        return Menu {
+            item("\(whole) · \(stocks.count)", on: family == nil && filter == .all) { family = nil; filter = .all }
+            item("Favourites · \(stocks.filter { lab.isFavourite(stock: $0.id) }.count)", on: filter == .favourites) { filter = .favourites; family = nil }
+            item("Hidden · \(hidden)", on: filter == .hidden) { filter = .hidden; family = nil }
+            Divider()
+            ForEach(StockFacts.Family.allCases.filter { families[$0] != nil }) { entry in
+                item("\(entry.title) · \(families[entry]?.count ?? 0)", on: family == entry) { family = entry; filter = .all }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title).font(Theme.caps(11.5)).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .foregroundStyle(Theme.paper).frame(maxWidth: 110, minHeight: 26).contentShape(Rectangle())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .help("Categories")
     }
 }
 

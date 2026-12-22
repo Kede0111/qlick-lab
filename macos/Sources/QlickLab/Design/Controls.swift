@@ -111,7 +111,7 @@ struct QSegmented<T: Hashable>: View {
             ForEach(Array(options.enumerated()), id: \.offset) { _, option in
                 let on = option.value == selection
                 Button { selection = option.value } label: {
-                    Text(option.title).font(Theme.caps(11.5, weight: on ? .semibold : .regular))
+                    Text(option.title).font(Theme.caps(11.5, weight: on ? .semibold : .regular)).lineLimit(1).fixedSize()
                         .foregroundStyle(on ? Theme.film : Color(white: 0.75))
                         .padding(.horizontal, 10).frame(height: 22)
                         .background(Capsule().fill(on ? Theme.paper : .clear))
@@ -125,6 +125,41 @@ struct QSegmented<T: Hashable>: View {
         .padding(2)
         .background(Capsule().fill(Color.white.opacity(0.07)))
         .animation(Theme.quick, value: selection)
+    }
+}
+
+/// The same choice where a bar has no room for its words: the one chosen, and the others in its menu.
+struct QChoiceMenu<T: Hashable>: View {
+    let options: [(value: T, title: String, help: String)]
+    @Binding var selection: T
+    var body: some View {
+        let chosen = options.first { $0.value == selection }
+        Menu {
+            Picker("", selection: $selection) {
+                ForEach(Array(options.enumerated()), id: \.offset) { _, option in Text(option.title).tag(option.value) }
+            }
+            .pickerStyle(.inline).labelsHidden()
+        } label: {
+            HStack(spacing: 5) {
+                Text(chosen?.title ?? "").font(Theme.caps(11.5, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Theme.dim)
+            }
+            .padding(.horizontal, 10).frame(height: 26)
+            .background(Capsule().fill(Color.white.opacity(0.07)))
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(chosen?.help ?? "")
+    }
+}
+
+/// `QSegmented`, or its menu in a narrow bar.
+struct QChoice<T: Hashable>: View {
+    let options: [(value: T, title: String, help: String)]
+    @Binding var selection: T
+    var menu: Bool
+    var body: some View {
+        if menu { QChoiceMenu(options: options, selection: $selection) } else { QSegmented(options: options, selection: $selection) }
     }
 }
 

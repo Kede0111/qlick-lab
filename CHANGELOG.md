@@ -19,6 +19,11 @@
   moves around; the Lab and Photo menus are gone. **⌘S exports** (⇧⌘E still does), ⇧⌘S makes a new recipe, and Save
   Preview has no key. The other keys, and those you changed, stay the same. One word for each thing: a Version, Reset
   Edits, Remove (out of the catalogue), Delete (off the disk).
+- **Small crosses** mark the corners of the photograph, in place of the dashes.
+- **In a small window**: the film strip and the histogram fold by themselves and leave the room to the settings (⌥⌘F, or a
+  click on Histogram, opens them), and the bars close up instead of being cut, in every room.
+- **Import in three blocks**, From, To and With, what is rarely changed folded with its value in sight. The foot counts what is
+  really taken and says why the rest stays behind; a checked photograph already in the destination is marked "Already there".
 - **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
   same value, in the same stops.
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than

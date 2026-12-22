@@ -177,7 +177,7 @@ import AppKit
         case #selector(toggleToolbar): item.state = lab.toolbarVisible ? .on : .off; return true
         case #selector(toggleFloating): item.state = lab.floatingPanel ? .on : .off; return true
         case #selector(toggleFilterBar): item.state = lab.filterBarVisible ? .on : .off; return true
-        case #selector(toggleStrip): item.state = model.filmstripVisible ? .on : .off; return true
+        case #selector(toggleStrip): item.state = model.filmstripOpen ? .on : .off; return true
         case #selector(toggleAdjustments): item.state = model.inspectorVisible && model.inspectorPane == .adjustments ? .on : .off; return true
         default: return true
         }

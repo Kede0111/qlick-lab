@@ -543,6 +543,19 @@ final class ImportTwins: @unchecked Sendable {
     }
 }
 
+/// What an import takes of its source, and why the rest stays behind: the foot of the room says it.
+struct ImportTally: Equatable, Sendable {
+    var total = 0
+    var taken = 0
+    var unchecked = 0, crossedOut = 0, imported = 0, twice = 0, present = 0
+
+    /// "2 already in the destination · 1 crossed out": nothing when every frame is taken.
+    var reasons: [String] {
+        [(present, "already in the destination"), (imported, "already imported"), (twice, "twice in the source"),
+         (crossedOut, "crossed out"), (unchecked, "unchecked")].filter { $0.0 > 0 }.map { "\($0.0) \($0.1)" }
+    }
+}
+
 /// Where everything will go, before anything is written.
 struct ImportPlan: Equatable, Sendable {
     struct Folder: Equatable, Identifiable, Sendable {
@@ -563,6 +576,10 @@ struct ImportPlan: Equatable, Sendable {
     var bytes: Int { toCopy.reduce(0) { $0 + $1.bytes } }
     var fileCount: Int { toCopy.reduce(0) { $0 + $1.files.count } }
     var duplicates: Int { frames.count - toCopy.count }
+    /// Checked, and already there: the same file is at the destination, so it isn't copied again. With its folder.
+    var present: [URL: String] {
+        Dictionary(frames.filter { $0.status == .present }.map { ($0.id, $0.folder) }, uniquingKeysWith: { first, _ in first })
+    }
 
     /// What the plan asks of the file system and of the ledger, so tests answer for both.
     struct World {

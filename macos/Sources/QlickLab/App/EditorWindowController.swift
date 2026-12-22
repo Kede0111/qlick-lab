@@ -164,6 +164,7 @@ final class EdgeSplitView: NSSplitView {
         super.init(window: window)
         shouldCascadeWindows = false
         window.delegate = self
+        noteHeight()
 
         model.undoManager = window.undoManager
         // The trail's earlier words lead back: the project whole, the roll on its sheet.
@@ -596,6 +597,14 @@ final class EdgeSplitView: NSSplitView {
         let flight = SheetFlight(model: model, root: root, canvas: canvasView, container: container, sheet: host)
         sheet = (host, container, flight)
         return (host, container, flight)
+    }
+
+    func windowDidResize(_ notification: Notification) { noteHeight() }
+
+    /// The film strip folds in a short window (`EditorModel.shortWindow`).
+    private func noteHeight() {
+        guard let window else { return }
+        model.windowResized(contentHeight: window.contentRect(forFrameRect: window.frame).height)
     }
 
     /// In full screen the title bar's empty toolbar hides with the menu bar

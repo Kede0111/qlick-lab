@@ -29,7 +29,7 @@ extension EditorModel {
     func leaveImageOnly() { if imageOnly { imageOnly = false } }
     /// ⌥⌘F: in Image Only it ends it and shows the strip.
     func toggleFilmstrip() {
-        if imageOnly { leaveImageOnly(); filmstripVisible = true } else { filmstripVisible.toggle() }
+        if imageOnly { leaveImageOnly(); setFilmstrip(true) } else { setFilmstrip(!filmstripOpen) }
     }
     /// Holding T. Only the photograph view's canvas turns, not while cropping.
     func holdUpsideDown(_ held: Bool) {

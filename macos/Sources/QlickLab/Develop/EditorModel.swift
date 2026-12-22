@@ -189,7 +189,27 @@ import UserNotifications
     /// Only in the photograph view, and not remembered across launches.
     var imageOnly = false
     /// The strip and the inspector as shown now: as set, unless Image Only hides them.
-    var stripShown: Bool { filmstripVisible && !imageOnly }
+    var stripShown: Bool { filmstripOpen && !imageOnly }
+    /// The window is too short for the photograph, the settings and the strip together: the strip folds by itself,
+    /// `filmstripVisible` as it was, and comes back with the room or when it's asked for.
+    private(set) var shortWindow = false
+    private var stripAsked = false
+    static let shortWindowHeight: CGFloat = 720
+    var filmstripOpen: Bool { filmstripVisible && (!shortWindow || stripAsked) }
+
+    func windowResized(contentHeight: CGFloat) {
+        let short = contentHeight < Self.shortWindowHeight
+        guard short != shortWindow else { return }
+        shortWindow = short
+        stripAsked = false
+    }
+
+    func setFilmstrip(_ open: Bool) {
+        if open { filmstripVisible = true; stripAsked = shortWindow }
+        // Folded in a short window only: a taller one shows it again.
+        else if shortWindow { stripAsked = false }
+        else { filmstripVisible = false }
+    }
     var inspectorShown: Bool { inspectorVisible && !imageOnly }
     /// T is held: the photograph on the canvas is turned upside down, to
     /// judge its composition alone, as Cartier-Bresson read his contact

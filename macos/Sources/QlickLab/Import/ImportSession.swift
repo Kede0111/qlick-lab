@@ -261,7 +261,9 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
             replan()
         }
     }
-    private(set) var plan = ImportPlan()
+    private(set) var plan = ImportPlan() { didSet { present = plan.present } }
+    /// Checked, and still not taken: the very same file is already where it would be copied. With its folder.
+    private(set) var present: [URL: String] = [:]
     private(set) var planning = false
     private(set) var freeSpace: Int?
     /// The Saved Settings of the open catalogue (`SavedImportSettings`), read by `loadProfiles()`.
@@ -478,6 +480,21 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         return true
     }
     var includedFrames: [ImportFrame] { frames.filter { included($0.id) } }
+    /// How many of the source's frames the import takes, and why the others stay behind. What's checked is counted even
+    /// before a destination is chosen.
+    var tally: ImportTally {
+        var tally = ImportTally(total: frames.count)
+        for frame in frames {
+            let id = frame.id
+            if excluded.contains(id) { tally.unchecked += 1 }
+            else if options.skipRejected, marks[id]?.flag == "reject" { tally.crossedOut += 1 }
+            else if options.skipDuplicates, known.contains(id) { tally.imported += 1 }
+            else if options.skipDuplicates, twins[id] != nil { tally.twice += 1 }
+            else if present[id] != nil { tally.present += 1 }
+            else { tally.taken += 1 }
+        }
+        return tally
+    }
     var includedCount: Int { frames.reduce(0) { $0 + (included($1.id) ? 1 : 0) } }
 
     private func refreshKnown() {
@@ -707,6 +724,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         if let problem = plan.problems.first { return problem }
         if planning { return "Working out where the photographs go…" }
         if plan.toCopy.isEmpty {
+            if !present.isEmpty { return "Every photograph checked is already in the destination." }
             let imported = plan.duplicates > 0 || (!known.isEmpty && frames.allSatisfy { known.contains($0.id) || !included($0.id) } && options.skipDuplicates)
             return imported ? "Everything here is already imported." : "Nothing is checked."
         }
