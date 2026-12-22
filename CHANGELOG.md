@@ -17,6 +17,8 @@
   strip's names are clear of its scrollbar, quiet greys are easier to read, and figures are written the English way.
 - **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
   same value, in the same stops.
+- **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
+  the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
 ## 0.2.5 — dodge and burn, spotting
 

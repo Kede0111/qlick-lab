@@ -566,9 +566,11 @@ struct CanvasArea: View {
             // The film and the paper are chosen in the panel (`StockPicker`), not under the photograph.
             // Not zoomed in: the corners are off the canvas then (§4.3).
             // Nor in Image Only, which crops nothing.
-            if !geometry.zoomed, !model.imageOnly, model.image != nil, model.developFailure == nil {
+            if !geometry.zoomed, !model.imageOnly, model.image != nil, model.developFailure == nil, !model.lab.testStrip.shown {
                 CropTrimMarks(print: print, lit: overPrint, crop: model.beginCrop)
             }
+            // Never under the original held up.
+            TestStripLayer(model: model, print: print, zoomed: geometry.zoomed).opacity(model.original == nil ? 1 : 0)
             // Print › Show out-of-gamut, over the photograph fitted (with a border, over the photograph inside it).
             if model.lab.workspace == .print, model.lab.showGamut, !geometry.zoomed, let marks = model.lab.gamutCheck?.marks {
                 let photo = Self.photoRect(in: print, marks: CGSize(width: marks.width, height: marks.height), border: model.border.enabled)

@@ -279,7 +279,7 @@ final class EdgeSplitView: NSSplitView {
             if model.lab.loupe != nil { model.lab.loupe = nil; return true }
             return model.lab.workspace == .contactSheet ? escapeToGrid(event) : false
         }
-        return spaceHand(event) || retouchKeys(event) || whitePicker(event) || toggleOriginal(event) || developLoupe(event) || holdOriginal(event) || holdUpsideDown(event) || trayKeys(event) || cropKeys(event)
+        return spaceHand(event) || testStripKeys(event) || retouchKeys(event) || whitePicker(event) || toggleOriginal(event) || developLoupe(event) || holdOriginal(event) || holdUpsideDown(event) || trayKeys(event) || cropKeys(event)
             || enterInspector(event) || escapeToGrid(event) || arrowsToStep(event)
     }
 
@@ -372,6 +372,14 @@ final class EdgeSplitView: NSSplitView {
         if let current = window?.firstResponder as? NSView, InkKeyLoop.root(of: current) != nil { return false }
         model.canvasScale.spaceHeld = true
         return true
+    }
+
+    /// The test strip's keys while it's on the canvas: Esc, ← →, Return.
+    private func testStripKeys(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.window === window, model.lab.testStrip.shown,
+              event.modifierFlags.isDisjoint(with: [.command, .control, .option, .shift]),
+              !(window?.firstResponder is NSText) else { return false }
+        return model.lab.testStrip.key(event.keyCode)
     }
 
     /// The spotting and dodge & burn tools' keys while one is held: Esc, Delete, Return, [ and ].
