@@ -120,14 +120,16 @@ private let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().d
         XCTAssertNil(DevelopTagTitle.title(source: true, failed: true, developed: true, slow: true), "a failure says itself")
     }
 
-    func testTrimMarksReachTwentySixPointsOutsideTheCorners() {
+    func testTheCrossesStandBesideTheCorners() {
         let print = CGRect(x: 100, y: 50, width: 300, height: 200)
         let marks = TrimMarks.marks(beside: print)
         XCTAssertEqual(marks.count, 4)
         for mark in marks {
-            XCTAssertEqual(mark.size, CGSize(width: 18, height: 1.5))
-            XCTAssertTrue(mark.minX == print.minX - 26 || mark.maxX == print.maxX + 26)
-            XCTAssertTrue(mark.minY == print.minY || mark.maxY == print.maxY, "level with the print's edges")
+            XCTAssertTrue(mark.minX == print.minX - TrimMarks.reach || mark.maxX == print.maxX + TrimMarks.reach)
+            XCTAssertFalse(mark.intersects(print))
+            let lines = TrimMarks.lines(of: mark)
+            XCTAssertEqual(lines.map(\.size), [CGSize(width: 13.5, height: 1.5), CGSize(width: 1.5, height: 13.5)])
+            XCTAssertTrue(lines[0].minY == print.minY || lines[0].maxY == print.maxY, "level with the print's edges")
         }
     }
 
