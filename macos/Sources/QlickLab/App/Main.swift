@@ -301,14 +301,14 @@ struct EditorCanvas: View {
     var body: some View {
         let grid = model.mode == .grid
         VStack(spacing: 0) {
-            // Develop's tools (View › Show Toolbar).
+            // Develop's tools (View › Panels › Toolbar).
             if model.lab.toolbarVisible, !grid, !model.imageOnly, model.lab.workspace != .print { DevelopToolbar(model: model) }
             // The grid's sheet covers it (`GridSheet`), so coming back to
             // the same photograph is instant and keeps its zoom.
             CanvasArea(model: model, dropping: dropTargeted)
-                // The adjustments floating over the photograph on Liquid Glass (View › Floating Panel).
+                // The adjustments floating over the photograph on Liquid Glass (View › Panels › Floating Panel).
                 .overlay(alignment: .topTrailing) { FloatingInspector(model: model, grid: grid) }
-                // The photograph's metadata, on glass at the other corner (View › Photograph Information).
+                // The photograph's metadata, on glass at the other corner (View › Information).
                 .overlay(alignment: .topLeading) { PhotoInfoPanel(model: model, grid: grid) }
             // The tray takes the strip's and the status line's place (§4.5),
             // in Image Only too, which comes back when it closes.

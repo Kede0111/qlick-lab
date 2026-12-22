@@ -58,7 +58,7 @@ Your photographs stay where they are on your disks. The Library is a way of look
 that you ask to copy or move, and "Delete from Disk", which asks twice.
 
 - **A catalogue** (`.qlicklab`) holds one body of work: its Archives, its Boxes, its Rolls and its settings. One
-  catalogue is open at a time. **File › New Catalog**, **Open Catalog** and **Close Catalog** (⌥⇧⌘W) switch between
+  catalogue is open at a time. **File › New › Catalog**, **File › Catalog › Open** and **Close** (⌥⇧⌘W) switch between
   them, and closing one leaves the lab empty without quitting.
 - **Archives** are where the photographs live. An Archive is one subject you imported ("Voyage USA", "Leica M11"), and
   it shows its folders exactly as they are on the disk, at every depth, kept up to date as the disk changes. It's a
@@ -240,7 +240,7 @@ gives you photographs you love, you can say thanks with a coffee:
 </p>
 
 The app asks this question itself once, after you've exported 50 photographs, and very rarely after that.
-"Already Did" or "Don't ask again" stops it for good. **Qlick Lab › Support Qlick Lab…** is always in the menu.
+"Already Did" or "Don't ask again" stops it for good. **Help › Support Qlick Lab…** is always in the menu.
 
 Other ways to help: star the repository, tell other photographers about it, and
 [report what doesn't work](https://github.com/Kede0111/qlick-lab/issues).

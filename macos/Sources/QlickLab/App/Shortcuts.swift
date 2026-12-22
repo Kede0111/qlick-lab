@@ -3,7 +3,7 @@ import AppKit
 import Observation
 
 /// The sorting keys, which the photographer can change (Réglages › Touches). Plain keys, without ⌘, so one hand
-/// sorts while the other moves through the roll. The Photo menu's Pick, Reject and Unflagged follow them.
+/// sorts while the other moves through the roll. The Library menu's Pick, Reject and Unflagged follow them.
 enum SheetAction: String, CaseIterable, Codable, Identifiable, Sendable {
     /// The actions the lab offers: the colour labels' only while they're in the interface (`ColorLabel.inInterface`).
     static var shown: [SheetAction] { allCases.filter { ColorLabel.inInterface || $0.label == nil } }

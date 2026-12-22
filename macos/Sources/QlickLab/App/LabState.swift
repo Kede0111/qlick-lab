@@ -36,7 +36,7 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// ⌥⌘1…⌥⌘7 in the Lab menu; Import ⌥⌘0, Print ⌥⌘8.
+    /// ⌥⌘1…⌥⌘7 in View › Rooms; Import ⌥⌘0, Print ⌥⌘8.
     var key: String {
         switch self {
         case .importer: "0"
@@ -257,7 +257,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// The targets of Develop's right-click menu and of the caption's.
     @ObservationIgnored private(set) lazy var developCommands = DevelopCommands(lab: self)
     @ObservationIgnored private(set) lazy var captionCommands = CaptionCommands(lab: self)
-    /// The photograph's metadata, on glass over the canvas (View › Photograph Information).
+    /// The photograph's metadata, on glass over the canvas (View › Information).
     var infoVisible = UserDefaults.standard.bool(forKey: "qlick.photoInfo") {
         didSet { UserDefaults.standard.set(infoVisible, forKey: "qlick.photoInfo") }
     }
@@ -410,7 +410,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             tellOnWindow(AppAlert(
                 title: "The catalog “\(name)” couldn’t be opened",
                 detail: (missed.silent ? "Its disk, “\(disk)”, isn’t answering." : "It isn’t there: its disk, “\(disk)”, may not be connected.")
-                    + " The Default Catalog is open meanwhile: File › Open Recent Catalog opens “\(name)” once its disk is back, and the next launch tries it first.",
+                    + " The Default Catalog is open meanwhile: File › Catalog › Open Recent opens “\(name)” once its disk is back, and the next launch tries it first.",
                 buttons: [.init(title: "OK")]))
         }
     }
@@ -926,7 +926,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             }) else { return }
             if let parent { sidebarFold.unfold(.box(parent)) }
         case .roll(let boxID):
-            guard undoable("New Roll", { projects.createRoll(named: naming.name, in: boxID, frames: naming.frames) != nil }) else { return }
+            guard undoable("New Roll", { projects.createRoll(named: naming.name, in: boxID == ProjectStore.looseID ? projects.looseBoxID() : boxID, frames: naming.frames) != nil }) else { return }
             sidebarFold.unfold(.box(boxID))
         case .renameArchive(let id): undoable("Rename Archive") { projects.rename(id, to: naming.name); return true }
         case .renameBox(let id): undoable("Rename Box") { projects.renameBox(id, to: naming.name); return true }

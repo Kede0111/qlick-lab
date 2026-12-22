@@ -210,7 +210,7 @@ final class PhotoBrowserTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
         for (name, appearance, visible) in [("light", NSAppearance.Name.aqua, true), ("dark", .darkAqua, true), ("hidden", .aqua, false)] {
             window.appearance = NSAppearance(named: appearance)
-            // View › Hide Film Strip (⌥⌘F) toggles this.
+            // View › Panels › Film Strip (⌥⌘F) toggles this.
             model.filmstripVisible = visible
             try await Task.sleep(nanoseconds: 800_000_000)
             let view = try XCTUnwrap(window.contentView)

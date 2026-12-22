@@ -281,7 +281,7 @@ struct RollStats: Equatable, Sendable {
         load()
     }
 
-    /// Whether a catalogue is open. Closed (File › Close Catalog), the lab holds nothing: no Archive, no Box, and the
+    /// Whether a catalogue is open. Closed (File › Catalog › Close), the lab holds nothing: no Archive, no Box, and the
     /// window asks which catalogue to open (`NoCatalogView`).
     private(set) var isOpen = true
 
@@ -379,7 +379,7 @@ struct RollStats: Equatable, Sendable {
 
     private func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
 
-    /// Writes every Archive again: File › Save Catalog. Each change is written as it's made, so this only makes sure.
+    /// Writes every Archive again: File › Catalog › Save. Each change is written as it's made, so this only makes sure.
     func saveAll() { for project in projects { save(project) }; saveBoxes(); writeUnwritten() }
 
     @discardableResult func save(_ project: LabProject) -> Bool {
@@ -486,7 +486,7 @@ struct RollStats: Equatable, Sendable {
         }
     }
 
-    /// Puts what the open catalogue's files don't have yet into the copy of them at `copy` (File › Save Catalog As).
+    /// Puts what the open catalogue's files don't have yet into the copy of them at `copy` (File › Catalog › Save As).
     /// A file that couldn't be read stays where it is; the copy has what the lab holds in its place.
     func writeUnwritten(into copy: URL) throws {
         for part in unwritten {

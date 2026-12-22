@@ -206,7 +206,7 @@ struct NamingSheet: View {
         switch naming.kind {
         case .archive: "New Archive"
         case .box(let parent): parent.flatMap { lab.projects.box($0) }.map { "New Box in “\($0.name)”" } ?? "New Box"
-        case .roll(let box): lab.projects.box(box).map { "New Roll in “\($0.name)”" } ?? "New Roll"
+        case .roll(let box): (box == ProjectStore.looseID ? nil : lab.projects.box(box)).map { "New Roll in “\($0.name)”" } ?? "New Roll"
         case .renameArchive: "Rename the Archive"
         case .renameBox: "Rename the Box"
         case .renameRoll: "Rename the Roll"

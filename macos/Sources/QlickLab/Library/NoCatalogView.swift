@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import SwiftUI
 
-/// What the window shows while no catalogue is open (File › Close Catalog): the lab holds nothing, and asks which
+/// What the window shows while no catalogue is open (File › Catalog › Close): the lab holds nothing, and asks which
 /// catalogue to open, a new one, or one opened before. It covers every room, Develop and Print included.
 struct NoCatalogView: View {
     let lab: LabState

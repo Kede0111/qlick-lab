@@ -902,7 +902,7 @@ struct LibraryContextMenu: View {
                 }.disabled(!editing || presets.isEmpty)
             }
             Divider()
-            Button("New Version (Virtual Copy)") { model.duplicate(targets) }.disabled(!editing)
+            Button("New Version") { model.duplicate(targets) }.disabled(!editing)
                 .keyboardShortcut("d", modifiers: .command)
         }
         Button("Reset Edits" + several) { model.resetEdits(of: targets) }.disabled(!editing)
@@ -930,7 +930,7 @@ struct LibraryContextMenu: View {
         Menu("Boxes & Rolls") { BoxMenuItems(lab: lab, frames: targets.map(\.photoFile)) }
         Divider()
         Button("Export" + several + "…") { model.exportPanel(targets) }.disabled(!model.canExport(targets))
-            .keyboardShortcut("e", modifiers: [.command, .shift])
+            .keyboardShortcut("s", modifiers: .command)
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting(Array(Set(targets.map(\.photoFile)))) }
         Divider()
         Button(targets.count > 1 ? "Remove \(targets.count) Photographs…" : "Remove…") {

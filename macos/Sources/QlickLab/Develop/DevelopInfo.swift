@@ -130,7 +130,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         view.addItem(withTitle: "Zoom", action: nil, keyEquivalent: "").submenu = zoom
         add(view, "Zoom Tool", #selector(toggleLoupe), key: "z", modifiers: [], on: lab.developLoupe)
         view.addItem(.separator())
-        add(view, "Photograph Information", #selector(toggleInfo), key: "i", on: lab.infoVisible)
+        add(view, "Information", #selector(toggleInfo), key: "i", on: lab.infoVisible)
         view.addItem(withTitle: "Caption", action: nil, keyEquivalent: "").submenu = lab.captionCommands.makeMenu()
 
         add(menu, "Before / After", #selector(beforeAfter), key: "y", modifiers: [], on: model.holdingOriginal, enabled: model.canShowOriginal)
@@ -170,7 +170,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
             if editing, list.numberOfItems > 0 { applying.submenu = list } else { applying.isEnabled = false }
         }
         more.addItem(.separator())
-        add(more, "New Version (Virtual Copy)", #selector(duplicate), key: "d", enabled: editing)
+        add(more, "New Version", #selector(duplicate), key: "d", enabled: editing)
         add(menu, "Reset Edits", #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: editing)
         menu.addItem(.separator())
 
@@ -199,7 +199,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         add(turns, "Straighten Automatically", #selector(autoStraighten), enabled: developed)
         menu.addItem(.separator())
 
-        add(menu, model.exportTitle, #selector(export), key: "e", modifiers: [.command, .shift], enabled: model.canExport)
+        add(menu, model.exportTitle, #selector(export), key: "s", enabled: model.canExport)
         add(menu, "Show in Finder", #selector(reveal))
         menu.addItem(.separator())
         add(menu, "Remove…", #selector(remove), enabled: model.canDelete)
@@ -474,7 +474,7 @@ struct PhotoMetadata: Equatable, Sendable {
     }
 }
 
-/// The open photograph's metadata on a pane of glass at the canvas's top left (View › Photograph Information, ⌘I,
+/// The open photograph's metadata on a pane of glass at the canvas's top left (View › Information, ⌘I,
 /// the toolbar's i): what the camera recorded, to read and to copy.
 struct PhotoInfoPanel: View {
     let model: EditorModel
@@ -505,7 +505,7 @@ struct PhotoInfoPanel: View {
                 .environment(\.colorScheme, .dark)
                 .transition(.move(edge: .leading).combined(with: .opacity))
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Photograph Information")
+                .accessibilityLabel("Information")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

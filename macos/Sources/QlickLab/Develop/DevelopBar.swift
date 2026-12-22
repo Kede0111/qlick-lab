@@ -23,7 +23,7 @@ struct DevelopBar: View {
                         }
                     }
                     Divider()
-                    Button("New Version (Virtual Copy)") { model.duplicate([item]) }.disabled(!model.canChangeEdits)
+                    Button("New Version") { model.duplicate([item]) }.disabled(!model.canChangeEdits)
                     Button("Compare Versions") { compare(.versions, item) }.disabled(versions.count < 2)
                 } label: {
                     HStack(spacing: 4) {

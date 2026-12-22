@@ -1108,7 +1108,7 @@ final class LibraryFormatTests: XCTestCase {
         XCTAssertEqual(try variants(c).map(\.id), ["c1"])
         XCTAssertTrue(exists(c))
         XCTAssertEqual(model.selection.current, d, "the next photograph is current")
-        XCTAssertEqual(undo.undoActionName, "Remove Duplicate")
+        XCTAssertEqual(undo.undoActionName, "Remove Version")
         undo.undo()
         try await waitUntil { model.selection.selected == [c.variant("c2")] }
         await model.flushSidecars()

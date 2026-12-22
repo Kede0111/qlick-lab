@@ -40,9 +40,34 @@ import SwiftUI
     }
 
     /// Commands that moved to another menu: their old name, then their new.
-    static let moved = ["View|rotate": "Photo|rotate", "View|rotateLeft": "Photo|rotateLeft", "View|crop": "Photo|crop",
-                        "View|autoStraighten": "Photo|autoStraighten", "View|resetAdjustments": "Photo|resetAdjustments",
-                        "Lab|toggleRawJPEGs": "View|toggleRawJPEGs"]
+    static let moved: [String: String] = {
+        let moves: [(from: String, to: String, actions: [String])] = [
+            ("File", "FileNew › ", ["newCatalog"]),
+            ("File", "FileCatalog › ", ["openCatalog", "saveCatalog", "saveCatalogAs", "closeCatalog"]),
+            ("File", "DevelopRecipe › ", ["newPreset", "importPresets", "showPresetsFolder"]),
+            ("View", "ViewPanels › ", ["toggleToolbar", "toggleSidebar", "toggleStrip", "toggleAdjustments", "toggleFilterBar",
+                                       "toggleFloating", "toggleAllControls"]),
+            ("View", "LibraryFilter › ", ["toggleRawJPEGs"]),
+            ("View", "Develop", ["rotate", "rotateLeft", "crop", "autoStraighten"]),
+            ("PhotoRating › ", "LibraryRating › ", ["rate:", "rate:#1", "rate:#2", "rate:#3", "rate:#4", "rate:#5", "raiseRating", "lowerRating"]),
+            ("PhotoKeywords › ", "Library", ["addKeyword"]),
+            ("Photo", "Edit", ["copyEdits", "copyEditsChoosing", "pasteEdits", "pasteFromPrevious"]),
+            ("Photo", "DevelopAuto › ", ["autoWhiteBalance", "autoExposure", "exposureAsShot"]),
+            ("Photo", "Develop", ["rotate", "rotateLeft", "crop", "autoStraighten", "duplicate", "resetEdits"]),
+            ("Photo", "Library", ["newBoxFromSelection", "removeFromBox", "removePhotos", "removeRejected", "toggleAdvance"]),
+            ("Photo", "LibraryStacks › ", ["stackPhotos", "unstackPhotos", "toggleStack", "stackBursts"]),
+            ("Photo", "LibraryFilter › ", ["clearFilter"]),
+            ("Lab", "LibraryFilter › ", ["toggleRawJPEGs"]),
+            ("Lab", "FileNew › ", ["newProject", "newBox"]),
+            ("Lab", "File", ["importFolder", "printSheet"]),
+            ("Lab", "Library", ["buildPreviews"]),
+            ("Lab", "Develop", ["compare"]),
+            ("Lab", "View", ["choosePart:@library", "choosePart:@lab", "choosePart:@print", "goBack", "goForward",
+                             "loupe", "togglePencil", "toggleLightTable", "toggleMarks"]),
+            ("Lab", "ViewRooms › ", ["importer", "library", "contactSheet", "develop", "compare", "recipes", "films"].map { "showRoom:@" + $0 }),
+        ]
+        return Dictionary(uniqueKeysWithValues: moves.flatMap { move in move.actions.map { (move.from + "|" + $0, move.to + "|" + $0) } })
+    }()
 
     /// Commands the photographer can't change here: their keys are the sorting keys' (the Flag menu), or the system's.
     private static let fixed: Set<String> = ["pick", "reject", "unflag", "colorLabel:", "keywordSlot:", "undo:", "redo:", "cut:", "copy:", "paste:", "selectAll:",
@@ -70,8 +95,8 @@ import SwiftUI
     private func walk(_ menu: NSMenu, top: String, path: String, into list: inout [Command]) {
         for item in menu.items where !item.isSeparatorItem && !item.title.isEmpty && !item.isHidden {
             if let sub = item.submenu {
-                // Open Recent and the like: lists of files, not commands.
-                if sub === NSApp.servicesMenu || item.action == nil && sub.items.allSatisfy({ $0.action == nil || $0.representedObject is URL }) { continue }
+                // Lists filled as they open (Open Recent, the Boxes, the films): not commands.
+                if sub === NSApp.servicesMenu || sub.delegate != nil || item.action == nil && sub.items.allSatisfy({ $0.action == nil || $0.representedObject is URL }) { continue }
                 walk(sub, top: top, path: path + item.title + " › ", into: &list)
                 continue
             }

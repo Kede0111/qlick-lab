@@ -212,12 +212,7 @@ private struct ProjectSection: View {
                 Text(Self.summary(project, roots: rolls, stats: lab.projects.stats)).font(Theme.value(11.5)).foregroundStyle(Theme.dim)
                 Spacer()
                 Menu {
-                    Button("Show All Its Photographs") { lab.open(.archive(project.id)) }
-                    Button("Add a Folder…") { lab.importPanel(into: project.id) }
-                    Button("Rename") { name = project.name; renaming = true }
-                    Button(project.notes.isEmpty ? "Add a Note" : "Edit the Note") { notes = project.notes; editingNotes = true }
-                    Divider()
-                    Button("Remove the Archive from the Catalog…") { lab.removeProject(project) }
+                    ArchiveMenuItems(lab: lab, archive: project) { notes = project.notes; editingNotes = true }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 28, height: 24).contentShape(Rectangle())
                 }
@@ -487,7 +482,7 @@ private struct RollCard: View {
         }
         .onHover { hovered = $0 }
         .contextMenu {
-            Button("Open the Contact Sheet") { lab.open(.folder(roll.folder, archive: project.id)) }
+            Button("Open on the Contact Sheet") { lab.open(.folder(roll.folder, archive: project.id)) }
             Button("Film, Camera and Notes…") { editing = true }
             Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([roll.url]) }
             RollMoveMenu(lab: lab, project: project, roll: roll)

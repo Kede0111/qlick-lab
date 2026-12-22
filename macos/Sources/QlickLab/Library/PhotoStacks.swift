@@ -156,7 +156,7 @@ extension LabState {
         stackTargets.lazy.compactMap { self.projects.stack(holding: $0.labStandardized.path) }.first
     }
 
-    /// Photo › Stack (⌘G): the photographs selected become one stack, the first shown on top, closed.
+    /// Library › Stacks › Stack (⌘G): the photographs selected become one stack, the first shown on top, closed.
     func stackSelection() {
         let targets = stackTargets
         guard targets.count >= 2 else { return note("Not Stacked", "select two photographs or more") }
@@ -167,7 +167,7 @@ extension LabState {
         }
     }
 
-    /// Photo › Unstack (⇧⌘G): every stack holding a photograph selected comes apart.
+    /// Library › Stacks › Unstack (⇧⌘G): every stack holding a photograph selected comes apart.
     func unstackSelection() {
         let targets = stackTargets
         guard let stack = selectionStack else { return note("Not Unstacked", "no stack is selected") }
@@ -176,7 +176,7 @@ extension LabState {
         }
     }
 
-    /// Photo › Open Stack / Close Stack: every photograph of it shows, or only its top.
+    /// Library › Stacks › Open Stack / Close Stack: every photograph of it shows, or only its top.
     func toggleStackOpen() {
         let targets = stackTargets
         guard let stack = selectionStack else { return }
@@ -191,7 +191,7 @@ extension LabState {
         if let shown = model.shownPhotos.first(where: { ManualOrder.canonical($0.url.photoFile.labStandardized.path) == key }) { model.click(shown.url) }
     }
 
-    /// Photo › Stack Bursts: the photographs shown taken less than 2 seconds apart with the same camera, each run a
+    /// Library › Stacks › Stack Bursts: the photographs shown taken less than 2 seconds apart with the same camera, each run a
     /// stack (those already in one left as they are). Read from the files, off the main thread.
     func stackBursts() {
         let photos = model.library.items.map(\.url.photoFile)

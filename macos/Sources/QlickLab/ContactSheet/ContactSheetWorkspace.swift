@@ -93,7 +93,7 @@ struct SheetToolbar: View {
             QIconButton(symbol: lab.sheet.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: lab.sheet.lightTable) { lab.sheet.lightTable.toggle() }
             QIconButton(symbol: "rectangle.portrait.rotate", help: "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
             FileNamesMenu(lab: lab)
-            QIconButton(symbol: "info.circle", help: "Information (⌘K)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
+            QIconButton(symbol: "info.circle", help: "Information (⌘I)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
             QIconButton(symbol: "line.3.horizontal.decrease.circle", help: "Filters and sorting (\\)", active: lab.filterBarVisible) { lab.filterBarVisible.toggle() }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             Button { lab.printing = true } label: {

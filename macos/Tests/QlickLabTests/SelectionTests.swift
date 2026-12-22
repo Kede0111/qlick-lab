@@ -244,7 +244,7 @@ final class SelectionTests: XCTestCase {
         XCTAssertEqual(both.duplicates, [])
         XCTAssertEqual(both.following, 2)
         let copy = DeletePlan([b.variant("b2")], duplicates: duplicates)
-        XCTAssertEqual(copy.actionName, "Remove Duplicate")
+        XCTAssertEqual(copy.actionName, "Remove Version")
         let mixed = DeletePlan([a, b.variant("b2")], duplicates: duplicates)
         XCTAssertEqual(mixed.duplicates, [b.variant("b2")])
         XCTAssertEqual(mixed.withoutFiles.items, [b.variant("b2")])

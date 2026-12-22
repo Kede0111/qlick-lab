@@ -18,7 +18,7 @@ extension EditorModel {
     }
 }
 
-/// Develop's tools in a bar over the photograph: what the menus hold, at a click (View › Show Toolbar). What the
+/// Develop's tools in a bar over the photograph: what the menus hold, at a click (View › Panels › Toolbar). What the
 /// status line already has (the zoom, the loupe) isn't here too.
 struct DevelopToolbar: View {
     let model: EditorModel
@@ -74,14 +74,14 @@ struct DevelopToolbar: View {
             group {
                 tool("doc.on.doc", "Copy Edits (⇧⌘C)") { model.copyEdits() }.disabled(!model.canCopyEdits)
                 tool("doc.on.clipboard", "Paste Edits (⇧⌘V)") { model.pasteEdits() }.disabled(!model.canPasteEdits)
-                tool("arrow.counterclockwise", "Reset All Adjustments") { model.reset() }.disabled(!model.hasCatalog || model.cropping)
+                tool("arrow.counterclockwise", "Reset Edits (⇧⌘R)") { model.resetEdits(of: model.sourceItem.map { [$0] }) }.disabled(!model.canChangeEdits)
             }
             group {
-                tool("info.circle", "Photograph Information: what the camera recorded (⌘I)", on: lab.infoVisible) { lab.infoVisible.toggle() }.disabled(!photo)
+                tool("info.circle", "Information: what the camera recorded (⌘I)", on: lab.infoVisible) { lab.infoVisible.toggle() }.disabled(!photo)
             }
             Spacer(minLength: 8)
             BackgroundActivity(model: model).padding(.trailing, 8)
-            // Exporting is Print's (⌘3), and File › Export (⇧⌘E).
+            // Exporting is Print's (⌘3), and File › Export (⌘S).
             group {
                 tool("sidebar.left", "Sidebar (Tab)", on: lab.sidebarVisible) { lab.sidebarVisible.toggle() }
                 tool("film", "Film Strip (⌥⌘F)", on: model.filmstripVisible) { model.toggleFilmstrip() }

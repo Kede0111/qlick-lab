@@ -736,10 +736,10 @@ extension View {
 
 /// Which controls the Lab keeps back (round 11, B). Each module shows its
 /// first `basic` controls; the rest wait behind "N more", as do the expert
-/// modules of each section. View › Show All Controls shows everything, and
+/// modules of each section. View › Panels › All Controls shows everything, and
 /// a control that is off its default always shows.
 struct InspectorReveal: Equatable {
-    /// View › Show All Controls.
+    /// View › Panels › All Controls.
     var all: Bool
     /// The modules (by title) and sections ("section:Print") whose "N more" was clicked.
     var revealed: Set<String>
@@ -784,7 +784,7 @@ struct InspectorReveal: Equatable {
 }
 
 extension AdjustmentInspector {
-    /// View › Show All Controls. Returns the new state.
+    /// View › Panels › All Controls. Returns the new state.
     @discardableResult static func toggleAllControls(in defaults: UserDefaults = .standard) -> Bool {
         let on = !defaults.bool(forKey: allControlsKey)
         defaults.set(on, forKey: allControlsKey)
@@ -1042,7 +1042,7 @@ struct AdjustmentInspector: View {
     let model: EditorModel
     @AppStorage("expandedAdjustments") private var expanded = "Enlarger"
     @AppStorage("inspectorTab") private var tab = InspectorTab.prep
-    /// View › Show All Controls: every control, as the Lab's Advanced
+    /// View › Panels › All Controls: every control, as the Lab's Advanced
     /// controls switch did. Off, each module shows the few most photographs
     /// need, plus any setting that is off its default.
     @AppStorage(Self.allControlsKey) private var allControls = false
@@ -1400,7 +1400,7 @@ struct ExportFoot: View {
                 .buttonStyle(PencilButtonStyle())
                 .disabled(!model.canExport || model.cropping)
                 .inkFocus { if model.canExport && !model.cropping { model.exportPanel() } }
-                .help(model.exportTitle == "Export Photograph…" ? "Export photograph (⇧⌘E)" : "Export the selected photographs (⇧⌘E)")
+                .help(model.exportTitle == "Export Photograph…" ? "Export photograph (⌘S)" : "Export the selected photographs (⌘S)")
         }
         .padding(.horizontal, Theme.Size.gutter)
         .padding(.top, 11)

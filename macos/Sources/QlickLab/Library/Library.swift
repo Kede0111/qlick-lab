@@ -236,7 +236,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     var filter: LibraryFilter {
         didSet { if filter != oldValue { filter.save(defaults); filterChanged?() } }
     }
-    /// View › Hide JPEGs with a RAW: a JPEG beside a RAW of the same name (shot RAW+JPEG) isn't shown.
+    /// Library › Filter › Hide JPEGs with a RAW: a JPEG beside a RAW of the same name (shot RAW+JPEG) isn't shown.
     var hidesRawJPEGs: Bool {
         didSet { if hidesRawJPEGs != oldValue { defaults.set(hidesRawJPEGs, forKey: Self.hidesRawJPEGsKey); filterChanged?() } }
     }

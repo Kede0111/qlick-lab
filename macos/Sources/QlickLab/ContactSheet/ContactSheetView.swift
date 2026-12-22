@@ -728,7 +728,7 @@ import SwiftUI
         model.click(files[target].url, shift: extending)
     }
 
-    /// The frames a key acts on: the selection, as the Photo menu's commands.
+    /// The frames a key acts on: the selection, as the Library menu's commands.
     private var targets: [URL] { model.ratingTargets }
 
     func perform(_ action: SheetAction) {
@@ -926,7 +926,7 @@ extension ContactSheetView: NSDraggingSource {
             if model.canChangeEdits, presets.numberOfItems > 0 { applying.submenu = presets } else { applying.isEnabled = false }
         }
         more.addItem(.separator())
-        add("New Version (Virtual Copy)", #selector(duplicate), key: "d", modifiers: .command, enabled: model.canChangeEdits, in: more)
+        add("New Version", #selector(duplicate), key: "d", modifiers: .command, enabled: model.canChangeEdits, in: more)
         add("Reset Edits" + several, #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: model.canChangeEdits)
         menu.addItem(.separator())
         let marks = submenu("Marks")
@@ -946,7 +946,7 @@ extension ContactSheetView: NSDraggingSource {
         let boxes = submenu("Boxes & Rolls")
         for entry in sheet.lab.boxItems(for: sheet.lab.selectionTargets) { boxes.addItem(entry) }
         menu.addItem(.separator())
-        add("Export" + several + "…", #selector(export), key: "e", modifiers: [.command, .shift], enabled: model.canExport)
+        add("Export" + several + "…", #selector(export), key: "s", modifiers: .command, enabled: model.canExport)
         add("Show in Finder", #selector(reveal))
         menu.addItem(.separator())
         add(count > 1 ? "Remove \(count) Photographs…" : "Remove…", #selector(remove), enabled: model.canDelete)

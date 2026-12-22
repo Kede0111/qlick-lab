@@ -64,12 +64,12 @@ extension LabState {
         let inside = box.all.count - 1 + box.all.reduce(0) { $0 + $1.rolls.count }
         Task {
             let answer = await model.ask(AppAlert(
-                title: "Delete the Box “\(box.name)”?",
+                title: "Remove the Box “\(box.name)”?",
                 detail: (inside > 0 ? "The Boxes and Rolls inside it go with it. " : "")
                     + "The photographs stay where they are, on the disk, in their Archives and in other Boxes.",
-                buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Delete", role: .destructive)]))
+                buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
             guard answer.button == 1 else { return }
-            undoable("Delete Box") { projects.deleteBox(id); return true }
+            undoable("Remove Box") { projects.deleteBox(id); return true }
         }
     }
 
@@ -77,11 +77,11 @@ extension LabState {
         guard let found = projects.boxRoll(id, in: boxID) else { return }
         Task {
             let answer = await model.ask(AppAlert(
-                title: "Delete the Roll “\(found.roll.name)”?",
+                title: "Remove the Roll “\(found.roll.name)”?",
                 detail: "The photographs stay where they are, on the disk, in their Archives and in other Boxes.",
-                buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Delete", role: .destructive)]))
+                buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
             guard answer.button == 1 else { return }
-            undoable("Delete Roll") { projects.deleteRoll(id, in: boxID); return true }
+            undoable("Remove Roll") { projects.deleteRoll(id, in: boxID); return true }
         }
     }
 
@@ -122,7 +122,7 @@ extension LabState {
     }
 
     /// Add to Box, New Box from Selection and Remove from the Box or Roll open: the frames' menus in the contact sheet
-    /// and in Develop (AppKit menus), as the Photo menu has them.
+    /// and in Develop (AppKit menus), as the Library menu has them.
     func boxItems(for frames: [URL]) -> [NSMenuItem] {
         let several = frames.count > 1 ? " (\(frames.count) photos)" : ""
         let add = NSMenuItem(title: "Add to Box" + several, action: nil, keyEquivalent: "")

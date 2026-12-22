@@ -57,7 +57,7 @@ struct DeletePlan: Equatable, Sendable {
     /// The Undo menu's name for it.
     var actionName: String {
         guard files.isEmpty else { return "Delete from Disk" }
-        return duplicates.count > 1 ? "Remove Duplicates" : "Remove Duplicate"
+        return duplicates.count > 1 ? "Remove Versions" : "Remove Version"
     }
 }
 

@@ -97,9 +97,9 @@ struct RemoveQuestion: Equatable {
         }
         let title: String, detail: String
         if duplicatesOnly > 0 {
-            title = duplicatesOnly == 1 ? "Remove the duplicate\(name.map { " “\($0)”" } ?? "")?" : "Remove \(duplicatesOnly) duplicates?"
-            detail = "A duplicate is a second version of a photograph, kept with its edits. The photograph itself stays."
-            buttons.append(.init(title: duplicatesOnly == 1 ? "Remove the Duplicate" : "Remove the Duplicates",
+            title = duplicatesOnly == 1 ? "Remove the version\(name.map { " “\($0)”" } ?? "")?" : "Remove \(duplicatesOnly) versions?"
+            detail = "A version is another development of a photograph, kept with its edits. The photograph itself stays."
+            buttons.append(.init(title: duplicatesOnly == 1 ? "Remove the Version" : "Remove the Versions",
                                  detail: "\(duplicatesOnly == 1 ? "Its" : "Their") rating and edits go too. Undo brings \(duplicatesOnly == 1 ? "it" : "them") back."))
             choices.append(.duplicates)
         } else {
@@ -127,10 +127,10 @@ struct RemoveQuestion: Equatable {
         let one = files == 1
         let what = one ? (name.map { "“\($0)”" } ?? "1 photograph") : "\(files) photographs"
         var detail = one ? "Its edits go with it" : "Their edits go with them"
-        if following > 0 { detail += following == 1 ? ", with 1 duplicate" : ", with \(following) duplicates" }
+        if following > 0 { detail += following == 1 ? ", with its other version" : ", with \(following) other versions" }
         detail += ". Undo puts \(one ? "it" : "them") back while \(one ? "it is" : "they are") in the Trash; emptying the Trash deletes \(one ? "it" : "them") for good."
         if duplicates > 0 {
-            detail += duplicates == 1 ? " 1 duplicate of another photograph goes too; that photograph stays." : " \(duplicates) duplicates of other photographs go too; those photographs stay."
+            detail += duplicates == 1 ? " 1 version of another photograph goes too; that photograph stays." : " \(duplicates) versions of other photographs go too; those photographs stay."
         }
         return AppAlert(title: "Delete \(what) from the disk?", detail: detail,
                         buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Delete from Disk", role: .destructive)],

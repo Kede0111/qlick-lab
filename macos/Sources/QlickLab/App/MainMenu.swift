@@ -13,9 +13,13 @@ import SwiftUI
     // Qlick Lab
     private lazy var labMenu = LabMenu(model: model)
     private var flagItems: [NSMenuItem] = []
-    /// Photo › Add to Box: the Boxes and Rolls, listed as the menu opens.
+    /// Library › Add to Box: the Boxes and Rolls, listed as the menu opens.
     private let boxes = NSMenu(title: "Add to Box")
     private let rolls = NSMenu(title: "Add to Roll")
+    /// Develop › Film, Paper and Recipe › Apply, listed as they open too.
+    private let films = NSMenu(title: "Film")
+    private let papers = NSMenu(title: "Paper")
+    private let recipes = NSMenu(title: "Apply")
     /// The pencil's keys are the photographer's (Réglages › Raccourcis).
     private func applyShortcuts() {
         let keys = model.lab.keys
@@ -35,7 +39,6 @@ import SwiftUI
         let app = submenu(name)
         command(app, "About \(name)", #selector(showAbout), "")
         command(app, "Check for Updates…", #selector(checkForUpdates), "")
-        command(app, "Support \(name)…", #selector(supportTheLab), "")
         app.addItem(.separator())
         command(app, "Settings…", #selector(showSettings), ",")
         app.addItem(.separator())
@@ -49,26 +52,25 @@ import SwiftUI
         app.addItem(.separator())
         app.addItem(withTitle: "Quit \(name)", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
 
+        // File: what comes in and what goes out.
         let file = submenu("File")
+        labMenu.addNewItems(to: drawer(file, "New"))
         command(file, "Open…", #selector(openPhotograph), "o")
-        // The action only lets validation disable the submenu while it's empty.
-        let recentItem = file.addItem(withTitle: "Open Recent", action: #selector(showRecent), keyEquivalent: "")
-        recentItem.target = self
-        recentItem.submenu = recent
-        recent.delegate = self
+        list(file, "Open Recent", recent, #selector(showRecent))
         file.addItem(.separator())
-        // The catalogs, in File.
-        labMenu.addCatalogItems(to: file)
+        labMenu.addCatalogItems(to: drawer(file, "Catalog"))
         file.addItem(.separator())
-        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        labMenu.addImportItem(to: file)
         file.addItem(.separator())
-        command(file, "Save Preview…", #selector(savePreview), "s")
-        command(file, "Export Photograph…", #selector(exportPhotograph), "e", [.command, .shift])
+        // ⌘S exports: the edits save themselves. ⇧⌘E does it too.
+        command(file, "Export Photograph…", #selector(exportPhotograph), "s")
+        hidden(file, #selector(exportPhotograph), "e", [.command, .shift])
+        command(file, "Save Preview…", #selector(savePreview), "")
         command(file, "Export LUT…", #selector(exportLUT), "l", [.command, .shift])
         file.addItem(.separator())
-        command(file, "New Recipe", #selector(newPreset), "s", [.command, .shift])
-        command(file, "Import Recipes…", #selector(importPresets), "o", [.command, .shift])
-        command(file, "Show Recipes Folder", #selector(showPresetsFolder), "")
+        labMenu.addPrintItem(to: file)
+        file.addItem(.separator())
+        file.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
         let edit = submenu("Edit")
         edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
@@ -79,45 +81,20 @@ import SwiftUI
         // the photograph's edits: `EditorWindowController.copy(_:)`.
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         // The window selects photographs when no text field takes it.
         edit.addItem(withTitle: "Deselect All", action: #selector(EditorWindowController.deselectAll(_:)), keyEquivalent: "a")
             .keyEquivalentModifierMask = [.command, .option]
+        edit.addItem(.separator())
+        command(edit, "Copy Edits", #selector(copyEdits), "c", [.command, .shift])
+        command(edit, "Copy Edits…", #selector(copyEditsChoosing), "c", [.command, .shift, .option])
+        command(edit, "Paste Edits", #selector(pasteEdits), "v", [.command, .shift])
+        command(edit, "Paste from Previous", #selector(pasteFromPrevious), "v", [.command, .shift, .option])
 
-        let view = submenu("View")
-        // The window's panels, shown or hidden.
-        labMenu.addPanelItems(to: view)
-        labMenu.addInformationItems(to: view)
-        view.addItem(.separator())
-        // Plain keys, behind the same check as the rating keys.
-        command(view, "Edit Photograph", #selector(editPhotograph), "e", [])
-        hidden(view, #selector(editPhotograph), "\r")
-        // G: one key between Develop and the contact sheet, in the part chosen.
-        command(view, "Show Contact Sheet", #selector(showGrid), "g", [])
-        // Esc shows the grid too: `EditorWindowController.escapeToGrid`.
-        command(view, "Larger Thumbnails", #selector(largerThumbnails), "+")
-        hidden(view, #selector(largerThumbnails), "=", .command)
-        command(view, "Smaller Thumbnails", #selector(smallerThumbnails), "-")
-        view.addItem(.separator())
-        // A plain key too: the photograph with only its caption and label.
-        // Esc leaves it first: `EditorWindowController.escapeToGrid`.
-        command(view, "Image Only", #selector(toggleImageOnly), "f", [])
-        // Every control in every module, as the Lab's Advanced controls switch did.
-        command(view, "Show All Controls", #selector(toggleAllControls), "")
-        view.addItem(.separator())
-        command(view, "Fit to Window", #selector(fitPhotograph), "0")
-        // ⇧⌘1 (one to one): ⌘1, ⌘2, ⌘3 choose Library, Lab and Print.
-        command(view, "Actual Size", #selector(actualSize), "1", [.command, .shift])
-        view.addItem(.separator())
-        // What the photographs show, in every view.
-        labMenu.addShowingItems(to: view)
-
-        // Plain keys. Disabled while text is
+        // Library: sorting. Plain keys, disabled while text is
         // typed, so a number typed into a field never rates the photograph.
-        let photo = submenu("Photo")
-        let rating = NSMenu(title: "Rating")
-        photo.addItem(withTitle: "Rating", action: nil, keyEquivalent: "").submenu = rating
+        let library = submenu("Library")
+        let rating = drawer(library, "Rating")
         for stars in 0...5 {
             let item = rating.addItem(withTitle: stars == 0 ? "None" : String(repeating: "★", count: stars),
                                       action: #selector(rate(_:)), keyEquivalent: "\(stars)")
@@ -127,80 +104,116 @@ import SwiftUI
         rating.addItem(.separator())
         command(rating, "Raise Rating", #selector(raiseRating), "]", [])
         command(rating, "Lower Rating", #selector(lowerRating), "[", [])
-        let flag = NSMenu(title: "Flag")
-        photo.addItem(withTitle: "Flag", action: nil, keyEquivalent: "").submenu = flag
+        let flag = drawer(library, "Flag")
         command(flag, "Pick", #selector(pick), "p", [])
         command(flag, "Reject", #selector(reject), "x", [])
         command(flag, "Clear the Mark", #selector(unflag), "u", [])
         flagItems = Array(flag.items.suffix(3))
-        // Colour labels (6 to 9 by default, purple in the menu only) and keywords.
-        let labels = NSMenu(title: "Colour Label")
-        if ColorLabel.inInterface { photo.addItem(withTitle: "Colour Label", action: nil, keyEquivalent: "").submenu = labels }
-        for (index, label) in ColorLabel.allCases.enumerated() where ColorLabel.inInterface {
-            let item = labels.addItem(withTitle: label.standardName, action: #selector(colorLabel(_:)), keyEquivalent: "")
-            item.keyEquivalentModifierMask = []; item.tag = index + 1; item.target = self
-            item.image = Self.dot(label)
-            if label.action != nil { labelItems.append((item, label)) }
+        // Colour labels (6 to 9 by default, purple in the menu only).
+        if ColorLabel.inInterface {
+            let labels = drawer(library, "Colour Label")
+            for (index, label) in ColorLabel.allCases.enumerated() {
+                let item = labels.addItem(withTitle: label.standardName, action: #selector(colorLabel(_:)), keyEquivalent: "")
+                item.keyEquivalentModifierMask = []; item.tag = index + 1; item.target = self
+                item.image = Self.dot(label)
+                if label.action != nil { labelItems.append((item, label)) }
+            }
+            labels.addItem(.separator())
+            let none = labels.addItem(withTitle: "None", action: #selector(colorLabel(_:)), keyEquivalent: "")
+            none.tag = 0; none.target = self
         }
-        labels.addItem(.separator())
-        let none = labels.addItem(withTitle: "None", action: #selector(colorLabel(_:)), keyEquivalent: "")
-        none.tag = 0; none.target = self
-        let keywords = NSMenu(title: "Keywords")
-        photo.addItem(withTitle: "Keywords", action: nil, keyEquivalent: "").submenu = keywords
         // The keywords are written in the information card (no keyword set on keys).
-        command(keywords, "Add Keyword…", #selector(addKeyword), "k")
-        photo.addItem(.separator())
-        command(photo, "Copy Edits", #selector(copyEdits), "c", [.command, .shift])
-        command(photo, "Copy Edits…", #selector(copyEditsChoosing), "c", [.command, .shift, .option])
-        command(photo, "Paste Edits", #selector(pasteEdits), "v", [.command, .shift])
-        command(photo, "Paste from Previous", #selector(pasteFromPrevious), "v", [.command, .shift, .option])
-        // On the photographs Paste Edits changes.
-        command(photo, "Auto White Balance", #selector(autoWhiteBalance), "")
-        command(photo, "Apply Auto Exposure", #selector(autoExposure), "")
-        command(photo, "Exposure as Shot", #selector(exposureAsShot), "")
-        photo.addItem(.separator())
-        // Rotate lives in cropping (§4.10); from here it starts cropping. Left, then right, as in Develop's menu.
-        command(photo, "Rotate Left", #selector(rotateLeft), "r", [.command, .option])
-        command(photo, "Rotate Right", #selector(rotate), "r")
-        // R, as the habit is; ⌘K adds a keyword.
-        command(photo, "Crop and Straighten", #selector(crop), "r", [])
-        command(photo, "Straighten Automatically", #selector(autoStraighten), "")
-        photo.addItem(.separator())
+        command(library, "Add Keyword…", #selector(addKeyword), "k")
+        // ⇧ with a mark key does the same once (`EditorWindowController.markAndAdvance`).
+        command(library, "Auto Advance", #selector(toggleAdvance), "")
+        library.addItem(.separator())
         // The Boxes. ⇧⌘B lists them at the pointer; the key comes before the submenu so it's the one found.
-        hidden(photo, #selector(chooseBox), "b", [.command, .shift])
-        let boxesItem = photo.addItem(withTitle: "Add to Box", action: #selector(showBoxes), keyEquivalent: "")
-        boxesItem.target = self
-        boxesItem.submenu = boxes
-        boxes.delegate = self
-        let rollsItem = photo.addItem(withTitle: "Add to Roll", action: #selector(showBoxes), keyEquivalent: "")
-        rollsItem.target = self
-        rollsItem.submenu = rolls
-        rolls.delegate = self
-        command(photo, "New Box from Selection…", #selector(newBoxFromSelection), "")
-        command(photo, "Remove from Box", #selector(removeFromBox), "")
-        photo.addItem(.separator())
+        hidden(library, #selector(chooseBox), "b", [.command, .shift])
+        list(library, "Add to Box", boxes, #selector(showBoxes))
+        list(library, "Add to Roll", rolls, #selector(showBoxes))
+        command(library, "New Box from Selection…", #selector(newBoxFromSelection), "")
+        command(library, "Remove from Box", #selector(removeFromBox), "")
+        library.addItem(.separator())
         // Stacks (a burst under its first frame).
-        command(photo, "Stack", #selector(stackPhotos), "g")
-        command(photo, "Unstack", #selector(unstackPhotos), "g", [.command, .shift])
-        command(photo, "Open Stack", #selector(toggleStack), "")
-        command(photo, "Stack Bursts", #selector(stackBursts), "")
-        photo.addItem(.separator())
-        command(photo, "New Version (Virtual Copy)", #selector(duplicate), "d")
-        command(photo, "Reset Edits", #selector(resetEdits), "r", [.command, .shift])
-        // The open photograph's adjustments only: its turn and Image Size stay.
-        command(photo, "Reset All Adjustments", #selector(resetAdjustments), "")
-        photo.addItem(.separator())
+        let stacks = drawer(library, "Stacks")
+        command(stacks, "Stack", #selector(stackPhotos), "g")
+        command(stacks, "Unstack", #selector(unstackPhotos), "g", [.command, .shift])
+        command(stacks, "Open Stack", #selector(toggleStack), "")
+        stacks.addItem(.separator())
+        command(stacks, "Stack Bursts", #selector(stackBursts), "")
+        let filter = drawer(library, "Filter")
+        command(filter, "Clear Filter", #selector(clearFilter), "l", [.command, .option])
+        labMenu.addRawJPEGsItem(to: filter)
+        labMenu.addPreviewsItem(to: library)
+        library.addItem(.separator())
         // ⌫ opens the Remove dialog; nothing is ever deleted without it (and a second question for the disk).
-        command(photo, "Remove…", #selector(removePhotos), "\u{8}", [])
-        command(photo, "Remove Rejected Photos…", #selector(removeRejected), "")
-        photo.addItem(.separator())
-        // Auto Advance; ⇧ with a mark key does the same once (`EditorWindowController.markAndAdvance`).
-        command(photo, "Auto Advance", #selector(toggleAdvance), "")
-        photo.addItem(.separator())
-        command(photo, "Clear Filter", #selector(clearFilter), "l", [.command, .option])
+        command(library, "Remove…", #selector(removePhotos), "\u{8}", [])
+        command(library, "Remove Rejected Photos…", #selector(removeRejected), "")
 
-        // Its rooms, projects and the contact sheet's commands.
-        menu.addItem(withTitle: labMenu.menu.title, action: nil, keyEquivalent: "").submenu = labMenu.menu
+        // Develop: the film and the paper first, then the photograph's frame, the printer's hands and its versions.
+        let develop = submenu("Develop")
+        list(develop, "Film", films, #selector(showFilms))
+        list(develop, "Paper", papers, #selector(showPapers))
+        let recipe = drawer(develop, "Recipe")
+        list(recipe, "Apply", recipes, #selector(showRecipes))
+        recipe.addItem(.separator())
+        command(recipe, "New…", #selector(newPreset), "s", [.command, .shift])
+        command(recipe, "Import…", #selector(importPresets), "o", [.command, .shift])
+        command(recipe, "Show Folder", #selector(showPresetsFolder), "")
+        develop.addItem(.separator())
+        // On the photographs Paste Edits changes.
+        let auto = drawer(develop, "Auto")
+        command(auto, "White Balance", #selector(autoWhiteBalance), "")
+        command(auto, "Exposure", #selector(autoExposure), "")
+        command(auto, "Exposure as Shot", #selector(exposureAsShot), "")
+        develop.addItem(.separator())
+        // R, as the habit is; ⌘K adds a keyword.
+        command(develop, "Crop and Straighten", #selector(crop), "r", [])
+        command(develop, "Straighten Automatically", #selector(autoStraighten), "")
+        // Rotate lives in cropping (§4.10); from here it starts cropping. Left, then right, as in Develop's menu.
+        command(develop, "Rotate Left", #selector(rotateLeft), "r", [.command, .option])
+        command(develop, "Rotate Right", #selector(rotate), "r")
+        develop.addItem(.separator())
+        command(develop, "Spotting", #selector(spotting), "")
+        command(develop, "Dodge & Burn", #selector(dodgeBurn), "")
+        labMenu.addCompareItem(to: develop)
+        develop.addItem(.separator())
+        command(develop, "New Version", #selector(duplicate), "d")
+        command(develop, "Reset Edits", #selector(resetEdits), "r", [.command, .shift])
+
+        let view = submenu("View")
+        labMenu.addPartItems(to: view)
+        labMenu.addRoomItems(to: drawer(view, "Rooms"))
+        labMenu.addHistoryItems(to: view)
+        view.addItem(.separator())
+        // G: one key between Develop and the contact sheet, in the part chosen.
+        command(view, "Show Contact Sheet", #selector(showGrid), "g", [])
+        // Esc shows the grid too: `EditorWindowController.escapeToGrid`.
+        // Plain keys, behind the same check as the rating keys.
+        command(view, "Edit Photograph", #selector(editPhotograph), "e", [])
+        hidden(view, #selector(editPhotograph), "\r")
+        labMenu.addSheetItems(to: view)
+        view.addItem(.separator())
+        command(view, "Fit to Window", #selector(fitPhotograph), "0")
+        // ⇧⌘1 (one to one): ⌘1, ⌘2, ⌘3 choose Library, Lab and Print.
+        command(view, "Actual Size", #selector(actualSize), "1", [.command, .shift])
+        command(view, "Larger Thumbnails", #selector(largerThumbnails), "+")
+        hidden(view, #selector(largerThumbnails), "=", .command)
+        command(view, "Smaller Thumbnails", #selector(smallerThumbnails), "-")
+        view.addItem(.separator())
+        // A plain key too: the photograph with only its caption and label.
+        // Esc leaves it first: `EditorWindowController.escapeToGrid`.
+        command(view, "Image Only", #selector(toggleImageOnly), "f", [])
+        labMenu.addOriginalsItem(to: view)
+        view.addItem(.separator())
+        labMenu.addInformationItems(to: view)
+        // The window's panels, shown or hidden.
+        let panels = drawer(view, "Panels")
+        labMenu.addPanelItems(to: panels)
+        panels.addItem(.separator())
+        // Every control in every module, as the Lab's Advanced controls switch did.
+        command(panels, "All Controls", #selector(toggleAllControls), "")
+
         applyShortcuts()
         model.lab.keys.changed = { [weak self] in self?.applyShortcuts() }
         // The photographer's own menu shortcuts, once the menu bar is whole.
@@ -225,6 +238,21 @@ import SwiftUI
         let submenu = NSMenu(title: title)
         menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = submenu
         return submenu
+    }
+
+    /// A submenu of commands, at the end of `menu`.
+    private func drawer(_ menu: NSMenu, _ title: String) -> NSMenu {
+        let inner = NSMenu(title: title)
+        menu.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = inner
+        return inner
+    }
+
+    /// A submenu filled as it opens (`menuNeedsUpdate`). `action` does nothing: it lets validation disable the submenu.
+    private func list(_ menu: NSMenu, _ title: String, _ inner: NSMenu, _ action: Selector) {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
+        item.target = self
+        item.submenu = inner
+        inner.delegate = self
     }
 
     private func command(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String, _ modifiers: NSEvent.ModifierFlags = .command) {
@@ -291,8 +319,6 @@ import SwiftUI
     @objc private func exportPhotograph() { model.exportPanel() }
     @objc private func exportLUT() { model.exportLUTPanel() }
     @objc private func toggleImageOnly() { model.toggleImageOnly() }
-    @objc private func toggleFilmstrip() { model.toggleFilmstrip() }
-    @objc private func toggleAdjustments() { model.togglePane(.adjustments) }
     @objc private func newPreset() { model.newPreset() }
     @objc private func importPresets() { model.importPresetsPanel() }
     @objc private func showPresetsFolder() { model.showPresetsFolder() }
@@ -306,7 +332,11 @@ import SwiftUI
     @objc private func autoWhiteBalance() { model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets) }
     @objc private func autoExposure() { model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets) }
     @objc private func exposureAsShot() { model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets) }
-    @objc private func resetAdjustments() { model.reset() }
+    @objc private func showFilms() {}
+    @objc private func showPapers() {}
+    @objc private func showRecipes() {}
+    @objc private func spotting() { model.retouch.take(.spotting) }
+    @objc private func dodgeBurn() { model.retouch.take(.dodgeBurn) }
     @objc private func rate(_ item: NSMenuItem) { model.lab.menuRate(item.tag) }
     @objc private func raiseRating() { model.changeRating(by: 1) }
     @objc private func lowerRating() { model.changeRating(by: -1) }
@@ -394,11 +424,6 @@ import SwiftUI
             // In the grid it opens the current photograph in Image Only.
             let shown = model.mode == .grid ? model.selection.current != nil : photo
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.imageOnly || (shown && !model.cropping))
-        case #selector(toggleFilmstrip):
-            item.title = model.stripShown ? "Hide Film Strip" : "Show Film Strip"
-            return model.mode == .photo
-        case #selector(toggleAdjustments):
-            item.state = model.inspectorShown && model.inspectorPane == .adjustments ? .on : .off; return model.mode == .photo
         case #selector(newPreset): return model.canChangePresets && model.mode == .photo
         case #selector(importPresets): return model.canChangePresets
         case #selector(showPresetsFolder): return true
@@ -412,7 +437,17 @@ import SwiftUI
             // A plain key: never while a word is typed.
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || (model.image != nil && model.mode == .photo))
         case #selector(autoStraighten): return model.image != nil && model.mode == .photo && model.lab.workspace == .develop
-        case #selector(resetAdjustments): return model.hasCatalog && !model.cropping && model.mode == .photo
+        // The open photograph's film and paper, unless it does without (No film, the film scanned).
+        case #selector(showFilms): return editing && model.canChangeEdits && !model.value(EditorModel.noFilmPath).bool
+        case #selector(showPapers): return editing && model.canChangeEdits && !model.value("io.scan_film").bool
+        case #selector(showRecipes):
+            return model.canChangeEdits && model.canChangePresets && !model.listedPresets.isEmpty && !model.editTargets.isEmpty && Self.takesRatingKeys(NSApp.keyWindow)
+        case #selector(spotting):
+            item.state = model.retouch.tool == .spotting ? .on : .off
+            return editing && !model.cropping && !model.renderFailed
+        case #selector(dodgeBurn):
+            item.state = model.retouch.tool == .dodgeBurn ? .on : .off
+            return editing && !model.cropping && !model.renderFailed
         case #selector(editPhotograph): return model.mode == .grid && model.selection.current != nil && Self.takesRatingKeys(NSApp.keyWindow)
         case #selector(showGrid):
             let sheet = model.lab.workspace == .contactSheet
@@ -427,9 +462,9 @@ import SwiftUI
         case #selector(autoWhiteBalance), #selector(autoExposure), #selector(exposureAsShot):
             let count = model.editTargets.count
             let title = switch item.action {
-            case #selector(autoExposure): LabExposure.auto.action
+            case #selector(autoExposure): "Exposure"
             case #selector(exposureAsShot): LabExposure.asShot.action
-            default: "Auto White Balance"
+            default: "White Balance"
             }
             item.title = title + (count > 1 ? " (\(count) frames)" : "")
             return model.canChangeEdits && count > 0 && Self.takesRatingKeys(NSApp.keyWindow)
@@ -486,9 +521,34 @@ import SwiftUI
             for item in built.items { built.removeItem(item); menu.addItem(item) }
             return
         }
+        if menu === films || menu === papers { return listStocks(in: menu, paper: menu === papers) }
+        if menu === recipes {
+            for preset in model.listedPresets {
+                menu.addItem(ClosureMenuItem(preset.name, checked: model.appliedPreset == preset.url) { [model] in model.labApply(preset, to: model.editTargets) })
+            }
+            for item in RecipeParts.menuItems(model) { menu.addItem(item) }
+            return
+        }
         for url in model.recentFiles {
             let item = menu.addItem(withTitle: url.lastPathComponent, action: #selector(openRecent), keyEquivalent: "")
             item.target = self; item.representedObject = url; item.toolTip = url.path
+        }
+    }
+
+    /// The films or the papers as the panel's plain menu lists them: the favourites, then each kind.
+    private func listStocks(in menu: NSMenu, paper: Bool) {
+        let chosen = paper ? model.paper : model.film
+        func add(_ stock: Stock, checked: Bool) {
+            menu.addItem(ClosureMenuItem(stock.name, checked: checked) { [model] in paper ? model.choosePaper(stock.id) : model.chooseFilm(stock.id) })
+        }
+        let favorites = model.previews.favorites(in: paper ? model.listedPapers : model.listedFilms, paper: paper)
+        if !favorites.isEmpty {
+            menu.addItem(.sectionHeader(title: "Favourites"))
+            for stock in favorites { add(stock, checked: false) }
+        }
+        for group in paper ? model.paperGroups : model.filmGroups {
+            menu.addItem(.sectionHeader(title: group.title))
+            for stock in group.stocks { add(stock, checked: stock.id == chosen) }
         }
     }
 }

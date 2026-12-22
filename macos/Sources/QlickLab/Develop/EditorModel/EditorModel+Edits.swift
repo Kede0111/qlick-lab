@@ -397,7 +397,7 @@ extension EditorModel {
     var canCopyEdits: Bool { canChangeEdits && copySource != nil }
     var canPasteEdits: Bool { copiedEdits != nil && canChangeEdits && !editTargets.isEmpty }
 
-    /// What Paste Edits, Reset Edits and Duplicate act on: the selection in
+    /// What Paste Edits, Reset Edits and New Version act on: the selection in
     /// the grid, or in the film strip while it shows; else the open photograph.
     var editTargets: [URL] {
         guard mode == .grid || stripShown else { return sourceItem.map { [$0] } ?? [] }
@@ -410,7 +410,7 @@ extension EditorModel {
         selection.selected.contains(item) ? selection.ordered(shownPhotos.map(\.url)) : [item]
     }
 
-    /// Photo › Copy Edits…: the groups to copy as tick boxes in the alert
+    /// Edit › Copy Edits…: the groups to copy as tick boxes in the alert
     /// sheet, the last choice ticked. Copy remembers the choice and copies `item`'s (the open photograph's without it).
     func copyEditsChoosing(from item: URL? = nil) {
         let chosen = copyGroups
@@ -585,14 +585,14 @@ extension EditorModel {
         libraryNote = LibraryNote(text: note, detail: unsaved, count: items.count, serial: (libraryNote?.serial ?? 0) + 1)
     }
 
-    /// Duplicate: a virtual copy of each item, a new variant in its sidecar
+    /// New Version: another version of each item, a new variant in its sidecar
     /// with everything it has (edits, recipe, marks, words), listed after the others.
     /// The grid selects the copies; the edit view opens the first.
     func duplicate(_ items: [URL]? = nil) {
         let items = items ?? editTargets
         guard canChangeEdits, !items.isEmpty else { return }
         guard sidecarsEnabled, let sidecars, sidecars.writes else {
-            libraryNote = LibraryNote(text: "Not Duplicated", detail: "Duplicates are kept with the edits, which Settings › Save ratings and edits turns off",
+            libraryNote = LibraryNote(text: "No New Version", detail: "Versions are kept with the edits, which Settings › Save ratings and edits turns off",
                                       serial: (libraryNote?.serial ?? 0) + 1)
             return
         }
@@ -628,11 +628,11 @@ extension EditorModel {
                 unsaved = unsaved ?? "Not saved: its edits file can’t be changed"
             }
         }
-        finishSidecarChange(before, action: made.count > 1 ? "Duplicate Photographs" : "Duplicate", openChanged: false)
+        finishSidecarChange(before, action: made.count > 1 ? "New Versions" : "New Version", openChanged: false)
         if let first = made.first {
             if mode == .grid { selection.select(made) } else { open(first) }
         }
-        libraryNote = LibraryNote(text: made.isEmpty ? "Not Duplicated" : "Duplicated", detail: unsaved, count: max(made.count, 1),
+        libraryNote = LibraryNote(text: made.isEmpty ? "No New Version" : "New Version", detail: unsaved, count: max(made.count, 1),
                                   serial: (libraryNote?.serial ?? 0) + 1)
     }
 }

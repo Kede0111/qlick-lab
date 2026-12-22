@@ -79,7 +79,7 @@ extension LabState {
         show(.library)
     }
 
-    /// File › Close Catalog: the catalogue closes whole and the lab stays open, holding nothing, until another is
+    /// File › Catalog › Close: the catalogue closes whole and the lab stays open, holding nothing, until another is
     /// opened (`NoCatalogView`). The next launch opens the last catalogue open, as before.
     func closeCatalog() {
         guard projects.isOpen, changesWritten(otherwise: { [weak self] in self?.closeCatalog() }), leaveCatalog() else { return }
@@ -107,7 +107,7 @@ extension LabState {
         let path = projects.directory.path
         let disk = VolumeReach.volume(of: path) == nil ? "" : " on “\(VolumeReach.volumeName(of: path))”"
         return AppAlert(title: "The last changes to “\(catalogName)” aren’t saved.",
-                        detail: "Its files\(disk) can’t be written. File › Save Catalog As keeps everything in a copy elsewhere.",
+                        detail: "Its files\(disk) can’t be written. File › Catalog › Save As keeps everything in a copy elsewhere.",
                         buttons: [.init(title: "Cancel", role: .cancel), .init(title: button, role: .destructive)])
     }
 

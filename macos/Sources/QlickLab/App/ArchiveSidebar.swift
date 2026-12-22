@@ -44,18 +44,7 @@ struct ArchivesSection: View {
                 .sidebarDrop(lab, .archive(archive.id), depth: 0, folded: !open && !roots.isEmpty ? .archive(archive.id) : nil,
                              drags: .archive(archive.id), symbol: LabGlyph.archive.symbol, name: archive.name)
                 .contextMenu {
-                    // As every Folder's, Box's and Roll's menu: open first, then organise, the name, and remove last.
-                    Button("Open on the Contact Sheet") { lab.open(.archive(archive.id)) }
-                    Button("Add a Folder…") { lab.importPanel(into: archive.id) }
-                    Button("New Rolls by Day") { lab.newRollsByDay(for: .archive(archive.id)) }
-                    Button("Rename…") { lab.naming = .init(kind: .renameArchive(archive.id), name: archive.name) }
-                    let removed = lab.projects.removed(in: archive).count
-                    if removed > 0 {
-                        Divider()
-                        Button("Restore Removed Photos (\(removed))") { lab.restoreRemoved(in: archive) }
-                    }
-                    Divider()
-                    Button("Remove the Archive from the Catalog…") { lab.removeProject(archive) }
+                    ArchiveMenuItems(lab: lab, archive: archive)
                 }
             if open {
                 ForEach(roots, id: \.self) { root in
@@ -233,7 +222,7 @@ struct BoxesSection: View {
                     Button("New Rolls by Day") { lab.newRollsByDay(for: .box(box.id)) }
                     Button("Rename…") { lab.naming = .init(kind: .renameBox(box.id), name: box.name) }
                     Divider()
-                    Button("Delete the Box…") { lab.deleteBox(box.id) }
+                    Button("Remove the Box…") { lab.deleteBox(box.id) }
                 }
             if unfolded {
                 ForEach(box.boxes) { inner in rows(inner, depth: depth + 1, open: view) }
@@ -260,8 +249,31 @@ struct BoxesSection: View {
                 }
                 Button("Rename…") { lab.naming = .init(kind: .renameRoll(roll.id, box: boxID), name: roll.name) }
                 Divider()
-                Button(roll.isSmart ? "Delete the Smart Roll…" : "Delete the Roll…") { lab.deleteRoll(roll.id, in: boxID) }
+                Button(roll.isSmart ? "Remove the Smart Roll…" : "Remove the Roll…") { lab.deleteRoll(roll.id, in: boxID) }
             }
+    }
+}
+
+/// An Archive's commands, the same in the sidebar and on its page of the Library. As every Folder's, Box's and Roll's
+/// menu: open first, then organise, the name, and remove last. `note` writes the Archive's note, where it shows.
+struct ArchiveMenuItems: View {
+    let lab: LabState
+    let archive: LabProject
+    var note: (() -> Void)? = nil
+
+    var body: some View {
+        Button("Open on the Contact Sheet") { lab.open(.archive(archive.id)) }
+        Button("Add a Folder…") { lab.importPanel(into: archive.id) }
+        Button("New Rolls by Day") { lab.newRollsByDay(for: .archive(archive.id)) }
+        Button("Rename…") { lab.naming = .init(kind: .renameArchive(archive.id), name: archive.name) }
+        if let note { Button(archive.notes.isEmpty ? "Add a Note" : "Edit the Note", action: note) }
+        let removed = lab.projects.removed(in: archive).count
+        if removed > 0 {
+            Divider()
+            Button("Restore Removed Photos (\(removed))") { lab.restoreRemoved(in: archive) }
+        }
+        Divider()
+        Button("Remove the Archive from the Catalog…") { lab.removeProject(archive) }
     }
 }
 

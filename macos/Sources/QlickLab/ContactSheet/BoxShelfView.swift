@@ -168,13 +168,13 @@ struct ShelfObject: View {
             Button("New Roll…") { lab.newRoll(in: id) }
             Button("Rename…") { lab.naming = .init(kind: .renameBox(id), name: item.name) }
             Divider()
-            Button("Delete the Box…") { lab.deleteBox(id) }
+            Button("Remove the Box…") { lab.deleteBox(id) }
         case .roll(let id, let box):
             if item.kind == .smartRoll { Button("Edit Rules…") { lab.editSmartRoll(id, in: box) } }
             else { RollLookMenu(lab: lab, holder: .roll(id, box: box)) }
             Button("Rename…") { lab.naming = .init(kind: .renameRoll(id, box: box), name: item.name) }
             Divider()
-            Button(item.kind == .smartRoll ? "Delete the Smart Roll…" : "Delete the Roll…") { lab.deleteRoll(id, in: box) }
+            Button(item.kind == .smartRoll ? "Remove the Smart Roll…" : "Remove the Roll…") { lab.deleteRoll(id, in: box) }
         default: EmptyView()
         }
     }

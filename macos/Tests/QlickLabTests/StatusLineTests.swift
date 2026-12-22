@@ -30,7 +30,7 @@ import XCTest
         typealias Note = EditorModel.LibraryNote
         XCTAssertEqual(StatusText.detail(Note(text: "★★", serial: 1)), "")
         XCTAssertEqual(StatusText.detail(Note(text: "★★", count: 4, serial: 1)), "4 photographs")
-        XCTAssertEqual(StatusText.detail(Note(text: "Not Duplicated", detail: "Settings say not to", serial: 1)), "Settings say not to")
+        XCTAssertEqual(StatusText.detail(Note(text: "No New Version", detail: "Settings say not to", serial: 1)), "Settings say not to")
         XCTAssertEqual(StatusText.detail(Note(text: "Picked", detail: "Not saved", count: 3, serial: 1)), "3 photographs · Not saved")
     }
 

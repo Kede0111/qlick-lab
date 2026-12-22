@@ -9,12 +9,16 @@
 - **Keep to Edges**: a brush stroke follows the tones it was painted over, at every zoom as in the export.
 - **Nothing is lost**: Save Catalog As and New Catalog never erase a catalogue; changes to a catalogue that can't
   be written are said and tried again; edits over 1 MB are read back; imports bring their .qlick edits along; a
-  photograph whose edits can't be read isn't exported without them; Duplicate keeps the recipe, marks and words; a
+  photograph whose edits can't be read isn't exported without them; New Version keeps the recipe, marks and words; a
   photograph that couldn't be deleted keeps its place in its Boxes.
 - **Backups see the edits**: a DNG's modification date follows the edits written into it.
 - **A lighter screen**: explanations are in the tooltips, the zoom is only under the photograph, the crop's angle only
   under its dial (click the figure to type it), and what the lab prepares in the background is one line. The film
   strip's names are clear of its scrollbar, quiet greys are easier to read, and figures are written the English way.
+- **Menus in the lab's order**: Library sorts, Develop develops (with the films, the papers and the recipes), View
+  moves around; the Lab and Photo menus are gone. **⌘S exports** (⇧⌘E still does), ⇧⌘S makes a new recipe, and Save
+  Preview has no key. The other keys, and those you changed, stay the same. One word for each thing: a Version, Reset
+  Edits, Remove (out of the catalogue), Delete (off the disk).
 
 ## 0.2.5 — dodge and burn, spotting
 

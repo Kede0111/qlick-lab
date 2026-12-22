@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import QlickLab
 
-/// One catalogue at a time: opening another, or closing it (File › Close Catalog), leaves nothing of the one before
+/// One catalogue at a time: opening another, or closing it (File › Catalog › Close), leaves nothing of the one before
 /// on screen or in memory; removing an Archive closes what was open of it; a photograph is reopened at launch only in
 /// the catalogue it was open in.
 @MainActor final class CatalogIsolationTests: XCTestCase {

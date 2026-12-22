@@ -678,7 +678,7 @@ final class EdgeSplitView: NSSplitView {
     // MARK: Edits
 
     // Edit › Copy and Paste (⌘C, ⌘V) copy and paste the photograph's edits,
-    // like Photo › Copy Edits and Paste Edits (⇧⌘C, ⇧⌘V). They reach here,
+    // like Edit › Copy Edits and Paste Edits (⇧⌘C, ⇧⌘V). They reach here,
     // the end of the responder chain, only when no text field or view takes
     // them first, so typed text keeps its own copy and paste.
     // Copy also keeps the photographs selected; Paste with a Box or
@@ -702,7 +702,7 @@ final class EdgeSplitView: NSSplitView {
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
         case #selector(selectAll(_:)), #selector(deselectAll(_:)): selecting && model.alert == nil
-        // Not while a sheet or another window has the keys, as for Photo › Copy Edits.
+        // Not while a sheet or another window has the keys, as for Edit › Copy Edits.
         case #selector(copy(_:)): (model.canCopyEdits || !model.lab.selectionTargets.isEmpty) && MainMenu.takesRatingKeys(NSApp.keyWindow)
         case #selector(paste(_:)): (model.lab.pasteTarget != nil || model.canPasteEdits) && MainMenu.takesRatingKeys(NSApp.keyWindow)
         default: true

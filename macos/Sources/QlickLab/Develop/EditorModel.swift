@@ -195,7 +195,7 @@ import UserNotifications
     /// judge its composition alone, as Cartier-Bresson read his contact
     /// sheets. Display only: nothing renders, saves or exports differently.
     var upsideDown = false
-    /// Photo › Auto Advance: a rating, flag or label key moves on to the next photograph. Off until chosen.
+    /// Library › Auto Advance: a rating, flag or label key moves on to the next photograph. Off until chosen.
     var advanceAfterRating = UserDefaults.standard.bool(forKey: "advanceAfterRating") {
         didSet { UserDefaults.standard.set(advanceAfterRating, forKey: "advanceAfterRating") }
     }
