@@ -27,8 +27,9 @@ struct DevelopToolbar: View {
     var body: some View {
         // A narrow window closes the tools up, so that none is cut off at the ends.
         ViewThatFits(in: .horizontal) {
-            tools(compact: false)
-            tools(compact: true)
+            tools(.full)
+            tools(.close)
+            tools(.tight)
         }
         .frame(maxWidth: .infinity)
         .frame(height: 36)
@@ -37,8 +38,11 @@ struct DevelopToolbar: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func tools(compact: Bool) -> some View {
-        let photo = model.source != nil && !model.renderFailed
+    /// How far a narrow window closes the bar up: the word and the widths first, then the gaps. Every tool stays.
+    private enum Fit { case full, close, tight }
+
+    private func tools(_ fit: Fit) -> some View {
+        let photo = model.source != nil && !model.renderFailed, compact = fit != .full
         return HStack(spacing: compact ? 0 : 2) {
             // The Lab's two views of the same photographs, one click (or G) apart.
             LabSheetToggle(lab: lab).padding(.trailing, 6)
@@ -94,13 +98,11 @@ struct DevelopToolbar: View {
         }
         .padding(.horizontal, compact ? 8 : 12)
         .environment(\.toolWidth, compact ? 22 : 28)
+        .environment(\.toolGap, fit == .tight ? 0 : 2)
     }
 
-    private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        HStack(spacing: 0) { content() }
-            .padding(2)
-            .background(Capsule().fill(Color.white.opacity(0.05)))
-            .padding(.trailing, 6)
+    private func group<Content: View>(@ViewBuilder _ content: @escaping () -> Content) -> some View {
+        ToolGroup(content: content)
     }
 
     private func tool(_ symbol: String, _ help: String, on: Bool = false, action: @escaping () -> Void) -> some View {
@@ -111,6 +113,20 @@ struct DevelopToolbar: View {
 private extension EnvironmentValues {
     /// The least width of a tool's picture.
     @Entry var toolWidth: CGFloat = 28
+    /// The room on either side of it; the groups stand three times as far apart.
+    @Entry var toolGap: CGFloat = 2
+}
+
+private struct ToolGroup<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    @Environment(\.toolGap) private var gap
+
+    var body: some View {
+        HStack(spacing: 0) { content() }
+            .padding(2)
+            .background(Capsule().fill(Color.white.opacity(0.05)))
+            .padding(.trailing, max(gap * 3, 2))
+    }
 }
 
 private struct ToolButton<Label: View>: View {
@@ -121,12 +137,13 @@ private struct ToolButton<Label: View>: View {
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
     @Environment(\.toolWidth) private var width
+    @Environment(\.toolGap) private var gap
 
     var body: some View {
         Button(action: action) {
             label()
                 .foregroundStyle(on ? Color.white : hovered ? Color(white: 0.9) : Color(white: 0.66))
-                .frame(minWidth: width).padding(.horizontal, 2).frame(height: 24)
+                .frame(minWidth: width).padding(.horizontal, gap).frame(height: 24)
                 .background(Capsule().fill(on ? Theme.accent.opacity(0.85) : hovered ? Color.white.opacity(0.08) : .clear))
                 .contentShape(Capsule())
         }
