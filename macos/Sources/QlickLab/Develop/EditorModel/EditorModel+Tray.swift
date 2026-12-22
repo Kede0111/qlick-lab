@@ -106,7 +106,7 @@ extension EditorModel {
             if let last = self.lastColorEdit, last.setting == setting, last.state == self.state, Date().timeIntervalSince(last.at) < 1 {
                 self.replaceState(next)
             } else {
-                self.apply(next, action: "Change Border Color")
+                self.apply(next, action: "Change Border Colour")
             }
             self.lastColorEdit = (setting, next, Date())
         })

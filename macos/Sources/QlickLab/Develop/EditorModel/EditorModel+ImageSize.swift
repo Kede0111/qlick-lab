@@ -36,7 +36,7 @@ extension EditorModel {
     /// Sets a Longest side target; returns why it can't be used, changing nothing.
     @discardableResult func setLongestSide(_ pixels: Int) -> String? {
         guard ImageSize.range.contains(pixels) else {
-            return "Enter a whole number from \(ImageSize.range.lowerBound) to \(ImageSize.range.upperBound.formatted()) px."
+            return "Enter a whole number from \(ImageSize.range.lowerBound) to \(ImageSize.range.upperBound.formatted(.number.locale(.lab))) px."
         }
         if sourceSize != .zero {
             let working = ImageSize.working(source: sourceSize, target: pixels, crop: crop)

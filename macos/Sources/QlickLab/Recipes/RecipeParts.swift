@@ -150,8 +150,7 @@ struct RecipeEditor: View {
             VStack(alignment: .leading, spacing: 9) {
                 ForEach(DevelopGroup.allCases, id: \.self) { group in row(group) }
             }
-            Text("Ticked groups are applied with the recipe; the others stay each photograph’s own.")
-                .font(.system(size: 10.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
+            .help("Ticked groups are applied with the recipe; the others stay each photograph’s own.")
 
             Divider().overlay(Theme.line)
             HStack {

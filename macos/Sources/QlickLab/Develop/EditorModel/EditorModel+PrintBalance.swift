@@ -33,7 +33,7 @@ extension EditorModel {
                 next.params["enlarger.m_filter_shift"] = .number(m)
                 next.params["enlarger.y_filter_shift"] = .number(y)
                 apply(next, action: "Balance Print")
-                status = "Print balanced: magenta \(m.formatted(.number.precision(.fractionLength(2)))), yellow \(y.formatted(.number.precision(.fractionLength(2))))"
+                status = "Print balanced: magenta \(m.formatted(.number.locale(.lab).precision(.fractionLength(2)))), yellow \(y.formatted(.number.locale(.lab).precision(.fractionLength(2))))"
             } catch { report(error) }
         }
     }
@@ -45,7 +45,7 @@ extension EditorModel {
         panel.canCreateDirectories = true
         panel.allowedContentTypes = [UTType(filenameExtension: "cube") ?? .data]
         panel.nameFieldStringValue = "\(state.film)_\(state.params["io.scan_film"].bool ? "direct_scan" : state.paper).cube"
-        panel.message = "33 × 33 × 33 CUBE · sRGB input and output. Uses the current film and paper color settings. Auto exposure, print filter shifts, preflash, grain, halation, glare, diffusion, blur, sharpening, RAW development, and Post edits are excluded."
+        panel.message = "33 × 33 × 33 CUBE · sRGB input and output. Uses the current film and paper colour settings. Auto exposure, print filter shifts, preflash, grain, halation, glare, diffusion, blur, sharpening, RAW development, and Post edits are excluded."
         if let path = UserDefaults.standard.string(forKey: "lastLUTFolder") {
             panel.directoryURL = URL(fileURLWithPath: path, isDirectory: true)
         }
@@ -173,7 +173,7 @@ extension EditorModel {
 
     /// A reduction such as 68%; below 10% with one decimal.
     nonisolated static func percent(_ fraction: Double) -> String {
-        (fraction * 100).formatted(.number.precision(.fractionLength(fraction < 0.1 ? 1 : 0))) + "%"
+        (fraction * 100).formatted(.number.locale(.lab).precision(.fractionLength(fraction < 0.1 ? 1 : 0))) + "%"
     }
 
     /// A pending brightness match changes the exposure: Save and Export

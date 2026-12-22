@@ -52,4 +52,25 @@ final class BackgroundWorkTests: XCTestCase {
         XCTAssertEqual(thumbnails.figure, "48 left")
         XCTAssertNil(thumbnails.fraction)
     }
+
+    @MainActor func testWhatReadiesThePhotographsIsOneLine() {
+        var stopped: [String] = []
+        let export = BackgroundTask(kind: .export, title: "Exporting", done: 2, total: 12, stop: nil)
+        let proxies = BackgroundTask(kind: .proxies, title: "Making proxies", detail: "L1000004.DNG", done: 6, total: 12, stop: { stopped.append("proxies") })
+        let previews = BackgroundTask(kind: .previews, title: "Building previews", detail: "L1000002.DNG", done: 1, total: 4, stop: { stopped.append("previews") })
+        let shown = BackgroundWork.shown([export, proxies, previews])
+        XCTAssertEqual(shown.map(\.kind), [.export, .preparing])
+        XCTAssertEqual(shown[1].title, "Preparing 6 photographs")
+        XCTAssertEqual(shown[1].figure, "", "Its title counts them")
+        XCTAssertEqual(shown[1].fraction ?? 0, 7.0 / 16, accuracy: 1e-9)
+        shown[1].stop?()
+        XCTAssertEqual(stopped, ["proxies", "previews"])
+        // Thumbnails counted in what's left have no fraction; the last photograph is one photograph.
+        let thumbnails = BackgroundTask(kind: .thumbnails, title: "", done: 0, total: nil, left: 1, stop: nil)
+        let one = BackgroundWork.shown([thumbnails])
+        XCTAssertEqual(one.map(\.title), ["Preparing 1 photograph"])
+        XCTAssertNil(one[0].fraction)
+        XCTAssertNil(one[0].stop)
+        XCTAssertEqual(BackgroundWork.shown([export]).map(\.kind), [.export])
+    }
 }

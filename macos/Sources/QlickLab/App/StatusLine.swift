@@ -4,9 +4,12 @@ import SwiftUI
 /// The status line (§4.7): 28 pt of words in SF 11 `dim`, no icons. On the
 /// left, what's happening: the photograph's size and develop time, an
 /// export's progress, cropping, or for a moment a library note. On the
-/// right, the canvas's tools: Original (hold it), Fit and 100%.
+/// right, the canvas's tools: Original (hold it), Fit, 100% and the zoom, the
+/// only place they are.
 struct StatusBar: View {
     let model: EditorModel
+    /// The line's width: a narrow one leaves the zoom's slider out, its figure stays.
+    @State private var width: CGFloat = 0
 
     var body: some View {
         HStack(spacing: 16) {
@@ -28,7 +31,7 @@ struct StatusBar: View {
             if model.source != nil, model.mode == .photo, !model.exporting, model.batch?.running != true {
                 // Versions, comparisons, marks and the loupe, out of the photograph's way.
                 DevelopBar(model: model)
-                StatusTools(model: model)
+                StatusTools(model: model, slider: width >= Self.sliderRoom).fixedSize()
             }
         }
         .font(Theme.ui(11))
@@ -37,8 +40,11 @@ struct StatusBar: View {
         .padding(.horizontal, 18)
         .frame(height: Theme.Size.statusLine)
         .background(Theme.bg)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .accessibilityElement(children: .contain)
     }
+
+    static let sliderRoom: CGFloat = 1000
 }
 
 /// The left-hand words, whichever applies first.
@@ -60,7 +66,7 @@ private struct StatusWords: View {
             Text("Exporting \(model.sourceItem.map { model.library.name(of: $0) } ?? "the photograph")")
                 .foregroundStyle(Theme.label)
         } else if let session = model.cropSession {
-            Text(StatusText.cropping(session.aspect.title, size: session.exportedSize(working: model.workingSize)))
+            Text(StatusText.cropping(session.aspect.title, size: session.exportedSize(working: model.workingSize), note: session.levelNote))
         } else if model.renderFailed {
             HStack(spacing: 5) {
                 Text("Couldn’t develop").fontWeight(.semibold).foregroundStyle(Theme.paper)
@@ -69,7 +75,7 @@ private struct StatusWords: View {
             .foregroundStyle(Theme.label)
             .accessibilityElement(children: .combine)
         } else {
-            Text(model.status).textSelection(.enabled)
+            Text(model.status).textSelection(.enabled).help(model.status)
         }
     }
 }
@@ -84,10 +90,13 @@ enum StatusText {
     /// "Filtered · 4 of 12 ×", in the Lab while a filter is on.
     static func filtered(shown: Int, of total: Int) -> String { "Filtered · \(shown) of \(total) ×" }
 
-    /// "Cropping · 3:2 · 3936 × 2624 px".
-    static func cropping(_ ratio: String, size: CGSize) -> String {
-        "Cropping · \(ratio) · \(Int(size.width.rounded())) × \(Int(size.height.rounded())) px"
+    /// "Cropping · 3:2 · 3936 × 2624 px", then what Auto found.
+    static func cropping(_ ratio: String, size: CGSize, note: String? = nil) -> String {
+        "Cropping · \(ratio) · \(Int(size.width.rounded())) × \(Int(size.height.rounded())) px" + (note.map { " · \($0)" } ?? "")
     }
+
+    /// The zoom in percent: "34%", "100%", "1600%".
+    static func zoom(_ ratio: CGFloat) -> String { "\(Int((ratio * 100).rounded()))%" }
 
     /// A note's action as the line says it: "Edits Pasted" becomes "Edits
     /// pasted"; stars and one-word notes stay as they are.
@@ -202,11 +211,12 @@ private struct StatusLink: View {
     }
 }
 
-/// Original (hold it, or \), a 1 × 10 rule, Fit (⌘0) and 100% (⌘1). The
-/// current zoom is in `paper`. While cropping the canvas doesn't zoom, so
-/// Fit and 100% fade.
+/// Original (hold it, or \), a 1 × 10 rule, Fit (⌘0), 100% (⇧⌘1), the zoom's
+/// slider and its figure. While cropping the canvas doesn't zoom, so they
+/// fade.
 private struct StatusTools: View {
     let model: EditorModel
+    let slider: Bool
 
     var body: some View {
         let cropping = model.cropping
@@ -217,13 +227,46 @@ private struct StatusTools: View {
             Rectangle().fill(Theme.track).frame(width: 1, height: 10)
             HStack(spacing: 14) {
                 ZoomWord(title: "Fit", help: "Fit photograph (⌘0)", on: model.fitImage) { model.zoom(fit: true) }
-                ZoomWord(title: "100%", help: "Actual size (⌘1)", on: !model.fitImage) { model.zoom(fit: false) }
+                ZoomWord(title: "100%", help: "Actual size (⇧⌘1)", on: !model.fitImage && abs(model.zoomShown - 1) < 0.01) { model.zoom(fit: false) }
+                ZoomSlider(model: model, slider: slider)
             }
             .opacity(cropping && !failed ? 0.38 : 1)
             .disabled(cropping)
         }
         .opacity(failed ? 0.38 : 1)
         .disabled(failed)
+    }
+}
+
+/// The zoom: a slider from fitting to 16 to 1, on a scale of doublings, and the figure it shows. A click on the
+/// figure picks a step from a menu.
+private struct ZoomSlider: View {
+    let model: EditorModel
+    let slider: Bool
+
+    var body: some View {
+        let scale = model.canvasScale
+        // Until the canvas first says its zoom, what fitting shows.
+        let ratio = model.zoomShown > 0 ? model.zoomShown : scale.ratio ?? scale.fitRatio ?? 1
+        HStack(spacing: 6) {
+            if slider {
+                Slider(value: Binding(get: { log2(Double(ratio)) },
+                                      set: { scale.zoom(to: CGFloat(pow(2, $0))) }), in: -3...4)
+                    .controlSize(.mini).tint(Theme.accent).frame(width: 84)
+                    .help("Zoom")
+            }
+            Menu {
+                Button("Fit") { model.zoom(fit: true) }
+                ForEach(CanvasScale.steps, id: \.self) { step in
+                    Button(DevelopCommands.zoomTitle(step)) { scale.zoom(to: step) }
+                }
+            } label: {
+                Text(StatusText.zoom(ratio)).monospacedDigit().foregroundStyle(Theme.label)
+                    .frame(width: 38, alignment: .trailing).contentShape(Rectangle())
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+            .help("Zoom steps")
+        }
     }
 }
 

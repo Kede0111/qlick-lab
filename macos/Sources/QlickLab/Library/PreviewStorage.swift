@@ -192,7 +192,7 @@ struct PreviewStorageSection: View {
     var body: some View {
         InkSection(title: "Previews") {
             ButtonRow {
-                FigureText(figure: bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "…",
+                FigureText(figure: bytes.map { LabNumbers.size($0) } ?? "…",
                            trail: "of \(limit) GB")
             } button: {
                 Button("Empty Preview Cache") {
@@ -202,13 +202,13 @@ struct PreviewStorageSection: View {
                 .inkDisabled(busy || bytes == 0)
             }
             ChoiceRow(title: "Keep at most", items: PreviewStorage.limits.map { .option("\($0) GB", tag: String($0)) },
-                      selection: String(limit)) { tag in
+                      selection: String(limit), help: "The oldest go first when it’s full.") { tag in
                 guard let value = Int(tag) else { return }
                 limit = value; model.setPreviewLimit(value)
                 Task { try? await Task.sleep(for: .seconds(1)); await refresh() }
             }
             ChoiceRow(title: "Make proxies", items: PreviewStorage.ProxyMode.allCases.map { .option($0.title, tag: $0.rawValue) },
-                      selection: proxies.rawValue) { tag in
+                      selection: proxies.rawValue, help: proxyHint) { tag in
                 guard let mode = PreviewStorage.ProxyMode(rawValue: tag) else { return }
                 proxies = mode
                 UserDefaults.standard.set(tag, forKey: PreviewStorage.proxiesKey)
@@ -221,7 +221,6 @@ struct PreviewStorageSection: View {
                 case .opened: model.lab.proxyMaker.cancel()
                 }
             }
-            HintText(proxyHint)
             ButtonRow {
                 Text(folder.path)
                     .font(.system(size: 11)).foregroundStyle(Theme.dim)
@@ -247,7 +246,6 @@ struct PreviewStorageSection: View {
                     .buttonStyle(OutlinedButtonStyle()).inkDisabled(busy)
                 }
             }
-            HintText("The oldest go first when it’s full.")
         }
         .task { await refresh() }
     }

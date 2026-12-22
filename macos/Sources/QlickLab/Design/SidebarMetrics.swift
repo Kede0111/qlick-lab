@@ -39,7 +39,7 @@ enum SidebarMetrics {
     static let hairlinePadding: CGFloat = 11
 
     static func font(selected: Bool) -> Font { .system(size: entrySize, weight: selected ? .medium : .regular) }
-    static func text(selected: Bool, dim: Bool = false) -> Color { selected ? Theme.paper : dim ? Theme.dim : Color(white: 0.8) }
+    static func text(selected: Bool, dim: Bool = false) -> Color { selected ? Theme.paper : dim ? Theme.quiet : Color(white: 0.8) }
     static func icon(selected: Bool, dim: Bool = false) -> Color { selected ? Theme.accent : dim ? Theme.faint : Theme.dim }
 }
 
@@ -71,7 +71,7 @@ struct SidebarEntry<Accessory: View>: View {
                     Text(title).font(SidebarMetrics.font(selected: on)).foregroundStyle(SidebarMetrics.text(selected: on)).lineLimit(1)
                     Spacer(minLength: 4)
                     if let trailing {
-                        Text(trailing).font(Theme.value(11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
+                        Text(trailing).font(Theme.value(11)).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.tail).layoutPriority(-1)
                     }
                 }
                 .padding(.leading, SidebarMetrics.inset).padding(.trailing, 6)
@@ -112,7 +112,7 @@ struct SidebarSectionHeading<Accessory: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(title.uppercased()).font(.system(size: SidebarMetrics.headingSize, weight: .semibold))
-                .tracking(SidebarMetrics.headingTracking).foregroundStyle(Theme.dim).lineLimit(1)
+                .tracking(SidebarMetrics.headingTracking).foregroundStyle(Theme.quiet).lineLimit(1)
             Spacer(minLength: 4)
             accessory().padding(.trailing, 4)
         }

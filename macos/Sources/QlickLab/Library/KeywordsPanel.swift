@@ -86,9 +86,9 @@ struct PhotoWordsEditor: View {
     private var words: some View {
         VStack(alignment: .leading, spacing: 7) {
             CapsLabel("Title", size: 9.5)
-            field(TextField("A title", text: $title).focused($focus, equals: .title).onSubmit { commit(editing) })
+            field(TextField("", text: $title).quietPrompt("A title", empty: title.isEmpty).focused($focus, equals: .title).onSubmit { commit(editing) })
             CapsLabel("Caption", size: 9.5).padding(.top, 4)
-            field(TextField("What, where, who…", text: $caption, axis: .vertical).lineLimit(2...6).focused($focus, equals: .caption))
+            field(TextField("", text: $caption, axis: .vertical).quietPrompt("What, where, who…", empty: caption.isEmpty).lineLimit(2...6).focused($focus, equals: .caption))
         }
     }
 
@@ -128,7 +128,7 @@ struct PhotoWordsEditor: View {
             }
             HStack(spacing: 6) {
                 Image(systemName: "plus").font(.system(size: 10, weight: .semibold)).foregroundStyle(Theme.dim)
-                TextField("Add Keyword (⌘K)", text: $adding)
+                TextField("", text: $adding).quietPrompt("Add Keyword (⌘K)", empty: adding.isEmpty)
                     .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Theme.paper)
                     .focused($focus, equals: .add)
                     .onSubmit {
@@ -169,7 +169,7 @@ struct PhotoWordsEditor: View {
         let all = Self.merged(lab.projects.keywordCounts(), listed: model.library.items.map { model.library.summary(for: $0.url).words.keywords })
         let filtered = model.library.filter.keyword
         return VStack(alignment: .leading, spacing: 5) {
-            CapsLabel("In the Catalogue", size: 9.5)
+            CapsLabel("In the Catalog", size: 9.5)
             if all.isEmpty {
                 Text("No keywords yet.").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
             }

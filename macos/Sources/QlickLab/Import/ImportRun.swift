@@ -109,13 +109,11 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
 
     /// "312 / 840 · 22.4 of 60.1 GB · 184 MB/s · 3 min left · 0 errors"
     var figures: String {
-        let size = ByteCountFormatter()
-        size.countStyle = .file
         var parts = ["\(min(done + (finished ? 0 : 1), total)) / \(total)"]
-        if !adding { parts.append("\(size.string(fromByteCount: Int64(doneBytes))) of \(size.string(fromByteCount: Int64(totalBytes)))") }
+        if !adding { parts.append("\(LabNumbers.size(doneBytes)) of \(LabNumbers.size(totalBytes))") }
         if !finished, adding, done > 0, elapsed > 2 { parts.append(Self.duration(elapsed / Double(done) * Double(total - done)) + " left") }
         if !finished, !adding {
-            if rate > 1 { parts.append("\(size.string(fromByteCount: Int64(rate)))/s") }
+            if rate > 1 { parts.append("\(LabNumbers.size(Int(rate)))/s") }
             if let remaining { parts.append(Self.duration(remaining) + " left") }
         }
         parts.append(failed == 1 ? "1 error" : "\(failed) errors")

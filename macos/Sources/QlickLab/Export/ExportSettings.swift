@@ -379,6 +379,7 @@ struct ExportSize: Equatable {
         // range would clear every partial number ("1" on the way to "1600").
         // `size` clamps instead, and leaving the field shows the result.
         let formatter = NumberFormatter()
+        formatter.locale = .lab
         formatter.allowsFloats = false
         pixelsField.formatter = formatter
         pixelsField.integerValue = size.pixels

@@ -140,9 +140,9 @@ struct TabEdit: Identifiable, Equatable {
         }
     }
 
-    private static func number(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
+    private static func number(_ value: Double) -> String { value.formatted(.number.locale(.lab).precision(.fractionLength(0...2)).grouping(.never)) }
     private static func signed(_ value: Double) -> String {
-        value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).sign(strategy: .always(includingZero: false)))
+        value.formatted(.number.locale(.lab).precision(.fractionLength(0...2)).grouping(.never).sign(strategy: .always(includingZero: false)))
     }
     /// "as_shot" as "As shot".
     private static func words(_ text: String) -> String {

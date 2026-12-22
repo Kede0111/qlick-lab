@@ -47,14 +47,14 @@ struct ShortcutSettings: View {
                         Section {
                             ForEach(sheetActions) { sheetRow($0) }
                         } header: {
-                            header("Contact Sheet", note: "Single keys, wherever you aren’t typing")
+                            header("Contact Sheet", help: "Single keys, wherever you aren’t typing. Fixed: the arrows move, ⇧ extends, 1–5 rate, 0 clears.")
                         }
                     }
                     ForEach(menuNames, id: \.self) { menu in
                         Section {
                             ForEach(commands.filter { $0.menu == menu }) { menuRow($0) }
                         } header: {
-                            header(menu, note: nil)
+                            header(menu, help: "Menu keys need ⌘, ⌥ or ⌃.")
                         }
                     }
                     if sheetActions.isEmpty && menuNames.isEmpty {
@@ -63,8 +63,6 @@ struct ShortcutSettings: View {
                 }
             }
             .frame(height: 400)
-            Text("Click a key, then press the new one; esc leaves it as it was, ⌫ removes it. Menu keys need ⌘, ⌥ or ⌃. Fixed: the arrows move, ⇧ extends, 1–5 rate, 0 clears.")
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(.horizontal, Theme.Size.gutter)
         .padding(.vertical, 14)
@@ -75,16 +73,16 @@ struct ShortcutSettings: View {
         query.isEmpty || title.localizedStandardContains(query) || (!key.isEmpty && key.localizedStandardContains(query))
     }
 
-    private func header(_ title: String, note: String?) -> some View {
+    private func header(_ title: String, help: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title.uppercased()).font(Theme.serif(11, weight: 700)).tracking(11 * 0.13).foregroundStyle(Theme.label)
-            if let note { Text(note).font(.system(size: 10.5)).foregroundStyle(Theme.dim) }
             Spacer(minLength: 0)
         }
         .padding(.top, 12).padding(.bottom, 5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Theme.panel)
         .overlay(alignment: .bottom) { InkRule() }
+        .help(help)
     }
 
     // MARK: Rows
@@ -128,7 +126,7 @@ struct ShortcutSettings: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help(on ? "Press the new key, or esc" : "Click, then press the new key")
+                .help(on ? removable ? "Press the new key · esc leaves it · ⌫ removes it" : "Press the new key · esc leaves it" : "Click, then press the new key")
                 Menu {
                     Button("Record a Key") { recording = target; clash = nil; problem = nil }
                     if removable { Button("Remove the Key") { remove() } }
@@ -227,7 +225,7 @@ private struct SearchField: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
-            TextField("Search commands or keys", text: $text).textFieldStyle(.plain).font(Theme.ui(12.5))
+            TextField("", text: $text).quietPrompt("Search commands or keys", empty: text.isEmpty).textFieldStyle(.plain).font(Theme.ui(12.5))
             if !text.isEmpty {
                 Button { text = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.dim) }
                     .buttonStyle(.plain)

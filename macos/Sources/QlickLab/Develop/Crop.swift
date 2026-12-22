@@ -402,8 +402,10 @@ enum CropGeometry {
 
     /// Looking for the photograph's lean.
     private(set) var levelling = false
-    /// What the last look found, said under the button.
+    /// What the last look found, said in the status line.
     private(set) var levelNote: String?
+    /// The angle changed since: what the look found no longer stands.
+    func forgetLevelNote() { levelNote = nil }
 
     /// Levels the photograph by the lines it finds in `shown` (what the canvas shows, before the straightening):
     /// a horizon, a roof, a wall. The crop shrinks to stay on it, as when the dial is turned.
@@ -416,14 +418,14 @@ enum CropGeometry {
             let found = await Task.detached(priority: .userInitiated) { await AutoStraighten.find(in: picture, engine: engine) }.value
             guard let self else { return }
             self.levelling = false
-            guard let found else { self.levelNote = "No clear horizon or straight line to go by."; return }
+            guard let found else { self.levelNote = "No clear horizon or straight line to go by"; return }
             // The lean is turned back: the angle is clockwise, as the lean is.
             let angle = (-found.lean * 10).rounded() / 10
-            if abs(angle - self.angle) < 0.05 { self.levelNote = angle == 0 ? "Already level." : "Already straightened."; return }
+            if abs(angle - self.angle) < 0.05 { self.levelNote = angle == 0 ? "Already level" : "Already straightened"; return }
             self.beginStraightening()
             withAnimation(.easeOut(duration: 0.25)) { self.straighten(to: angle) }
             self.endStraightening()
-            self.levelNote = "Turned \(StraightenDial.degrees(angle)), by \(Self.spoken(found.source))."
+            self.levelNote = "Turned \(StraightenDial.degrees(angle)), by \(Self.spoken(found.source))"
         }
     }
 
@@ -504,9 +506,10 @@ struct CropEditor: View {
                     .frame(width: max(min(frame.maxX, geometry.size.width - trailing - ImageScrollView.fitInset) - left, 1), height: 40, alignment: .bottom)
                     .offset(x: left, y: frame.minY - 10 - 40)
                     .allowsHitTesting(false)
-                StraightenDial(angle: session.angle, began: session.beginStraightening, changed: session.straighten,
-                               ended: session.endStraightening, turn: model.turn(clockwise:))
-                    .offset(x: (frame.midX - StraightenDial.width / 2).rounded(), y: frame.maxY + 10)
+                let dial = StraightenDial.place(around: frame.midX, room: geometry.size.width - trailing)
+                StraightenDial(angle: session.angle, began: { session.forgetLevelNote(); session.beginStraightening() }, changed: session.straighten,
+                               ended: session.endStraightening, turn: model.turn(clockwise:), typing: { session.typing = $0 }, width: dial.width)
+                    .offset(x: dial.x, y: frame.maxY + 10)
                 // Auto, beside the dial it turns.
                 Button { session.autoStraighten(model.image, engine: model.engine) } label: {
                     HStack(spacing: 5) {
@@ -519,9 +522,9 @@ struct CropEditor: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(session.levelling)
+                .disabled(session.levelling || model.image == nil)
                 .help("Straighten automatically (A)")
-                .offset(x: (frame.midX - StraightenDial.width / 2 - 124).rounded(), y: frame.maxY + 22)
+                .offset(x: dial.x - StraightenDial.autoRoom, y: frame.maxY + 22)
             } }
         }
         .accessibilityElement(children: .contain)
@@ -534,7 +537,7 @@ struct CropEditor: View {
                 if drag == nil {
                     let handle = CropGeometry.action(at: value.startLocation, frame: crop)
                     drag = (handle, session.shown)
-                    if handle == CropGeometry.turn { turnStart = session.angle; session.beginStraightening() } else { session.adjusting = true }
+                    if handle == CropGeometry.turn { session.forgetLevelNote(); turnStart = session.angle; session.beginStraightening() } else { session.adjusting = true }
                     if handle == .move { NSCursor.closedHand.set() }
                 }
                 guard let (handle, start) = drag else { return }
@@ -640,8 +643,8 @@ private struct CropOverlay: View {
 
 /// The straightening dial, 362 wide, where the label was (§4.10): the angle
 /// in Newsreader 15 over 61 ticks, a degree apart, every fifth longer, and
-/// zero a 2 × 17 yellow line. Drag it sideways; it catches at zero, and a
-/// double-click straightens again. A quarter-turn arrow at each end turns
+/// zero a 2 × 17 yellow line. Drag it sideways; it catches at zero, a
+/// double-click straightens again, and a click on the figure types it. A quarter-turn arrow at each end turns
 /// the photograph: rotate exists only here.
 struct StraightenDial: View {
     let angle: Double
@@ -650,19 +653,35 @@ struct StraightenDial: View {
     let ended: () -> Void
     /// A quarter turn, clockwise or not.
     let turn: (Bool) -> Void
+    /// The figure is a field, which keeps Return and Escape to itself.
+    var typing: (Bool) -> Void = { _ in }
+    var width = StraightenDial.width
 
     @State private var start: Double?
+    @State private var editing = false
+    @State private var pointed = false
     @Environment(\.sheetInk) private var ink
     static let width: CGFloat = 362
     /// Points per degree: 61 ticks across the dial.
     static let spacing = (width - 2) / 60
+    /// What stands beside the dial: Auto and a quarter turn before it, a quarter turn after.
+    static let autoRoom: CGFloat = 124, turnRoom: CGFloat = 34
 
-    /// "0,0°", in the reader's own decimal mark.
-    static func degrees(_ angle: Double) -> String { "\((angle == 0 ? 0 : angle).formatted(.number.precision(.fractionLength(1))))°" }
+    /// Where the dial goes: under the middle of the photograph, shorter and moved over when `room` (what the panel
+    /// leaves) couldn't hold it with what stands beside it.
+    static func place(around middle: CGFloat, room: CGFloat) -> (x: CGFloat, width: CGFloat) {
+        let margin: CGFloat = 12
+        let width = min(max(room - 2 * margin - autoRoom - turnRoom, 120), Self.width).rounded(.down)
+        let x = max(min(middle - width / 2, room - margin - turnRoom - width), margin + autoRoom)
+        return (x.rounded(), width)
+    }
+
+    /// "0.0°".
+    static func degrees(_ angle: Double) -> String { "\((angle == 0 ? 0 : angle).formatted(.number.locale(.lab).precision(.fractionLength(1))))°" }
 
     /// The ticks to draw for `angle`: each degree's x across the dial, and
     /// whether it's a fifth's or zero's.
-    static func ticks(angle: Double) -> [(degree: Int, x: CGFloat)] {
+    static func ticks(angle: Double, width: CGFloat = width) -> [(degree: Int, x: CGFloat)] {
         let mid = width / 2
         return (-Int(CropSettings.maxAngle) - 30...Int(CropSettings.maxAngle) + 30).compactMap { degree in
             let x = mid + (CGFloat(degree) - CGFloat(angle)) * spacing
@@ -672,12 +691,9 @@ struct StraightenDial: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            Text(Self.degrees(angle))
-                .font(Theme.serif(15)).monospacedDigit()
-                .foregroundStyle(ink.paper)
-                .accessibilityHidden(true)
+            figure
             Canvas { context, size in
-                for (degree, x) in Self.ticks(angle: angle) {
+                for (degree, x) in Self.ticks(angle: angle, width: width) {
                     let zero = degree == 0, major = degree % 5 == 0
                     let rect = zero ? CGRect(x: x - 1, y: 0, width: 2, height: 17)
                         : CGRect(x: (x - 0.5).rounded(), y: 0, width: 1, height: major ? 11 : 6)
@@ -685,7 +701,7 @@ struct StraightenDial: View {
                     context.fill(shape, with: .color(zero ? ink.accent : major ? ink.dim : ink.track))
                 }
             }
-            .frame(width: Self.width, height: 18)
+            .frame(width: width, height: 18)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 1)
@@ -703,7 +719,7 @@ struct StraightenDial: View {
             )
             .onTapGesture(count: 2) { began(); changed(0); ended() }
             .onHover { inside in (inside ? NSCursor.resizeLeftRight : NSCursor.arrow).set() }
-            .help("Drag to straighten the photograph. Double-click to straighten it again.")
+            .help("Drag to straighten, here or outside the crop · double-click for 0°")
             // A slider to VoiceOver, in half degrees.
             .accessibilityRepresentation {
                 Slider(value: Binding(get: { angle }, set: { began(); changed($0); ended() }),
@@ -717,7 +733,30 @@ struct StraightenDial: View {
                 QuarterTurn(clockwise: true, action: { turn(true) }).offset(x: 34, y: -4)
             }
         }
-        .frame(width: Self.width)
+        .frame(width: width)
+    }
+
+    /// The angle in words; a click types it.
+    @ViewBuilder private var figure: some View {
+        if editing {
+            ValueField(title: "Angle", value: Binding(get: { angle }, set: { began(); changed($0); ended() }),
+                       range: -CropSettings.maxAngle...CropSettings.maxAngle, decimals: 1) { _ in
+                editing = false; typing(false)
+            }
+            .frame(width: 52, height: 19)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Theme.panel))
+        } else {
+            Text(Self.degrees(angle))
+                .font(Theme.serif(15)).monospacedDigit()
+                .foregroundStyle(ink.paper)
+                .overlay(alignment: .bottom) { if pointed { Rectangle().fill(ink.dim).frame(height: 1) } }
+                .frame(height: 19)
+                .contentShape(Rectangle())
+                .onHover { pointed = $0 }
+                .onTapGesture { pointed = false; editing = true; typing(true) }
+                .help("Click to type the angle")
+                .accessibilityHidden(true)
+        }
     }
 }
 
@@ -796,7 +835,8 @@ final class CropPhotoView: NSView {
 
 /// The crop panel takes the inspector while cropping (§4.10): "Crop" with
 /// Reset Crop, the aspect ratios as rows with a dot, Orientation in words,
-/// Straighten, the Size and hints, and Cancel and Done at the foot.
+/// the Size, and Cancel and Done at the foot. The angle is under the
+/// photograph, on its dial, and nowhere else.
 struct CropInspector: View {
     let model: EditorModel
     @Bindable var session: CropSession
@@ -824,55 +864,29 @@ struct CropInspector: View {
                         OrientationRow(portrait: session.orientationPortrait) { session.orient(portrait: $0) }
                             .inkDisabled(!session.aspect.turns)
                     }
-                    InkSection(title: "Straighten") {
-                        LabeledSlider(title: "Angle", value: Binding(get: { session.angle }, set: { session.straighten(to: $0) }),
-                                      range: -CropSettings.maxAngle...CropSettings.maxAngle, step: 0.1, unit: "°", defaultValue: 0,
-                                      modified: session.angle != 0,
-                                      reset: { session.beginStraightening(); session.straighten(to: 0); session.endStraightening() },
-                                      editing: { $0 ? session.beginStraightening() : session.endStraightening() },
-                                      help: "Levels a crooked horizon.")
-                        ButtonRow {
-                            if session.levelling { ProgressView().controlSize(.small) }
-                            else if let note = session.levelNote { Text(note).font(Theme.ui(11.5)).foregroundStyle(Theme.dim).lineLimit(2) }
-                        } button: {
-                            Button("Auto") { session.autoStraighten(model.image, engine: model.engine) }
-                                .buttonStyle(OutlinedButtonStyle())
-                                .inkDisabled(session.levelling || model.image == nil)
-                                .help("Straighten automatically (A)")
-                        }
-                    }
                     InkSection(title: nil) {
                         let size = session.exportedSize(working: model.workingSize)
-                        ReadoutRow(title: "Size", value: "\(Int(size.width.rounded())) × \(Int(size.height.rounded())) px")
-                        if let working = session.projectedWorking, session.source.width > 0 {
-                            let scale = working.width / session.source.width
-                            HintText(scale >= 1 ? "Image Size develops the whole frame \(scale.formatted(FloatingPointFormatStyle<Double>.number.precision(.fractionLength(1))))× the source." : "Image Size develops the whole frame at \(EditorModel.percent(scale)) of the source.")
-                        }
+                        ReadoutRow(title: "Size", value: "\(Int(size.width.rounded())) × \(Int(size.height.rounded())) px", help: sizeHelp)
                         if let error = session.sizeError { HintText(error, warning: true) }
-                        HintText("Drag outside the crop to straighten. A straightens automatically.")
                     }
                 }
             }
             .scrollIndicators(.never)
-            VStack(spacing: 8) {
-                Text("return applies · esc cancels")
-                    .font(Theme.serif(14, italic: true)).foregroundStyle(Theme.label).lineLimit(1)
-                // Done is twice Cancel's width.
-                GeometryReader { proxy in
-                    let third = max((proxy.size.width - 10) / 3, 1)
-                    HStack(spacing: 10) {
-                        Button("Cancel") { model.endCrop(apply: false) }
-                            .buttonStyle(SquareOutlinedButtonStyle())
-                            .frame(width: third)
-                            .help("Discard the crop (Esc)")
-                        Button("Done") { model.endCrop(apply: true) }
-                            .buttonStyle(PencilButtonStyle())
-                            .frame(width: third * 2)
-                            .help("Apply the crop (Return)")
-                    }
+            // Done is twice Cancel's width.
+            GeometryReader { proxy in
+                let third = max((proxy.size.width - 10) / 3, 1)
+                HStack(spacing: 10) {
+                    Button("Cancel") { model.endCrop(apply: false) }
+                        .buttonStyle(SquareOutlinedButtonStyle())
+                        .frame(width: third)
+                        .help("Discard the crop (Esc)")
+                    Button("Done") { model.endCrop(apply: true) }
+                        .buttonStyle(PencilButtonStyle())
+                        .frame(width: third * 2)
+                        .help("Apply the crop (Return)")
                 }
-                .frame(height: 36)
             }
+            .frame(height: 36)
             .padding(.horizontal, Theme.Size.gutter)
             .padding(.top, 11)
             .padding(.bottom, 16)
@@ -881,6 +895,14 @@ struct CropInspector: View {
         // One named group, which also keeps its rules out of VoiceOver.
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Crop")
+    }
+
+    /// With an Image Size, how the whole frame is developed for it.
+    private var sizeHelp: String? {
+        guard let working = session.projectedWorking, session.source.width > 0 else { return nil }
+        let scale = working.width / session.source.width
+        return scale >= 1 ? "Image Size develops the whole frame \(scale.formatted(FloatingPointFormatStyle<Double>.number.locale(.lab).precision(.fractionLength(1))))× the source."
+            : "Image Size develops the whole frame at \(EditorModel.percent(scale)) of the source."
     }
 }
 
@@ -982,7 +1004,7 @@ private struct RatioSide: View {
             .frame(width: 44, height: 20)
             .overlay(alignment: .bottom) { Rectangle().fill(Theme.paper).frame(height: 1) }
         } else {
-            Text(Double(value).formatted(.number.precision(.fractionLength(0...2))))
+            Text(Double(value).formatted(.number.locale(.lab).precision(.fractionLength(0...2))))
                 .font(Theme.serif(14.5)).foregroundStyle(Theme.paper).monospacedDigit()
                 .overlay(alignment: .bottom) { Rectangle().fill(pointed ? Theme.dim : Theme.track).frame(height: 1).offset(y: 2) }
                 .contentShape(Rectangle())
@@ -991,7 +1013,7 @@ private struct RatioSide: View {
                 .inkFocus { editing = true; typing(true) }
                 .help("Click to type the \(title.lowercased())")
                 .accessibilityLabel("\(title) ratio")
-                .accessibilityValue(Double(value).formatted())
+                .accessibilityValue(Double(value).formatted(.number.locale(.lab)))
                 .accessibilityAddTraits(.isButton)
         }
     }

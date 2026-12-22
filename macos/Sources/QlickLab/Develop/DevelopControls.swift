@@ -536,12 +536,6 @@ enum LensFilter {
     static let control = Adjustment.choice("Lens filter", path, ["none", "hoya_x0", "hoya_x1", "hoya_y2", "hoya_ya3", "hoya_r1"])
 }
 
-/// Enlarger › Lamp: the lab's filtration is known for the halogen lamp only, so another one needs Balance Print.
-enum LampHint {
-    static let path = "enlarger.illuminant"
-    static let text = "Balance Print sets the filtration for this lamp."
-}
-
 /// Scanner › Viewing light: the light the print, or the film scanned directly, is viewed under. Unset, the
 /// stock's own (D50 for every stock).
 struct ViewingLightRow: View {

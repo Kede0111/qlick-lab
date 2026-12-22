@@ -10,7 +10,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
         case .whiteBalance: "White balance"
         case .brightness: "Brightness (Match camera brightness, Exposure, Auto exposure)"
         case .tone: "Tone"
-        case .color: "Color"
+        case .color: "Colour"
         case .detail: "Detail"
         }
     }
@@ -21,7 +21,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
         case .whiteBalance: "white balance"
         case .brightness: "brightness"
         case .tone: "tone"
-        case .color: "color"
+        case .color: "colour"
         case .detail: "detail"
         }
     }
@@ -45,7 +45,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
         case .whiteBalance: "White Balance"
         case .brightness: "Brightness"
         case .tone: "Tone"
-        case .color: "Color"
+        case .color: "Colour"
         case .detail: "Detail"
         }
     }
@@ -182,7 +182,7 @@ struct RecipeDevelop: Equatable, Sendable {
             var mixed = false
             let words = group.paths.compactMap { path -> String? in
                 if case .array(let lanes)? = values[path] {
-                    if !mixed, lanes.contains(where: { abs($0.double) >= 0.005 }) { mixed = true; return "Color mixer" }
+                    if !mixed, lanes.contains(where: { abs($0.double) >= 0.005 }) { mixed = true; return "Colour mixer" }
                     return nil
                 }
                 guard let value = number(path), abs(value) >= 0.005 else { return nil }
@@ -193,7 +193,7 @@ struct RecipeDevelop: Equatable, Sendable {
         }
     }
 
-    /// "tone, color" for a recipe's summary.
+    /// "tone, colour" for a recipe's summary.
     var summary: String { DevelopGroup.allCases.filter(groups.contains).map(\.word).joined(separator: ", ") }
 }
 

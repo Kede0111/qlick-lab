@@ -294,10 +294,10 @@ struct CaptionOptions: Codable, Equatable, Sendable {
     }
 
     static func zoomTitle(_ ratio: CGFloat) -> String {
-        if ratio >= 1 { return "\(Int((ratio * 100).rounded())) %" }
+        if ratio >= 1 { return "\(Int((ratio * 100).rounded()))%" }
         let percent = ratio * 100
-        // An eighth is 12.5 %; a third and two thirds are said whole.
-        return abs(percent * 2 - (percent * 2).rounded()) < 0.01 && percent != percent.rounded() ? String(format: "%.1f %%", percent) : "\(Int(percent.rounded())) %"
+        // An eighth is 12.5%; a third and two thirds are said whole.
+        return abs(percent * 2 - (percent * 2).rounded()) < 0.01 && percent != percent.rounded() ? String(format: "%.1f%%", percent) : "\(Int(percent.rounded()))%"
     }
 
     private var targets: [URL] { item.map { [$0] } ?? [] }
@@ -384,7 +384,7 @@ struct PhotoMetadata: Equatable, Sendable {
             guard let trimmed = string?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else { return nil }
             return trimmed
         }
-        func short(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...1))) }
+        func short(_ value: Double) -> String { value.formatted(.number.locale(.lab).precision(.fractionLength(0...1))) }
         func day(_ date: Date) -> String {
             date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year().hour().minute().second().locale(Locale(identifier: "en_GB")))
         }
@@ -402,7 +402,7 @@ struct PhotoMetadata: Equatable, Sendable {
         section("File", [
             ("Name", url?.lastPathComponent),
             ("Kind", kind),
-            ("Size", bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }),
+            ("Size", bytes.map { LabNumbers.size($0) }),
             ("Dimensions", size),
             ("Bit Depth", number(properties[kCGImagePropertyDepth]).map { "\(Int($0)) bits per channel" }),
             ("Colour Profile", text(properties[kCGImagePropertyProfileName])),

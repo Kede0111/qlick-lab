@@ -19,8 +19,7 @@ struct SmartRollEditor: View {
                 Image(systemName: Self.symbol).font(.system(size: 15)).foregroundStyle(Theme.accent)
                 Text(draft.editing == nil ? "New Smart Roll" : "Edit the Smart Roll").font(Theme.title(17)).foregroundStyle(Theme.paper)
             }
-            Text("A Smart Roll holds every photograph of the catalog that meets its rules, found again as they change. The photographs stay where they are.")
-                .font(.system(size: 12)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
+            .help("Every photograph of the catalog that meets its rules, found again as they change. The photographs stay where they are.")
             HStack(spacing: 10) {
                 Text("Name").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 52, alignment: .leading)
                 TextField("Smart Roll name", text: $draft.name).textFieldStyle(.roundedBorder).focused($naming)

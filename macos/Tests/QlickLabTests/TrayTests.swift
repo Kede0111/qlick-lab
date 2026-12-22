@@ -17,15 +17,15 @@ import XCTest
 
     func testFavouritesComeFirstAndHideWhileSearching() {
         let gold = stock("gold", "Kodak Gold 200"), portra = stock("portra", "Kodak Portra 400"), trix = stock("trix", "Kodak Tri-X 400", bw: true)
-        let groups = [StockGroup(title: "Color Negative", stocks: [gold, portra]), StockGroup(title: "Black & White", stocks: [trix])]
+        let groups = [StockGroup(title: "Colour Negative", stocks: [gold, portra]), StockGroup(title: "Black & White", stocks: [trix])]
         let sections = StockTrayRules.sections(groups, favorites: [portra], query: "")
-        XCTAssertEqual(sections.map(\.title), ["Favourites", "Color Negative", "Black & White"])
+        XCTAssertEqual(sections.map(\.title), ["Favourites", "Colour Negative", "Black & White"])
         XCTAssertEqual(sections[0].stocks.map(\.id), ["portra"])
         XCTAssertEqual(sections[1].stocks.map(\.id), ["gold", "portra"], "A favourite stays in its own group too")
         XCTAssertTrue(sections[0].favorites)
 
         let searching = StockTrayRules.sections(groups, favorites: [portra], query: "400")
-        XCTAssertEqual(searching.map(\.title), ["Color Negative", "Black & White"], "No favourites while searching")
+        XCTAssertEqual(searching.map(\.title), ["Colour Negative", "Black & White"], "No favourites while searching")
         XCTAssertEqual(searching.flatMap { $0.stocks.map(\.id) }, ["portra", "trix"])
         XCTAssertTrue(StockTrayRules.sections(groups, favorites: [], query: "velvia").isEmpty)
         XCTAssertEqual(StockTrayRules.noMatch(" velvia 400 ", paper: false), "No films match “velvia 400”")
@@ -93,8 +93,8 @@ import XCTest
     }
 
     func testFootWords() {
-        XCTAssertEqual(StockTrayRules.hint(before: nil), "click to try · ← → to step")
-        XCTAssertEqual(StockTrayRules.hint(before: "Kodak Gold 200"), "return keeps · esc goes back to Kodak Gold 200")
+        XCTAssertEqual(StockTrayRules.doneHelp(paper: false, before: nil), "Keep this film (Return)")
+        XCTAssertEqual(StockTrayRules.doneHelp(paper: true, before: "Kodak Endura"), "Keep this paper (Return) · Esc goes back to Kodak Endura")
         XCTAssertEqual(StockTrayRules.matches(1), "1 match · return tries the first")
         XCTAssertEqual(StockTrayRules.matches(3), "3 matches · return tries the first")
         XCTAssertEqual(StockTrayRules.matches(0), "")

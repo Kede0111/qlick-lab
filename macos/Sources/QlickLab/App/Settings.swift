@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Settings: the title band over a row of tabs, each a pictogram over its word (Photographs, Lab, Upkeep,
-// Shortcuts, About), each page a few sections of the inspector's rows with a line saying what each does.
+// Shortcuts, About), each page a few sections of the inspector's rows, what each does in its tooltip.
 // The window fits its page's height.
 
 /// Settings' pages, in the order of their tabs.
@@ -177,20 +177,20 @@ struct SettingsView: View {
         let slide = model.films.first { $0.id == model.newPhotoFilm }?.positive ?? false
         InkSection(title: "New photographs") {
             ChoiceRow(title: "Film", items: Self.items(StockGroup.films(model.listedFilms(keeping: [model.newPhotoFilm]), papers: model.papers)),
-                      selection: model.newPhotoFilm) { model.setNewPhotoFilm($0) }
+                      selection: model.newPhotoFilm, help: "For photographs you haven’t edited yet.") { model.setNewPhotoFilm($0) }
                 .inkDisabled(model.films.isEmpty)
             if slide {
                 // A slide is scanned, without a paper: struck through, as under the photograph.
                 StruckRow(title: "Paper", value: model.papers.first { $0.id == model.newPhotoPaper }?.name ?? model.newPhotoPaper)
-                HintText("not printed — scanning the film")
+                    .help("A slide isn’t printed: the film is scanned.")
             } else {
-                ChoiceRow(title: "Paper", items: Self.items(model.paperGroups), selection: model.newPhotoPaper) { model.setNewPhotoPaper($0) }
+                ChoiceRow(title: "Paper", items: Self.items(model.paperGroups), selection: model.newPhotoPaper,
+                          help: "For photographs you haven’t edited yet.") { model.setNewPhotoPaper($0) }
                     .inkDisabled(model.papers.isEmpty)
             }
-            HintText("For photographs you haven’t edited yet.")
             TickRow(title: "Match to camera brightness", isOn: Binding(
-                get: { model.autoPlaceNewImages }, set: { model.autoPlaceNewImages = $0 }))
-            HintText("Off, each photograph develops as shot.")
+                get: { model.autoPlaceNewImages }, set: { model.autoPlaceNewImages = $0 }),
+                    help: "Off, each photograph develops as shot.")
         }
         InkSection(title: "Changing film") {
             TickRow(title: "Keep paper when changing film", isOn: Binding(
@@ -198,21 +198,20 @@ struct SettingsView: View {
         }
         InkSection(title: "Edits") {
             TickRow(title: "Save ratings and edits next to photos", isOn: Binding(
-                get: { model.sidecarsEnabled }, set: { model.sidecarsEnabled = $0 }))
-            HintText(model.sidecarsEnabled
-                     ? "In a small .qlick file beside each photograph."
-                     : "Ratings and edits won’t be saved.")
+                get: { model.sidecarsEnabled }, set: { model.sidecarsEnabled = $0 }),
+                    help: "In a small .qsidecar file beside each photograph.")
+            // An alert, not a hint: it stays in sight.
+            if !model.sidecarsEnabled { HintText("Ratings and edits won’t be saved.", warning: true) }
             if model.sidecarsEnabled {
                 ChoiceRow(title: "DNG photos", items: SidecarStorage.allCases.map { .option($0.title, tag: $0.rawValue) },
-                          selection: dngStorage) { dngStorage = $0 }
-                HintText(dngStorage == SidecarStorage.insideDNG.rawValue
-                         ? "In the DNG’s metadata. The image itself is never changed."
-                         : "In a .qlick file beside the DNG, like every other photograph.")
+                          selection: dngStorage,
+                          help: dngStorage == SidecarStorage.insideDNG.rawValue
+                              ? "In the DNG’s metadata. The image itself is never changed."
+                              : "In a .qsidecar file beside the DNG, like every other photograph.") { dngStorage = $0 }
             }
         }
         if ColorLabel.inInterface { InkSection(title: "Colour labels") {
             ForEach(ColorLabel.allCases) { label in LabelNameRow(label: label) }
-            HintText("Your own name for each colour.")
         } }
     }
 
@@ -221,13 +220,12 @@ struct SettingsView: View {
     @ViewBuilder private var labPage: some View {
         InkSection(title: "Rolls") {
             TickRow(title: "One film stock per Roll", isOn: $oneStock,
-                    help: "Photographs put in a Roll take the film or recipe loaded on it.")
-            HintText("Right-click a Roll to load a film or a recipe.")
+                    help: "Photographs put in a Roll take the film or recipe loaded on it. Right-click a Roll to load one.")
         }
         InkSection(title: "Import") {
             ChoiceRow(title: "While importing", items: ImportProgressStyle.allCases.map { .option($0.title, tag: $0.rawValue) },
-                      selection: model.lab.importer.progressStyle.rawValue) { model.lab.importer.progressStyle = ImportProgressStyle(rawValue: $0) ?? .automatic }
-            HintText("Automatic uses Compact above \(ImportProgressStyle.compactAbove) photographs.")
+                      selection: model.lab.importer.progressStyle.rawValue,
+                      help: "Automatic uses Compact above \(ImportProgressStyle.compactAbove) photographs.") { model.lab.importer.progressStyle = ImportProgressStyle(rawValue: $0) ?? .automatic }
         }
         InkSection(title: "Interface") {
             TickRow(title: "Solid surfaces", isOn: $solid,
@@ -235,14 +233,12 @@ struct SettingsView: View {
         }
         InkSection(title: "Viewer") {
             ChoiceRow(title: "Sheet", items: ViewerSheet.allCases.map { .option($0.title, tag: $0.rawValue) },
-                      selection: sheet.rawValue) { sheet = ViewerSheet(rawValue: $0) ?? .darkroom }
-            HintText("The colour behind the photograph.")
+                      selection: sheet.rawValue, help: "The colour behind the photograph.") { sheet = ViewerSheet(rawValue: $0) ?? .darkroom }
             // What scrolling over the photograph does.
             ChoiceRow(title: "Scrolling", items: [.option("Zooms", tag: CanvasScale.ScrollZoom.always.rawValue),
                                                   .option("Zooms with a mouse wheel", tag: CanvasScale.ScrollZoom.wheel.rawValue),
                                                   .option("Moves the photograph", tag: CanvasScale.ScrollZoom.option.rawValue)],
-                      selection: scrollZoom) { scrollZoom = $0; CanvasScale.scrollZoom = CanvasScale.ScrollZoom(rawValue: $0) ?? .always }
-            HintText("⌥ always zooms.")
+                      selection: scrollZoom, help: "⌥ always zooms.") { scrollZoom = $0; CanvasScale.scrollZoom = CanvasScale.ScrollZoom(rawValue: $0) ?? .always }
         }
     }
 
@@ -251,26 +247,26 @@ struct SettingsView: View {
     @ViewBuilder private var upkeep: some View {
         InkSection(title: "Previews") {
             TickRow(title: "Build previews ahead", isOn: Binding(
-                get: { model.lab.previewBuilder.automatic }, set: { model.lab.previewBuilder.automatic = $0 }))
-            HintText("Developed in the background, so photographs open at once.")
+                get: { model.lab.previewBuilder.automatic }, set: { model.lab.previewBuilder.automatic = $0 }),
+                    help: "Developed in the background, so photographs open at once.")
             TickRow(title: "Film, paper and recipe previews", isOn: Binding(
-                get: { model.previews.enabled }, set: { model.setPreviews($0) }))
-            HintText("Shown on your own photograph. Turn off on a slower computer.")
+                get: { model.previews.enabled }, set: { model.setPreviews($0) }),
+                    help: "Shown on your own photograph. Turn off on a slower computer.")
             TickRow(title: "Limit preview to 12 MP", isOn: Binding(
-                get: { model.limitsPreview }, set: { model.limitsPreview = $0 }))
-            HintText("Faster and lighter on large photographs. Export keeps the full size.")
+                get: { model.limitsPreview }, set: { model.limitsPreview = $0 }),
+                    help: "Faster and lighter on large photographs. Export keeps the full size.")
         }
         InkSection(title: "Export") {
             TickRow(title: "Use less memory for export", isOn: Binding(
-                get: { model.lowMemoryExport }, set: { model.lowMemoryExport = $0 }))
-            HintText("Same result, longer export.")
+                get: { model.lowMemoryExport }, set: { model.lowMemoryExport = $0 }),
+                    help: "Same result, longer export.")
         }
         InkSection(title: "Thumbnails") {
             TickRow(title: "Develop thumbnails ahead", isOn: Binding(
-                get: { model.thumbnailsAhead }, set: { model.thumbnailsAhead = $0 }))
-            HintText("Off, only the frames on screen are developed.")
+                get: { model.thumbnailsAhead }, set: { model.thumbnailsAhead = $0 }),
+                    help: "Off, only the frames on screen are developed.")
             ButtonRow {
-                FigureText(figure: thumbnailBytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } ?? "…", trail: "of 1 GB")
+                FigureText(figure: thumbnailBytes.map { LabNumbers.size($0) } ?? "…", trail: "of 1 GB")
             } button: {
                 Button("Empty Thumbnail Cache") {
                     Task {
@@ -323,7 +319,7 @@ struct SettingsView: View {
                     get: { updates.automaticChecks }, set: { updates.setAutomaticChecks($0) }))
                 ButtonRow {
                     if let lastCheck = updates.lastCheck {
-                        FigureText(lead: "Last checked", figure: lastCheck.formatted(date: .abbreviated, time: .shortened))
+                        FigureText(lead: "Last checked", figure: lastCheck.formatted(.dateTime.locale(.lab).day().month(.abbreviated).year().hour().minute()))
                     }
                 } button: {
                     Button("Check for Updates…", action: updates.check).buttonStyle(OutlinedButtonStyle())
@@ -331,17 +327,17 @@ struct SettingsView: View {
                 }
                 if let error = updates.configurationError { HintText(error, warning: true) }
             } else {
-                ReadoutRow(title: "Updates are not configured for this build.", value: "")
-                HintText("Install a release build to receive updates.")
+                ReadoutRow(title: "Updates are not configured for this build.", value: "", help: "Install a release build to receive updates.")
             }
         }
         InkSection(title: "The lab") {
             ButtonRow {
-                Text("Its source, its versions, a problem to report").font(Theme.serif(14.5)).foregroundStyle(Theme.label)
+                // The licence stays in sight, as the GPL asks.
+                Text("Free and open source (GPL-3.0)").font(Theme.serif(14.5)).foregroundStyle(Theme.label)
             } button: {
                 Button("Open the Lab’s Page") { NSWorkspace.shared.open(Support.repositoryURL) }.buttonStyle(OutlinedButtonStyle())
+                    .help("Its source, its versions, a problem to report")
             }
-            HintText("Qlick Lab is free and open source (GPL-3.0). Support Qlick Lab… in the app’s menu, if you’d like to.")
         }
     }
 

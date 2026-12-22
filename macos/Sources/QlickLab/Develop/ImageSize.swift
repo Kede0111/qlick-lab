@@ -48,7 +48,7 @@ enum ImageSize {
 
     static func megapixels(_ size: CGSize) -> String {
         let mp = size.width * size.height / 1e6
-        return mp.formatted(FloatingPointFormatStyle<Double>.number.precision(.fractionLength(mp < 10 ? 1 : 0)))
+        return mp.formatted(FloatingPointFormatStyle<Double>.number.locale(.lab).precision(.fractionLength(mp < 10 ? 1 : 0)))
     }
 
     static func limitMessage(working: CGSize) -> String {

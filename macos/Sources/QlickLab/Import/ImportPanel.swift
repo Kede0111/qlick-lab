@@ -68,7 +68,7 @@ struct ImportPanel: View {
                         FolderRow(title: "To", url: options.destination, placeholder: "Choose a folder…") { session.options.destination = $0 }
                         if let free = session.freeSpace {
                             let need = session.bytesNeeded
-                            Text("\(ByteCountFormatter.string(fromByteCount: Int64(free), countStyle: .file)) free · this import needs \(ByteCountFormatter.string(fromByteCount: Int64(need), countStyle: .file))")
+                            Text("\(LabNumbers.size(free)) free · this import needs \(LabNumbers.size(need))")
                                 .font(Theme.value(10.5)).foregroundStyle(free < need ? Theme.warn : Theme.dim)
                         }
                         PanelToggle("Second copy", isOn: Binding(get: { options.secondCopy != nil }, set: { on in
@@ -80,9 +80,8 @@ struct ImportPanel: View {
                     }
                 }
 
-                // The structure is always in sight; leaving the photographs where they are greys it, and says why.
+                // The structure is always in sight; leaving the photographs where they are greys it (its tooltip says why).
                 PanelSection("Folders") {
-                    if options.mode == .add { PanelHint(Self.inPlaceLine) }
                     VStack(alignment: .leading, spacing: 8) {
                         ChoiceList(choices: ImportStructure.allCases.map { ($0, $0.title, $0.example) }, selection: Binding(
                             get: { customFolders ? .custom : ImportStructure(template: options.folders) },
@@ -112,6 +111,7 @@ struct ImportPanel: View {
                     }
                     .disabled(options.mode == .add)
                     .opacity(options.mode == .add ? 0.4 : 1)
+                    .help(options.mode == .add ? Self.inPlaceLine : "")
                 }
 
                 PanelSection("File Names") {
@@ -128,6 +128,7 @@ struct ImportPanel: View {
                     }
                     .disabled(options.mode == .add)
                     .opacity(options.mode == .add ? 0.4 : 1)
+                    .help(options.mode == .add ? Self.inPlaceLine : "")
                     if options.mode != .add, let example = session.exampleLine {
                         Text(example).font(Theme.value(10.5)).foregroundStyle(Theme.label)
                             .lineLimit(2).truncationMode(.middle).fixedSize(horizontal: false, vertical: true)
@@ -139,21 +140,23 @@ struct ImportPanel: View {
                 }
 
                 PanelSection("Folder Card") {
-                    PanelField("Film loaded, e.g. Portra 400 pushed +1", text: optional($session.options.film))
-                    PanelField("Camera", text: optional($session.options.camera))
-                    PanelField("Notes", text: optional($session.options.notes))
-                    PanelHint(options.mode == .add ? "Written on the card of the Folder the photographs are added from: it travels with the folder."
-                                                   : "Written on the card of each Folder the import makes: it travels with the folder.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        PanelField("Film loaded, e.g. Portra 400 pushed +1", text: optional($session.options.film))
+                        PanelField("Camera", text: optional($session.options.camera))
+                        PanelField("Notes", text: optional($session.options.notes))
+                    }
+                    .help(options.mode == .add ? "Written on the card of the Folder the photographs are added from: it travels with the folder."
+                                               : "Written on the card of each Folder the import makes: it travels with the folder.")
                 }
 
                 PanelSection("Words") {
-                    PanelField("Keywords, separated by commas", text: $session.options.keywords)
-                    PanelField("Author", text: $session.options.creator)
-                    PanelField("Copyright", text: $session.options.copyright)
-                    PanelField("Caption", text: $session.options.caption)
-                    if !ImportMetadata(options: options).isEmpty {
-                        PanelHint("Written in a standard .xmp file beside each photograph, where other programs read them.")
+                    VStack(alignment: .leading, spacing: 8) {
+                        PanelField("Keywords, separated by commas", text: $session.options.keywords)
+                        PanelField("Author", text: $session.options.creator)
+                        PanelField("Copyright", text: $session.options.copyright)
+                        PanelField("Caption", text: $session.options.caption)
                     }
+                    .help("Written in a standard .xmp file beside each photograph, where other programs read them.")
                 }
 
                 PanelSection("Safety") {
@@ -232,7 +235,7 @@ struct PanelField: View {
     @Binding var text: String
     init(_ prompt: String, text: Binding<String>) { self.prompt = prompt; _text = text }
     var body: some View {
-        TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Theme.faint))
+        TextField("", text: $text).quietPrompt(prompt, empty: text.isEmpty)
             .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(Theme.paper)
             .padding(.horizontal, 8).frame(height: 26)
             .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.07)))
@@ -311,13 +314,12 @@ private struct ArchiveChooser: View {
                               trailing: isNew ? "NEW" : nil)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-            .help("The Archive the import joins")
+            .help(chosen.map { "The folders join “\($0.name)”, as they are on the disk." }
+                  ?? (isNew ? "A new Archive, made when the import starts." : "The Archive the import joins"))
             if isNew {
                 PanelField("Name of the new Archive", text: Binding(get: { session.options.project }, set: { session.chooseNewArchive(named: $0) }))
             }
-            PanelHint(chosen.map { "The folders join “\($0.name)”, as they are on the disk." }
-                      ?? (isNew ? "A new Archive, made when the import starts." : "Required: every import goes in an Archive."),
-                      warn: chosen == nil && !isNew)
+            if chosen == nil && !isNew { PanelHint("Required: every import goes in an Archive.", warn: true) }
 
             HStack(spacing: 8) {
                 Text("Also in").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
@@ -511,7 +513,7 @@ private struct TemplateField: NSViewRepresentable {
         field.isBordered = false; field.drawsBackground = false; field.focusRingType = .none
         field.font = .monospacedSystemFont(ofSize: 11.5, weight: .regular)
         field.textColor = Theme.NS.paper
-        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: Theme.NS.faint, .font: NSFont.systemFont(ofSize: 11.5)])
+        field.placeholderAttributedString = NSAttributedString(string: placeholder, attributes: [.foregroundColor: Theme.NS.quiet, .font: NSFont.systemFont(ofSize: 11.5)])
         field.cell?.lineBreakMode = .byTruncatingTail
         field.delegate = context.coordinator
         handle.field = field
@@ -556,7 +558,7 @@ private struct PlanTree: View {
                             .lineLimit(1).truncationMode(.head)
                         Spacer(minLength: 4)
                         Text("\(folder.count)").font(Theme.value(11)).foregroundStyle(Theme.dim)
-                        Text(ByteCountFormatter.string(fromByteCount: Int64(folder.bytes), countStyle: .file)).font(Theme.value(10.5)).foregroundStyle(Theme.faint)
+                        Text(LabNumbers.size(folder.bytes)).font(Theme.value(10.5)).foregroundStyle(Theme.faint)
                             .frame(width: 62, alignment: .trailing)
                     }
                     .help(folder.isNew ? "A new folder" : "This folder is already there")
@@ -588,7 +590,8 @@ private struct RecipeChooser: View {
         let checked = session.includedFrames.count
         let withRecipe = inUse.values.reduce(0, +)
         if presets.isEmpty {
-            PanelHint("No recipes yet. Save a development as a recipe in Recipes, and it can be given to photographs as they’re imported.")
+            PanelHint("No recipes yet.")
+                .help("Save a development as a recipe in Recipes, and it can be given to photographs as they’re imported.")
         } else {
             recipeRow(presets: presets, favourites: favourites, inUse: inUse, checked: checked, withRecipe: withRecipe)
             if !inUse.isEmpty {
@@ -627,17 +630,6 @@ private struct RecipeChooser: View {
                 .disabled(recipeBalance)
             Spacer(minLength: 0)
         }
-        PanelHint(hint(withRecipe: withRecipe, checked: checked))
-    }
-
-    /// What the photographs become, in a line.
-    private func hint(withRecipe: Int, checked: Int) -> String {
-        let develop = model.lab.importer.options.develop
-        if withRecipe == 0 && !develop.any {
-            return "None: the photographs arrive as shot."
-        }
-        return withRecipe > 0 ? "Open a frame in the Loupe to see it with its recipe."
-            : "Photographs already developed keep their development."
     }
 
     /// One menu, as the film's: the recipe every checked frame is developed with. The frames selected can be given
@@ -667,7 +659,8 @@ private struct RecipeChooser: View {
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
             .disabled(checked == 0)
-            .help("The recipe for the checked photographs. The end of the menu sets one for the selected frames.")
+            .help(withRecipe == 0 ? "The recipe for the checked photographs. None: they arrive as shot, and those already developed keep their development."
+                                  : "The recipe for the checked photographs; the Loupe shows a frame with it. The end of the menu sets one for the selected frames.")
         }
     }
 
@@ -714,7 +707,7 @@ private struct ImportFilmRow: View {
 }
 
 /// The counter's first question: copy the photographs to this Mac, move them, or leave them where they are. One
-/// segmented choice, with a line under it saying what the chosen one does; the rest of the panel follows from it.
+/// segmented choice, what each does in its tooltip; the rest of the panel follows from it.
 struct ImportModeChoice: View {
     @Bindable var session: ImportSession
     let card: Bool
@@ -723,21 +716,19 @@ struct ImportModeChoice: View {
         let mode = session.options.mode
         VStack(alignment: .leading, spacing: 8) {
             CapsLabel("The Photographs")
-            QSegmented(options: (card ? [ImportMode.copy] : ImportMode.allCases).map { ($0, $0.short, $0.help) },
+            QSegmented(options: card ? [(ImportMode.copy, ImportMode.copy.short,
+                                         session.source?.kind == .phone ? "An iPhone’s photographs are copied, and checked."
+                                             : "A card’s photographs are copied. Format the card in the camera afterwards.")]
+                                     : ImportMode.allCases.map { ($0, $0.short, $0.help) },
                        selection: $session.options.mode)
-            Text(session.source?.kind == .phone ? "An iPhone’s photographs are copied, and checked." :
-                 card ? "A card's photographs are copied. Format the card in the camera afterwards." : mode.help)
-                .font(.system(size: 11)).foregroundStyle(mode == .move && !card ? Theme.warn : Theme.dim).fixedSize(horizontal: false, vertical: true)
+            // Move takes the originals away: that is said in sight.
+            if mode == .move && !card { PanelHint(mode.help, warn: true) }
             if session.source?.kind == .phone {
                 // QLab deletes them itself, once the Mac's copies are checked (docs/q-formats.md).
                 Toggle("Delete from the iPhone after import", isOn: Binding(get: { session.phones.deleteAfterImport },
                                                                          set: { session.phones.deleteAfterImport = $0 }))
                     .toggleStyle(.checkbox).font(.system(size: 12))
                     .help("Once each copy is checked, QLab deletes the photograph from the iPhone.")
-                if session.phones.deleteAfterImport {
-                    Text("Only photographs whose copy is checked.")
-                        .font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
-                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

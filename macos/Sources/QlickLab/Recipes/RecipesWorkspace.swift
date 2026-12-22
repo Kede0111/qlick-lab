@@ -242,7 +242,7 @@ private struct RecipeDetail: View {
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(preset.name).font(Theme.title(18)).foregroundStyle(Theme.paper).fixedSize(horizontal: false, vertical: true)
-                    Text("Changed \(preset.modified.formatted(.dateTime.day().month(.wide).year()))").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+                    Text("Changed \(preset.modified.formatted(.dateTime.locale(.lab).day().month(.wide).year()))").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
                 }
                 if case .valid(let film, let paper, let scan) = model.presetStatus[preset] {
                     VStack(alignment: .leading, spacing: 7) {
@@ -284,6 +284,7 @@ private struct RecipeDetail: View {
                         Button("Rename", action: rename).buttonStyle(QPillButtonStyle())
                         Button("Duplicate") { model.labDuplicate(preset) }.buttonStyle(QPillButtonStyle()).help("A copy of the recipe, to change without losing this one")
                         Button("Export…") { model.exportPresetPanel(preset) }.buttonStyle(QPillButtonStyle())
+                            .help("In the spektrafilm format: it opens in spektrafilm too")
                     }
                     HStack(spacing: 8) {
                         Button("Edit…", action: edit).buttonStyle(QPillButtonStyle()).disabled(!model.canChangePresets)
@@ -294,8 +295,6 @@ private struct RecipeDetail: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Text("spektrafilm format: it opens in spektrafilm too.")
-                    .font(.system(size: 10.5)).foregroundStyle(Theme.faint).fixedSize(horizontal: false, vertical: true)
             }
             .padding(18)
         }

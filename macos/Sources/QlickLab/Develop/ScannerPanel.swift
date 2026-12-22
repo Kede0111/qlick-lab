@@ -33,9 +33,9 @@ struct ScannerSection: View {
 
     @ViewBuilder private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ChoiceRow(title: "Auto", items: [.option("Off", tag: "off"), .option("Density", tag: "density"), .option("Color", tag: "color")],
+            ChoiceRow(title: "Auto", items: [.option("Off", tag: "off"), .option("Density", tag: "density"), .option("Colour", tag: "color")],
                       selection: model.value(ScannerSettings.auto).string, changed: model.isModified(ScannerSettings.auto),
-                      help: "Off: the exposure as it is · Density: each frame's brightness · Color: its cast too") {
+                      help: "Off: the exposure as it is · Density: each frame's brightness · Colour: its cast too") {
                 model.set(ScannerSettings.auto, .string($0))
             }
             .resettable(model, ScannerSettings.auto)

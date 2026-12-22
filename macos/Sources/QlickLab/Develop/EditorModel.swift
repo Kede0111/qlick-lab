@@ -591,9 +591,13 @@ import UserNotifications
         canvasScale.changed = { [weak self] in
             guard let self else { return }
             self.canvasScaleChanged()
-            // The zoom the toolbar shows, in whole hundredths.
-            let shown = ((self.canvasScale.ratio ?? 0) * 100).rounded() / 100
-            if shown != self.zoomShown { self.zoomShown = shown }
+            // The zoom the status line shows, in whole hundredths: read once the canvas has settled, since it fits a
+            // photograph while the views update, when a change here would go unseen.
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                let shown = ((self.canvasScale.ratio ?? 0) * 100).rounded() / 100
+                if shown != self.zoomShown { self.zoomShown = shown }
+            }
         }
         canvasScale.moved = { [weak self] in self?.canvasMoved() }
         canvasScale.loupeZoomed = { [weak self] fit in if let self, self.fitImage != fit { self.fitImage = fit } }

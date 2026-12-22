@@ -429,7 +429,7 @@ extension EditorModel {
     func copyEdits(from item: URL? = nil, groups: Set<EditGroup> = EditGroup.standard) {
         guard canChangeEdits, let item = item ?? copySource else { return }
         guard let (edits, edited) = userEdits(of: item) else {
-            libraryNote = LibraryNote(text: "Edits Not Copied", detail: "Its .qlick file can’t be read", serial: (libraryNote?.serial ?? 0) + 1)
+            libraryNote = LibraryNote(text: "Edits Not Copied", detail: "Its edits can’t be read", serial: (libraryNote?.serial ?? 0) + 1)
             return
         }
         copiedEdits = CopiedEdits(state: edits, groups: groups, edited: edited)
@@ -532,7 +532,7 @@ extension EditorModel {
                 let raw = try sidecars.readPending(photo: photo)
                 if item == open {
                     guard var context = photoSidecar, context.photo == photo, context.blocked == nil, !context.awaitingCatalog else {
-                        unsaved = unsaved ?? "Not saved: its .qlick file can’t be changed"; continue
+                        unsaved = unsaved ?? "Not saved: its edits file can’t be changed"; continue
                     }
                     // Nothing pasted onto nothing.
                     if fromUnedited != nil, !openPhotographEdited { continue }
@@ -578,7 +578,7 @@ extension EditorModel {
                                               edits: .some(edits), recipe: reset ? .some(nil) : nil, known: known(table),
                                               defaultsVersion: version, app: Self.appVersion), for: photo)
             } catch {
-                unsaved = unsaved ?? "Not saved: its .qlick file can’t be changed"
+                unsaved = unsaved ?? "Not saved: its edits file can’t be changed"
             }
         }
         finishSidecarChange(before, action: action, openChanged: openChanged)
@@ -592,7 +592,7 @@ extension EditorModel {
         let items = items ?? editTargets
         guard canChangeEdits, !items.isEmpty else { return }
         guard sidecarsEnabled, let sidecars, sidecars.writes else {
-            libraryNote = LibraryNote(text: "Not Duplicated", detail: "Duplicates are kept in .qlick files, which Settings › Save ratings and edits turns off",
+            libraryNote = LibraryNote(text: "Not Duplicated", detail: "Duplicates are kept with the edits, which Settings › Save ratings and edits turns off",
                                       serial: (libraryNote?.serial ?? 0) + 1)
             return
         }
@@ -625,7 +625,7 @@ extension EditorModel {
                                               app: Self.appVersion), for: photo)
                 made.append(photo.variant(id))
             } catch {
-                unsaved = unsaved ?? "Not saved: its .qlick file can’t be changed"
+                unsaved = unsaved ?? "Not saved: its edits file can’t be changed"
             }
         }
         finishSidecarChange(before, action: made.count > 1 ? "Duplicate Photographs" : "Duplicate", openChanged: false)

@@ -344,7 +344,7 @@ struct LibraryFindBar: View {
         HStack(spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(filter.search.isEmpty ? Theme.dim : Theme.accent)
-                TextField("Search", text: Binding(get: { model.library.filter.search }, set: { model.library.filter.search = $0 }))
+                TextField("", text: Binding(get: { model.library.filter.search }, set: { model.library.filter.search = $0 })).quietPrompt("Search", empty: model.library.filter.search.isEmpty)
                     .textFieldStyle(.plain).font(.system(size: 12)).focused($typing)
                     .onExitCommand { typing = false }
                 if !filter.search.isEmpty {

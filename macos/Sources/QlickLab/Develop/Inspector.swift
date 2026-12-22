@@ -24,7 +24,7 @@ enum Adjustment: Identifiable {
 }
 
 enum InspectorSection: String, CaseIterable {
-    case camera = "Camera", film = "Film", print = "Print", scan = "Scan & Color"
+    case camera = "Camera", film = "Film", print = "Print", scan = "Scan & Colour"
 }
 
 /// Prepare the photograph, develop the film, then finish the scan.
@@ -61,7 +61,7 @@ let printToneControls: [Adjustment] = [
     .slider("Highlights", PrintTone.highlights, -100...100, 1)
 ]
 let prepColorControls: [Adjustment] = [
-    .slider("Color Boost", "prep.color_boost", -100...100, 1),
+    .slider("Colour Boost", "prep.color_boost", -100...100, 1),
     .slider("Saturation", "prep.saturation", -100...100, 1)
 ]
 let prepDetailControls: [Adjustment] = [
@@ -234,7 +234,7 @@ let adjustmentGroups: [AdjustmentGroup] = [
         .toggle("Black correction", "scanner.black_correction"),
         .slider("Black level", "scanner.black_level", 0...0.5, 0.01)
     ]),
-    .init(title: "Color Management", symbol: "paintpalette", section: .scan, controls: [
+    .init(title: "Colour Management", symbol: "paintpalette", section: .scan, controls: [
         .choice("Output gamut", "io.output_gamut_compress.algorithm", ["off", "oklch", "oklrab", "cam16ucs", "aces_rgc"]),
         .choice("Input gamut", "io.input_gamut_compress.algorithm", ["off", "xy"]),
         .toggle("CAT16 adaptation", "settings.use_cat16"),
@@ -502,7 +502,7 @@ struct ImageSizeSection: View {
                               help: "The print's pixels on that edge, border included.") {
                         PixelField(title: "Pixels", value: size.pixels, error: fieldError != nil) { pixels in
                             guard ExportSize.pixelRange.contains(pixels) else {
-                                fieldError = "Enter a whole number from \(ExportSize.pixelRange.lowerBound) to \(ExportSize.pixelRange.upperBound.formatted()) px."
+                                fieldError = "Enter a whole number from \(ExportSize.pixelRange.lowerBound) to \(ExportSize.pixelRange.upperBound.formatted(.number.locale(.lab))) px."
                                 return false
                             }
                             fieldError = nil
@@ -523,7 +523,9 @@ struct ImageSizeSection: View {
             }
             // Verbatim, so pixel counts read like the status bar's, without grouping.
             ReadoutRow(title: "Developed", value: photograph == .zero ? "—" : "\(Int(photograph.width)) × \(Int(photograph.height)) · \(ImageSize.megapixels(photograph)) MP",
-                       help: "The developed photograph, before the border.")
+                       help: model.previewScale < 1 && model.image != nil
+                           ? "The developed photograph, before the border. The preview shows \(EditorModel.percent(model.previewScale)) of these pixels; exports develop all of them."
+                           : "The developed photograph, before the border.")
             // The print's resolution, written in the file; it changes no pixel, only the size it prints at.
             let ppi = SaveSettings.ppi
             ChoiceRow(title: "Resolution", items: SaveSettings.resolutions.map { .option("\($0) ppi", tag: "\($0)") }, selection: "\(ppi)",
@@ -536,8 +538,6 @@ struct ImageSizeSection: View {
                        help: "The print’s size at this resolution, before the border.")
             if ImageSize.exceedsLimit(working: working, source: source) {
                 HintText(ImageSize.limitMessage(working: working), warning: true)
-            } else if model.previewScale < 1, model.image != nil {
-                HintText("The preview shows \(EditorModel.percent(model.previewScale)) of these pixels. Exports develop all of them; inspect grain in an exported file.")
             }
         }
     }
@@ -546,7 +546,7 @@ struct ImageSizeSection: View {
 extension ImageSizeSection {
     /// "80.7 × 53.6 cm": `pixels` at `ppi`.
     static func printSize(_ pixels: CGSize, ppi: Int) -> String {
-        let cm = { (px: CGFloat) in (Double(px) / Double(max(ppi, 1)) * 2.54).formatted(.number.precision(.fractionLength(1))) }
+        let cm = { (px: CGFloat) in (Double(px) / Double(max(ppi, 1)) * 2.54).formatted(.number.locale(.lab).precision(.fractionLength(1))) }
         return "\(cm(pixels.width)) × \(cm(pixels.height)) cm"
     }
 }
@@ -772,11 +772,11 @@ struct InspectorReveal: Equatable {
         let every = all || revealed.contains(group.title)
         return group.controls.enumerated().filter { every || $0.offset < group.basic || isModified($0.element) }.map(\.element)
     }
-    /// "2 more: Scanner, Color Management", or nil when nothing is kept back.
+    /// "2 more: Scanner, Colour Management", or nil when nothing is kept back.
     static func moreText(_ hidden: [String]) -> String? {
         hidden.isEmpty ? nil : "\(hidden.count) more: \(hidden.joined(separator: ", "))"
     }
-    /// "Hide Scanner, Color Management", the same line folded back; nil when
+    /// "Hide Scanner, Colour Management", the same line folded back; nil when
     /// everything it opened has changed and so shows anyway.
     static func hideText(_ shown: [String]) -> String? {
         shown.isEmpty ? nil : "Hide \(shown.joined(separator: ", "))"
@@ -824,7 +824,7 @@ extension AdjustmentInspector {
     static let filmOnlyGroups: Set<String> = ["Film Curves", "DIR Couplers"]
     /// "Profile default", then each time the stock was measured at.
     static func developmentItems(_ stock: Stock) -> [ChoiceItem] {
-        [.option("Profile default", tag: "")] + stock.times.map { .option("\($0.formatted()) min", tag: "\($0)") }
+        [.option("Profile default", tag: "")] + stock.times.map { .option("\($0.formatted(.number.locale(.lab))) min", tag: "\($0)") }
     }
     /// The menu tag for a development time: empty for the profile's default (null or 0).
     static func developmentTag(_ value: JSONValue) -> String {
@@ -1125,7 +1125,7 @@ struct AdjustmentInspector: View {
             }
         }
         toneSection
-        controlSection("Color", prepColorControls)
+        controlSection("Colour", prepColorControls)
         ColorMixerSection(model: model)
         controlSection("Detail", prepDetailControls)
         // Mended before the film, so its grain covers the repair.
@@ -1202,7 +1202,7 @@ struct AdjustmentInspector: View {
         // The printer's hands at the enlarger, first in the Lab: only with a print.
         if !scanning { DodgeBurnSection(model: model).id(RetouchTool.dodgeBurn) }
         InkSection(title: "Camera", edited: InspectorEdits.count(.camera, model) > 0) {
-            control(.slider("Negative exposure (EV)", "camera.exposure_compensation_ev", -5...5, 0.1))
+            control(.slider("Negative exposure", "camera.exposure_compensation_ev", -5...5, 0.1))
             FilmFormatPicker(model: model)
             if shows(LensFilter.path, section: .camera) { control(LensFilter.control) }
             let lensBlur = shows("camera.lens_blur_um", section: .camera)
@@ -1226,7 +1226,7 @@ struct AdjustmentInspector: View {
             printSection(scanning: scanning)
         }
         // The output colour space and its curve are chosen in Print (`PrintColourSection`).
-        InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
+        InkSection(title: "Scan & Colour", edited: InspectorEdits.count(.scan, model) > 0) {
             modules(.scan, ruledFirst: false)
             moreLine(.scan)
         }
@@ -1242,9 +1242,8 @@ struct AdjustmentInspector: View {
             // Here rather than beside the stocks: few photographs want it.
             if scanSwitch {
                 TickRow(title: "Scan film directly", isOn: model.toggle("io.scan_film"), changed: InspectorEdits.scanFilmModified(model),
-                        help: "Scan the film without printing it, as for slides.")
+                        help: "Scan the film without printing it, as for slides. The paper and its settings are skipped.")
             }
-            if scanning { HintText("Printing and the paper are skipped while scanning film directly.") }
             modules(.print, ruledFirst: scanSwitch || printTime, skipped: scanning)
             if !scanning { moreLine(.print, loose: ["Scan film directly"]) }
         }
@@ -1276,9 +1275,9 @@ struct AdjustmentInspector: View {
     }
     private func visibleCount(_ group: AdjustmentGroup) -> Int { group.controls.filter(isVisible).count }
 
-    /// "2 more: Scanner, Color Management…" at a section's end, for the
+    /// "2 more: Scanner, Colour Management…" at a section's end, for the
     /// modules and rows it keeps back (round 11, B). Once clicked, the same
-    /// place reads "Hide Scanner, Color Management" to fold them back.
+    /// place reads "Hide Scanner, Colour Management" to fold them back.
     /// `loose` names the section's rows that hide when folded (unchanged).
     @ViewBuilder private func moreLine(_ section: InspectorSection, loose: [String] = []) -> some View {
         let key = InspectorReveal.sectionKey(section)
@@ -1312,7 +1311,6 @@ struct AdjustmentInspector: View {
                 if group.title == "Halation" { HalationRows(model: model) }
                 if group.title == "Scanner" { ViewingLightRow(model: model) }
                 ForEach(shown) { control($0) }
-                if group.title == "Enlarger", model.isModified(LampHint.path) { HintText(LampHint.text) }
             }
         }
     }
@@ -1339,10 +1337,10 @@ struct AdjustmentInspector: View {
         for control in group.controls {
             switch control {
             case .slider(_, let path, _, let step):
-                return model.value(path).double.formatted(.number.precision(.fractionLength(0...LabeledSlider.decimals(step))))
+                return model.value(path).double.formatted(.number.locale(.lab).precision(.fractionLength(0...LabeledSlider.decimals(step))))
             case .stockSlider(_, let path, let index, let range, let step, _):
                 return model.stockNumber(path, index, range: range, step: step).wrappedValue
-                    .formatted(.number.precision(.fractionLength(0...LabeledSlider.decimals(step))))
+                    .formatted(.number.locale(.lab).precision(.fractionLength(0...LabeledSlider.decimals(step))))
             case .choice(_, let path, _):
                 return optionTitle(model.value(path).string)
             default: continue

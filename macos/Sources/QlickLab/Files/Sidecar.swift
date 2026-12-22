@@ -161,13 +161,13 @@ struct PhotoSidecar: Equatable, Sendable {
 
         func message(for photo: URL) -> String {
             let name = photo.lastPathComponent
-            // A DNG without a .qlick file keeps its edits inside it.
+            // A DNG without a sidecar keeps its edits inside it.
             let inside = DNGMetadata.isDNG(photo) && !FileManager.default.fileExists(atPath: PhotoSidecar.url(for: photo).path)
-            let kept = inside ? "the edits saved inside it are left as they are" : "its .qlick file is left as it is"
+            let kept = inside ? "the edits saved inside it are left as they are" : "its edits file is left as it is"
             switch self {
             case .unreadable(let reason): return "The edits saved for \(name) couldn’t be read (\(reason)), so it opens with the defaults. \(kept.prefix(1).uppercased() + kept.dropFirst())."
             case .newer: return "\(name) was edited in a newer version of Qlick Lab, so it opens with the defaults. Update Qlick Lab to see its edits; \(kept)."
-            case .tooLarge: return "The .qlick file of \(name) is too large to be one of Qlick Lab’s, so it opens with the defaults and the file is left as it is."
+            case .tooLarge: return "The edits file of \(name) is too large to be one of Qlick Lab’s, so it opens with the defaults and the file is left as it is."
             }
         }
     }

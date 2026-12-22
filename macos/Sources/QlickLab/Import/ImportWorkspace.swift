@@ -656,7 +656,7 @@ private struct ImportFoot: View {
     private var sentence: String {
         let plan = session.plan, options = session.options
         var parts = ["\(plan.toCopy.count) of \(session.frames.count) photographs"]
-        if options.mode != .add { parts.append(ByteCountFormatter.string(fromByteCount: Int64(plan.bytes), countStyle: .file)) }
+        if options.mode != .add { parts.append(LabNumbers.size(plan.bytes)) }
         switch options.mode {
         case .add: parts.append("Added where they are")
         case .copy, .move:

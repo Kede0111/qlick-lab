@@ -370,7 +370,7 @@ extension EditorModel {
                 let photograph = crop.size(of: workingSize)
                 status = !settledFrame
                     ? "Preview · \(Int(reply.outputWidth)) × \(Int(reply.outputHeight))"
-                    : "\(Int(photograph.width)) × \(Int(photograph.height))\(previewScale < 1 ? " · shown at \(Self.percent(previewScale))" : "")"
+                    : "\(Int(photograph.width)) × \(Int(photograph.height))\(previewScale < 1 ? " · preview at \(Self.percent(previewScale))" : "")"
             }
             // A settled or quick frame with a stale match would show the old
             // exposure for as long as the solve and the next render take: keep

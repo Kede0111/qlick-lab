@@ -18,14 +18,28 @@ extension EditorModel {
     }
 }
 
-/// Develop's tools in a bar over the photograph: what the menus hold, at a click (View › Show Toolbar).
+/// Develop's tools in a bar over the photograph: what the menus hold, at a click (View › Show Toolbar). What the
+/// status line already has (the zoom, the loupe) isn't here too.
 struct DevelopToolbar: View {
     let model: EditorModel
     private var lab: LabState { model.lab }
 
     var body: some View {
+        // A narrow window closes the tools up, so that none is cut off at the ends.
+        ViewThatFits(in: .horizontal) {
+            tools(compact: false)
+            tools(compact: true)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 36)
+        .background(Theme.bg)
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func tools(compact: Bool) -> some View {
         let photo = model.source != nil && !model.renderFailed
-        HStack(spacing: 2) {
+        return HStack(spacing: compact ? 0 : 2) {
             // The Lab's two views of the same photographs, one click (or G) apart.
             LabSheetToggle(lab: lab).padding(.trailing, 6)
             group {
@@ -38,14 +52,15 @@ struct DevelopToolbar: View {
             }
             // The crop tool by name: it also straightens, by hand or by itself.
             group {
-                ToolButton(on: model.cropping, help: "Crop and Straighten (R)", action: { model.cropping ? model.endCrop(apply: true) : model.beginCrop() }) {
+                ToolButton(on: model.cropping, help: model.cropping ? "Apply the crop (R)" : "Crop and Straighten (R)", action: { model.cropping ? model.endCrop(apply: true) : model.beginCrop() }) {
                     HStack(spacing: 5) {
                         Image(systemName: "crop").font(.system(size: 12, weight: .medium))
-                        Text(model.cropping ? "Done" : "Crop").font(.system(size: 11, weight: .medium))
+                        if !compact { Text("Crop").font(.system(size: 11, weight: .medium)).fixedSize() }
                     }
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, compact ? 0 : 6)
                 }.disabled(!photo)
-                tool("level", "Straighten Automatically", action: model.autoStraighten).disabled(!photo)
+                // While cropping, Auto beside the dial does it.
+                tool("level", "Straighten Automatically", action: model.autoStraighten).disabled(!photo || model.cropping)
             }
             // The printer's hands: spotting before the film, dodging and burning at the enlarger.
             group {
@@ -54,17 +69,8 @@ struct DevelopToolbar: View {
                 tool("circle.lefthalf.filled", "Dodge & Burn", on: model.retouch.tool == .dodgeBurn) { model.retouch.take(.dodgeBurn) }
                     .disabled(!photo || model.cropping)
             }
-            group {
-                tool(lab.developLoupe ? "plus.magnifyingglass" : "magnifyingglass", "Zoom: click zooms in, ⌥-click out (Z)", on: lab.developLoupe) {
-                    lab.developLoupe.toggle()
-                }.disabled(!photo)
-                word("Fit", "Fit to Window (⌘0)", on: model.fitImage) { model.zoom(fit: true) }.disabled(!photo || model.cropping)
-                word("1:1", "Actual Size (⇧⌘1)", on: !model.fitImage && abs(model.zoomShown - 1) < 0.01) {
-                    model.canvasScale.zoom(to: 1)
-                }.disabled(!photo || model.cropping)
-                ZoomSlider(model: model).disabled(!photo || model.cropping)
-            }
-            // Before and after are Y (and the status line's word), side by side is Compare's.
+            // The zoom and the loupe are under the photograph, in the status line; before and after are Y (and the
+            // status line's word), side by side is Compare's.
             group {
                 tool("doc.on.doc", "Copy Edits (⇧⌘C)") { model.copyEdits() }.disabled(!model.canCopyEdits)
                 tool("doc.on.clipboard", "Paste Edits (⇧⌘V)") { model.pasteEdits() }.disabled(!model.canPasteEdits)
@@ -84,11 +90,8 @@ struct DevelopToolbar: View {
                 tool("sidebar.right", "Adjustments (⌥⌘I)", on: model.inspectorVisible) { model.togglePane(.adjustments) }
             }
         }
-        .padding(.horizontal, 12)
-        .frame(height: 36)
-        .background(Theme.bg)
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
-        .environment(\.colorScheme, .dark)
+        .padding(.horizontal, compact ? 8 : 12)
+        .environment(\.toolWidth, compact ? 22 : 28)
     }
 
     private func group<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -101,10 +104,11 @@ struct DevelopToolbar: View {
     private func tool(_ symbol: String, _ help: String, on: Bool = false, action: @escaping () -> Void) -> some View {
         ToolButton(on: on, help: help, action: action) { Image(systemName: symbol).font(.system(size: 12, weight: .medium)) }
     }
+}
 
-    private func word(_ title: String, _ help: String, on: Bool, action: @escaping () -> Void) -> some View {
-        ToolButton(on: on, help: help, action: action) { Text(title).font(.system(size: 11, weight: on ? .semibold : .medium)) }
-    }
+private extension EnvironmentValues {
+    /// The least width of a tool's picture.
+    @Entry var toolWidth: CGFloat = 28
 }
 
 private struct ToolButton<Label: View>: View {
@@ -114,12 +118,13 @@ private struct ToolButton<Label: View>: View {
     @ViewBuilder let label: () -> Label
     @State private var hovered = false
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.toolWidth) private var width
 
     var body: some View {
         Button(action: action) {
             label()
                 .foregroundStyle(on ? Color.white : hovered ? Color(white: 0.9) : Color(white: 0.66))
-                .frame(minWidth: 28).padding(.horizontal, 2).frame(height: 24)
+                .frame(minWidth: width).padding(.horizontal, 2).frame(height: 24)
                 .background(Capsule().fill(on ? Theme.accent.opacity(0.85) : hovered ? Color.white.opacity(0.08) : .clear))
                 .contentShape(Capsule())
         }
@@ -129,44 +134,5 @@ private struct ToolButton<Label: View>: View {
         .help(help)
         .accessibilityLabel(help)
         .accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
-    }
-}
-
-/// The zoom slider: from fitting to 16 to 1, on a scale of doublings, with the zoom it shows beside it.
-/// A click on the figure picks a step from a menu.
-private struct ZoomSlider: View {
-    let model: EditorModel
-
-    var body: some View {
-        let scale = model.canvasScale
-        let ratio = model.zoomShown > 0 ? model.zoomShown : 1
-        HStack(spacing: 6) {
-            Slider(value: Binding(get: { log2(Double(ratio)) },
-                                  set: { scale.zoom(to: CGFloat(pow(2, $0))) }), in: -3...4)
-                .controlSize(.mini).tint(Theme.accent).frame(width: 96)
-                .help("Zoom")
-            Menu {
-                Button("Fit") { model.zoom(fit: true) }
-                ForEach(CanvasScale.steps, id: \.self) { step in
-                    Button(Self.title(step)) { scale.zoom(to: step) }
-                }
-            } label: {
-                Text(model.fitImage ? "Fit" : Self.title(ratio))
-                    .font(.system(size: 11, weight: .medium).monospacedDigit())
-                    .foregroundStyle(Color(white: 0.8))
-                    .frame(width: 42)
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Zoom steps")
-        }
-        .padding(.horizontal, 6)
-    }
-
-    static func title(_ ratio: CGFloat) -> String {
-        if ratio >= 0.995, abs(ratio - ratio.rounded()) < 0.02 { return "\(Int(ratio.rounded())):1" }
-        if abs(ratio - 2.0 / 3) < 0.01 { return "2:3" }
-        let inverse = 1 / ratio
-        if ratio < 1, abs(inverse - inverse.rounded()) < 0.03 { return "1:\(Int(inverse.rounded()))" }
-        return "\(Int((ratio * 100).rounded())) %"
     }
 }

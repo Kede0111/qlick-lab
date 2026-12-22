@@ -71,11 +71,13 @@ final class ThemeTests: XCTestCase {
 
     /// §1: body text at least 4.5:1 on what it's read against.
     func testTextColoursMeetContrast() {
-        for text in [Theme.Hex.dim, Theme.Hex.label, Theme.Hex.paper, Theme.Hex.warn] {
+        for text in [Theme.Hex.faint, Theme.Hex.quiet, Theme.Hex.dim, Theme.Hex.label, Theme.Hex.paper, Theme.Hex.warn] {
             for background in [Theme.Hex.panel, Theme.Hex.bg, Theme.Hex.film] {
                 XCTAssertGreaterThanOrEqual(Theme.contrast(text, background), 4.5, String(format: "%06x on %06x", text, background))
             }
         }
+        // The sidebar's grey as macOS draws it, and a field on the panel: `quiet` is for these.
+        for background: UInt32 in [0x282828, 0x232323] { XCTAssertGreaterThanOrEqual(Theme.contrast(Theme.Hex.quiet, background), 4.5) }
         // QLab's red carries only short semibold capitals (the main button): 4.2 : 1, above
         // the 3 : 1 of large and bold words.
         XCTAssertGreaterThanOrEqual(Theme.contrast(Theme.Hex.onAccent, Theme.Hex.accent), 4.0, "Export's words on the pencil")

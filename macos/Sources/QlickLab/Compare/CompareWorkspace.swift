@@ -366,15 +366,10 @@ struct CompareWorkspace: View {
             }
             // The film strip, the parts' shared way through the photographs: ⌘-click or ⇧-click frames in
             // it and they're laid side by side; one chosen is the subject of Films, Recipes and Versions.
-            // Shown and hidden as in Develop: the leader's arrow and ⌥⌘F (`filmstripVisible`).
-            if !model.library.items.isEmpty {
-                VStack(spacing: 0) {
-                    if model.filmstripVisible { PhotoBrowser(model: model) }
-                }
-                .frame(maxWidth: .infinity)
-                .overlay(alignment: .topTrailing) {
-                    StripLeader(model: model).offset(y: -StripLeader.raised)
-                }
+            // Shown and hidden from the bar and with ⌥⌘F (`filmstripVisible`): Develop's leader would stand on the
+            // last pane's buttons.
+            if !model.library.items.isEmpty, model.filmstripVisible {
+                PhotoBrowser(model: model).frame(maxWidth: .infinity)
             }
         }
         .background(Color(white: 0.035))
@@ -399,7 +394,19 @@ private struct CompareToolbar: View {
     private var lab: LabState { model.lab }
 
     var body: some View {
-        HStack(spacing: 10) {
+        // A narrow window leaves the zoom's slider out (the wheel, a pinch, Fit and 100% stay), so the words stay whole.
+        ViewThatFits(in: .horizontal) {
+            tools(slider: true)
+            tools(slider: false)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 44)
+        .background(Color(white: 0.04))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    }
+
+    private func tools(slider: Bool) -> some View {
+        HStack(spacing: slider ? 10 : 6) {
             QSegmented(options: CompareSetup.Kind.allCases.map { ($0, $0.title, $0.help) },
                        selection: Binding(get: { lab.compare.kind }, set: { compare.setKind($0) }))
             Spacer(minLength: 8)
@@ -413,25 +420,23 @@ private struct CompareToolbar: View {
             }
             Button("Fit") { compare.canvas?.zoomToFit() }.buttonStyle(QPillButtonStyle(active: abs((compare.canvas?.viewport.zoom ?? 1) - 1) < 0.001))
                 .help("Fit (double-click a photograph for Develop)")
-            Button("100 %") { compare.canvas?.zoomToActual() }.buttonStyle(QPillButtonStyle(active: compare.magnification.map { abs($0 - 1) < 0.01 } ?? false))
+            Button("100%") { compare.canvas?.zoomToActual() }.buttonStyle(QPillButtonStyle(active: compare.magnification.map { abs($0 - 1) < 0.01 } ?? false))
                 .help("Actual size")
             // Zoom out below fitting, or in, from the middle; the wheel and a pinch zoom about the pointer.
-            HStack(spacing: 6) {
+            if slider { HStack(spacing: 6) {
                 Image(systemName: "minus.magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.dim)
                 Slider(value: Binding(get: { log2(Double(compare.zoom)) }, set: { compare.canvas?.setZoom(CGFloat(pow(2, $0))) }), in: -2...5)
                     .controlSize(.mini).tint(Color(white: 0.75)).frame(width: 120)
                 Image(systemName: "plus.magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
-            .help("Zoom")
-            Text(compare.magnification.map { "\(Int(($0 * 100).rounded())) %" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
+            .help("Zoom") }
+            Text(compare.magnification.map { "\(Int(($0 * 100).rounded()))%" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
             if compare.canAddPane {
                 QIconButton(symbol: "plus.rectangle.on.rectangle", help: lab.compare.kind == .versions ? "New version of this photograph" : "Add a pane") { compare.addPane() }
             }
+            QIconButton(symbol: "film", help: "Film Strip (⌥⌘F)", active: model.filmstripVisible) { model.toggleFilmstrip() }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
-        .background(Color(white: 0.04))
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+        .padding(.horizontal, slider ? 16 : 10)
     }
 }
 

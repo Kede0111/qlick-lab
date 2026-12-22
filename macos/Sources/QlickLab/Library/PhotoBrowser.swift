@@ -333,8 +333,8 @@ struct PhotoBrowser: View {
     /// into the rebate, clear of the box's bottom side.
     static let pencilWidth: CGFloat = 4
 
-    /// The picture's height: the strip less its top padding and rebate.
-    static let pictureHeight = Theme.Size.strip - Theme.Size.stripTopPadding - Theme.Size.stripRebate
+    /// The picture's height: the strip less its top padding, its rebate and its scrollbar.
+    static let pictureHeight = Theme.Size.strip - Theme.Size.stripTopPadding - Theme.Size.stripRebate - Theme.Size.stripScrubber
 
     /// Frames are built this far either side of the strip's view, so a
     /// scroll finds the next ones there already.
@@ -452,8 +452,9 @@ struct PhotoBrowser: View {
             })
         }
         .scrollIndicators(.never)
-        // A scrollbar to drag along the roll with the mouse.
-        .overlay(alignment: .bottom) { StripScrubber(link: scrubber).frame(height: 10) }
+        // A scrollbar to drag along the roll with the mouse, in its own place under the names.
+        .padding(.bottom, Theme.Size.stripScrubber)
+        .overlay(alignment: .bottom) { StripScrubber(link: scrubber).frame(height: Theme.Size.stripScrubber) }
         // Centred when it changes, not held there. A resize keeps the row
         // where it is; once it's over, the current frame glides back to the
         // middle (`StripSettling`).

@@ -76,7 +76,7 @@ struct PhotoFacts: Equatable, Sendable {
             let denominator = 1 / seconds
             if seconds < 0.3 || abs(denominator - denominator.rounded()) < 0.05 { return "1/\(Int(denominator.rounded()))" }
         }
-        return "\(seconds.formatted(.number.precision(.fractionLength(0...1)))) s"
+        return "\(seconds.formatted(.number.locale(.lab).precision(.fractionLength(0...1)))) s"
     }
 
     /// The caption's items, in order.
@@ -90,8 +90,8 @@ struct PhotoFacts: Equatable, Sendable {
         if fields.contains(.lens), let lens { items.append(lens) }
         if fields.contains(.iso), let iso { items.append("ISO \(Int(iso.rounded()))") }
         if fields.contains(.shutter), let exposure { items.append(Self.shutter(exposure)) }
-        if fields.contains(.aperture), let aperture { items.append("f/\(aperture.formatted(.number.precision(.fractionLength(0...1))))") }
-        if fields.contains(.focalLength), let focalLength { items.append("\(focalLength.formatted(.number.precision(.fractionLength(0...1)))) mm") }
+        if fields.contains(.aperture), let aperture { items.append("f/\(aperture.formatted(.number.locale(.lab).precision(.fractionLength(0...1))))") }
+        if fields.contains(.focalLength), let focalLength { items.append("\(focalLength.formatted(.number.locale(.lab).precision(.fractionLength(0...1)))) mm") }
         if fields.contains(.date), let date {
             items.append(date.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().locale(Locale(identifier: "en_GB"))))
         }

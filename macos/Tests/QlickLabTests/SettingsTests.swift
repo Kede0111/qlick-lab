@@ -53,8 +53,8 @@ import XCTest
         }
         let groups = StockGroup.films([stock("gold", false), stock("velvia", true)], papers: [])
         XCTAssertEqual(SettingsView.items(groups), [
-            .header("Color Negative"), .option("Gold", tag: "gold"),
-            .header("Color Slide"), .option("Velvia", tag: "velvia"),
+            .header("Colour Negative"), .option("Gold", tag: "gold"),
+            .header("Colour Slide"), .option("Velvia", tag: "velvia"),
         ])
     }
 

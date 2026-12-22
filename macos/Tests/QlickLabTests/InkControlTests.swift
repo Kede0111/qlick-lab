@@ -8,16 +8,29 @@ import XCTest
 /// keyboard-only focus box, what the Lab keeps behind "N more", and the
 /// summary over the Export button.
 @MainActor final class InkControlTests: XCTestCase {
+    func testATypedNumberTakesAPointOrAComma() {
+        XCTAssertEqual(LabNumbers.typed("2.5", decimals: 2), 2.5)
+        XCTAssertEqual(LabNumbers.typed("2,5", decimals: 2), 2.5)
+        XCTAssertEqual(LabNumbers.typed(" -0,35 ", decimals: 2), -0.35)
+        XCTAssertEqual(LabNumbers.typed("1,250", decimals: 3), 1.25)
+        // Whole numbers have no decimals: the comma sets the thousands apart.
+        XCTAssertEqual(LabNumbers.typed("5,500", decimals: 0), 5500)
+        XCTAssertEqual(LabNumbers.typed("5 500", decimals: 0), 5500)
+        XCTAssertEqual(LabNumbers.typed("1,234.5", decimals: 1), 1234.5)
+        XCTAssertNil(LabNumbers.typed("", decimals: 1))
+        XCTAssertNil(LabNumbers.typed("abc", decimals: 1))
+    }
+
     // MARK: Typed numbers past either end
 
     func testClampNoteNamesTheEndANumberWasSetTo() {
         XCTAssertEqual(LabeledSlider.clampNote(typed: 250, range: -100...100, step: 1),
                        "100 is the most; it was set to 100.")
-        let low = (-2.0).formatted(.number.precision(.fractionLength(0...2)))
+        let low = (-2.0).formatted(.number.locale(.lab).precision(.fractionLength(0...2)))
         XCTAssertEqual(LabeledSlider.clampNote(typed: -7, range: -2...2, step: 0.01, unit: " EV"),
                        "\(low) EV is the least; it was set to \(low) EV.")
         // In the reader's locale: 2.25 or 2,25.
-        let end = 2.25.formatted(.number.precision(.fractionLength(0...2)))
+        let end = 2.25.formatted(.number.locale(.lab).precision(.fractionLength(0...2)))
         XCTAssertEqual(LabeledSlider.clampNote(typed: 3.5, range: 0...2.25, step: 0.05),
                        "\(end) is the most; it was set to \(end).", "The end keeps the slider's decimals")
         XCTAssertNil(LabeledSlider.clampNote(typed: 100, range: -100...100, step: 1), "An end itself is no clamp")
@@ -199,7 +212,7 @@ import XCTest
         XCTAssertFalse(none.shows(section: .scan))
 
         let key = InspectorReveal.sectionKey(.scan)
-        XCTAssertEqual(key, "section:Scan & Color")
+        XCTAssertEqual(key, "section:Scan & Colour")
         let opened = InspectorReveal(all: false, stored: InspectorReveal(all: false, revealed: ["Grain"]).revealing(key))
         XCTAssertEqual(opened.revealed, ["Grain", key], "Revealing keeps what was revealed before")
         XCTAssertTrue(opened.shows(section: .scan))
@@ -236,13 +249,13 @@ import XCTest
 
     func testHideLineText() {
         XCTAssertNil(InspectorReveal.hideText([]))
-        XCTAssertEqual(InspectorReveal.hideText(["Scanner", "Color Management"]), "Hide Scanner, Color Management")
+        XCTAssertEqual(InspectorReveal.hideText(["Scanner", "Colour Management"]), "Hide Scanner, Colour Management")
     }
 
     func testMoreLineText() {
         XCTAssertNil(InspectorReveal.moreText([]))
         XCTAssertEqual(InspectorReveal.moreText(["Lens blur"]), "1 more: Lens blur")
-        XCTAssertEqual(InspectorReveal.moreText(["Scanner", "Color Management"]), "2 more: Scanner, Color Management")
+        XCTAssertEqual(InspectorReveal.moreText(["Scanner", "Colour Management"]), "2 more: Scanner, Colour Management")
     }
 
     func testShowAllControlsMenuTogglesTheDefault() throws {

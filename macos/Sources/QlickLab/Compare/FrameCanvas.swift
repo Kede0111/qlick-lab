@@ -77,12 +77,12 @@ struct FrameZoomControls: View {
         HStack(spacing: 8) {
             Button("Fit") { control.fit() }.buttonStyle(QPillButtonStyle(active: control.fitted))
                 .help("The whole frame")
-            Button("100 %") { control.actual() }.buttonStyle(QPillButtonStyle(active: control.magnification.map { abs($0 - 1) < 0.01 } ?? false))
+            Button("100%") { control.actual() }.buttonStyle(QPillButtonStyle(active: control.magnification.map { abs($0 - 1) < 0.01 } ?? false))
                 .help("Actual size")
             Slider(value: Binding(get: { log2(Double(control.zoom)) }, set: { control.canvas?.setZoom(CGFloat(pow(2, $0))) }), in: -2...5)
                 .controlSize(.mini).tint(Color(white: 0.75)).frame(width: 110)
                 .help("Zoom")
-            Text(control.magnification.map { "\(Int(($0 * 100).rounded())) %" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 44, alignment: .trailing)
+            Text(control.magnification.map { "\(Int(($0 * 100).rounded()))%" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 44, alignment: .trailing)
         }
     }
 }

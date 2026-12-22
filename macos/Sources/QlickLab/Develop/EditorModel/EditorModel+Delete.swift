@@ -54,7 +54,7 @@ extension EditorModel {
                     sidecars.enqueue(SidecarPatch(variant: id, replacement: .some(removed), defaultsVersion: SidecarDefaults.latest,
                                                   app: Self.appVersion), for: photo)
                 } catch {
-                    failure = failure ?? "“\(library.name(of: item))” couldn’t be removed: its .qlick file can’t be changed."
+                    failure = failure ?? "“\(library.name(of: item))” couldn’t be removed: its edits file can’t be changed."
                 }
             }
             library.reload(Array(before.keys))

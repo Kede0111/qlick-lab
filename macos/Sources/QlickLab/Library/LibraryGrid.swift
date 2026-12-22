@@ -30,7 +30,7 @@ struct GridSheet: View {
                     }
                     .padding(.horizontal, 18).padding(.top, 6)
                 }
-                SheetFoot(model: model)
+                SheetFoot(model: model, inSheet: inSheet)
             }
             .background(Theme.film)
             // Where the cells report their places (`SheetFlight`).
@@ -738,6 +738,8 @@ private struct SheetCell: View {
 /// "12 photographs · 1 selected" on the left, and the rows' Size on the right.
 private struct SheetFoot: View {
     let model: EditorModel
+    /// In the contact sheet, whose own bar has the background work already.
+    let inSheet: Bool
 
     var body: some View {
         HStack(spacing: 16) {
@@ -758,7 +760,7 @@ private struct SheetFoot: View {
                 LibraryFilterBar(model: model, inline: true).fixedSize()
             }
             Spacer(minLength: 0)
-            BackgroundActivity(model: model)
+            if !inSheet { BackgroundActivity(model: model) }
             Button { model.lab.filterBarVisible.toggle() } label: {
                 Image(systemName: model.lab.filterBarVisible ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
                     .font(.system(size: 13)).foregroundStyle(model.lab.filterBarVisible ? Theme.paper : Theme.dim)

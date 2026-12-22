@@ -46,7 +46,7 @@ extension EditorModel {
         if brightnessMatchFailedHere, let failure = brightnessMatchFailure { return failure.message }
         if brightnessMatchPending || matchingBrightness { return "Matching…" }
         guard let match = state.brightnessMatch, let ev = match.ev else { return nil }
-        let value = ev.formatted(.number.precision(.fractionLength(2)).sign(strategy: .always()))
+        let value = ev.formatted(.number.locale(.lab).precision(.fractionLength(2)).sign(strategy: .always()))
         let reference = isRaw ? "the camera" : "the original"
         return match.highlightLimited
             ? "Starts at \(value) EV to match \(reference), held back to protect highlights."

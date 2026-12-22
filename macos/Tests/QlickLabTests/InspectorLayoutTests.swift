@@ -89,7 +89,8 @@ import XCTest
         // The rows built by hand. Exposure's range moves with the matched EV,
         // within ±3, so ±6 covers it.
         specs += [Spec(title: "Exposure (EV)", range: -6...6, step: 0.05),
-                  Spec(title: "Angle", range: -CropSettings.maxAngle...CropSettings.maxAngle, step: 0.1, unit: "°"),
+                  Spec(title: "Negative exposure", range: -5...5, step: 0.1),
+                  Spec(title: "Lens blur (µm)", range: 0...100, step: 0.1),
                   Spec(title: "Width", range: 0...15, step: 0.1, unit: "%"),
                   Spec(title: "Line width", range: 0.05...2, step: 0.05, unit: "%")]
         XCTAssertGreaterThan(specs.count, 60)
@@ -99,7 +100,7 @@ import XCTest
         func width(_ text: String, _ font: NSFont) -> CGFloat { (text as NSString).size(withAttributes: [.font: font]).width }
         for spec in specs {
             XCTAssertLessThanOrEqual(width(spec.title, labelFont) + 8, Theme.Size.sliderLabel, spec.title)
-            let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...LabeledSlider.decimals(spec.step)))
+            let format = FloatingPointFormatStyle<Double>.number.locale(.lab).precision(.fractionLength(0...LabeledSlider.decimals(spec.step)))
             let (low, high) = (spec.range.lowerBound, spec.range.upperBound)
             for value in [low, low + spec.step, high - spec.step, high] {
                 let text = "\(value.formatted(format))\(spec.unit)"

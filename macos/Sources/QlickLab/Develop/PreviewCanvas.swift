@@ -285,9 +285,19 @@ final class ImageScrollView: NSScrollView {
     /// Every scroll and zoom, gestures included, moves the clip view's bounds.
     weak var canvasScale: CanvasScale?
     private var reportedMagnification: CGFloat = 0
+    private func reportMagnification() {
+        guard magnification != reportedMagnification else { return }
+        reportedMagnification = magnification
+        canvasScale?.changed?()
+    }
+    /// The clip view moves before the scroll view has its new magnification: said again once it has.
+    override func setMagnification(_ magnification: CGFloat, centeredAt point: NSPoint) {
+        super.setMagnification(magnification, centeredAt: point)
+        reportMagnification()
+    }
     override func reflectScrolledClipView(_ clipView: NSClipView) {
         super.reflectScrolledClipView(clipView)
-        if magnification != reportedMagnification { reportedMagnification = magnification; canvasScale?.changed?() }
+        reportMagnification()
         canvasScale?.moved?()
         photograph?.refreshSharp()
         photograph?.refreshOverlayLines()

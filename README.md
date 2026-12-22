@@ -223,7 +223,8 @@ the automatic check off. Coming from 0.1.x, install 0.2.0 once by hand; the next
 
 - Each photograph's marks, rating and development live in a small `.qsidecar` file beside it (`IMG_0412.CR3.qsidecar`;
   `.qlick` before, still read), the same file QLab writes on the iPhone (`docs/q-formats.md`).
-  They travel with the folder, and your originals are never written to.
+  For a DNG they go in the file's own metadata, unless Settings says otherwise. They travel with the folder, and the
+  image itself is never changed.
 - Each folder of an Archive can carry a `Roll.qlickroll` card (film, camera, notes), so it keeps them if you move it.
 - A catalogue is a `.qlicklab` package: the Archives, Boxes, Rolls and their order, as small JSON files. The
   photographs stay where they are.

@@ -92,7 +92,7 @@ enum ControlHelp {
 
         // Enlarger
         "enlarger.normalize_print_exposure": "Keeps mid-grey at the same print density from film to film.",
-        "enlarger.illuminant": "The enlarger’s lamp.",
+        "enlarger.illuminant": "The enlarger’s lamp. Balance Print sets the filtration for it.",
 
         // Film Glare, Scanner
         "film_render.glare.percent": "Stray light on the film: lifts the deepest blacks.",
@@ -215,7 +215,7 @@ enum ControlHelp {
         "Glare": "Room light reflecting off the print’s surface.",
         "Film Glare": "Stray light on the film scanned directly.",
         "Scanner": "Scans the print: sharpness, black and white points, viewing light.",
-        "Color Management": "How colours enter and leave the spectral simulation.",
+        "Colour Management": "How colours enter and leave the spectral simulation.",
         "Input Colour": "How the file’s values are read: its colour space and curve.",
         "Output": "The colour space the preview develops in."
     ]

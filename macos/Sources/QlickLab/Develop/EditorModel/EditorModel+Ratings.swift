@@ -242,7 +242,7 @@ extension EditorModel {
         let title = words.title != was.title ? words.title : nil, caption = words.caption != was.caption ? words.caption : nil
         if photo == sourceItem {
             guard var context = photoSidecar, context.photo == source else { return "Not saved" }
-            guard context.blocked == nil else { return "Not saved: its .qlick file can’t be changed" }
+            guard context.blocked == nil else { return "Not saved: its edits file can’t be changed" }
             guard !locked.contains(photo.photoFile.deletingLastPathComponent()) else { return "Not saved: the folder is read-only" }
             sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, rating: rating, flag: flag,
                                           label: label, keywords: keywords, title: title, caption: caption,
@@ -250,7 +250,7 @@ extension EditorModel {
             context.exists = context.written != nil || after.rating > 0 || after.flag != nil || !after.words.isEmpty
             photoSidecar = context
         } else {
-            guard before.problem == nil else { return "Not saved: its .qlick file can’t be changed" }
+            guard before.problem == nil else { return "Not saved: its edits file can’t be changed" }
             guard !locked.contains(photo.photoFile.deletingLastPathComponent()) else { return "Not saved: the folder is read-only" }
             // A duplicate's own variant; a photograph's first, or a new one if it has no file.
             sidecars.enqueue(SidecarPatch(variant: photo.variantID ?? SidecarRestore.newVariantID(), primary: photo.variantID == nil,

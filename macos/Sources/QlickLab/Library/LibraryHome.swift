@@ -17,7 +17,7 @@ struct LibraryHome: View {
             HStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
-                    TextField("Search", text: Binding(get: { lab.libraryQuery }, set: { lab.libraryQuery = $0 }))
+                    TextField("", text: Binding(get: { lab.libraryQuery }, set: { lab.libraryQuery = $0 })).quietPrompt("Search", empty: lab.libraryQuery.isEmpty)
                         .textFieldStyle(.plain).font(.system(size: 12.5)).focused($searching)
                     if !query.isEmpty {
                         Button { lab.libraryQuery = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Theme.dim) }.buttonStyle(.plain)
@@ -200,7 +200,7 @@ private struct ProjectSection: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 if renaming {
-                    TextField("Archive name", text: $name)
+                    TextField("", text: $name).quietPrompt("Archive name", empty: name.isEmpty)
                         .textFieldStyle(.plain).font(Theme.title(20)).frame(maxWidth: 380)
                         .onSubmit { lab.projects.update(project.id) { $0.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? $0.name : name }; renaming = false }
                         .onExitCommand { renaming = false }
@@ -224,7 +224,7 @@ private struct ProjectSection: View {
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
             }
             if editingNotes {
-                TextField("Archive note", text: $notes, axis: .vertical)
+                TextField("", text: $notes, axis: .vertical).quietPrompt("Archive note", empty: notes.isEmpty)
                     .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Color(white: 0.8)).lineLimit(1...5)
                     .padding(9).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06))).frame(maxWidth: 560)
                     .onSubmit { lab.projects.update(project.id) { $0.notes = notes }; editingNotes = false }
@@ -569,13 +569,12 @@ struct RollEditor: View {
             CapsLabel("Folder")
             field("Name", $roll.name)
             field("Film loaded", $roll.film, prompt: "Portra 400, pushed +1…")
+                .help("Printed along the edge of the contact sheet’s strips. The folder and its photographs aren’t changed.")
             field("Camera", $roll.camera, prompt: "Leica M6, 35 mm")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.dim)
                 TextField("Place, light, development…", text: $roll.notes, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
             }
-            Text("The film is printed along the edge of the contact sheet’s strips. The folder and its photographs aren’t changed.")
-                .font(.system(size: 10.5)).foregroundStyle(Theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(16)
         .frame(width: 320)
@@ -601,7 +600,7 @@ private struct LibraryEmpty: View {
         VStack(spacing: 16) {
             QMark(size: 54)
             Text("Your lab is empty").font(Theme.title(19)).foregroundStyle(Theme.paper)
-            Text("Drop a folder of photographs here: it becomes the first folder of an Archive.\nNothing is copied; your files stay where they are and are never changed.")
+            Text("Drop a folder of photographs here: it becomes the first folder of an Archive.\nNothing is copied or moved.")
                 .font(.system(size: 13)).foregroundStyle(Theme.dim).multilineTextAlignment(.center)
             Button("Import a Folder…") { model.lab.importPanel() }.buttonStyle(QPrimaryButtonStyle())
         }

@@ -12,6 +12,9 @@
   photograph whose edits can't be read isn't exported without them; Duplicate keeps the recipe, marks and words; a
   photograph that couldn't be deleted keeps its place in its Boxes.
 - **Backups see the edits**: a DNG's modification date follows the edits written into it.
+- **A lighter screen**: explanations are in the tooltips, the zoom is only under the photograph, the crop's angle only
+  under its dial (click the figure to type it), and what the lab prepares in the background is one line. The film
+  strip's names are clear of its scrollbar, quiet greys are easier to read, and figures are written the English way.
 
 ## 0.2.5 — dodge and burn, spotting
 

@@ -77,9 +77,6 @@ struct PrintFrameSection: View {
                 let photo = model.photoSize == .zero ? nil : model.photoSize
                 BorderStylePicker(selection: model.border(\.style), photo: photo, colors: (model.border.color, model.border.lineColor))
                     .padding(.horizontal, Theme.Size.gutter).padding(.vertical, 6)
-                if let photo, !BorderStyle.film35.fits(photo) {
-                    HintText("35mm needs a 3:2 or 3:4 photograph. This one is \(Self.ratio(photo)); crop it to 3:2 or 4:3 to use it.")
-                }
                 borderControls
                 TickRow(title: "Extend to 3:4 portrait", isOn: model.border(\.instagram), changed: model.border.instagram != BorderSettings().instagram,
                         help: "Adds white so the photograph fits a 3:4 portrait frame.")
@@ -98,8 +95,8 @@ struct PrintFrameSection: View {
             let keyline = model.border.style == .keyline
             borderSlider("Width", \.width, 0...15, step: 0.1, help: "The mat’s width, in % of the long edge.")
             if keyline { borderSlider("Line width", \.line, 0.05...2, step: 0.05, help: "The line’s width, in % of the long edge.") }
-            ColourWellRow(title: "Color", color: model.borderColor(\.color), help: "The mat’s colour.")
-            if keyline { ColourWellRow(title: "Line color", color: model.borderColor(\.lineColor), help: "The line’s colour.") }
+            ColourWellRow(title: "Colour", color: model.borderColor(\.color), help: "The mat’s colour.")
+            if keyline { ColourWellRow(title: "Line colour", color: model.borderColor(\.lineColor), help: "The line’s colour.") }
         case .film:
             borderSlider("Width", \.filmWidth, 0...15, step: 0.1, help: "Black around the film frame, in % of the long edge.")
         case .film35:
@@ -116,15 +113,6 @@ struct PrintFrameSection: View {
                              reset: { model.border(setting).wrappedValue = initial },
                              editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Change Border") },
                              help: help)
-    }
-
-
-    /// A photograph's aspect ratio as people name it, such as 16:9.
-    static func ratio(_ size: CGSize) -> String {
-        let ratio = max(size.width, size.height) / min(size.width, size.height)
-        let named = [(1.0, "1:1"), (5.0 / 4, "5:4"), (7.0 / 5, "7:5"), (16.0 / 9, "16:9"), (2.0, "2:1"), (21.0 / 9, "21:9")]
-        if let (_, name) = named.first(where: { abs(ratio / $0.0 - 1) <= 0.01 }) { return name }
-        return String(format: "%.2f:1", Double(ratio))
     }
 }
 
@@ -144,24 +132,22 @@ struct PrintColourSection: View {
             TickRow(title: "Encode with the colour space’s curve", isOn: model.toggle("io.output_cctf_encoding"),
                     changed: model.isModified("io.output_cctf_encoding"), help: "Off writes linear values, for further processing.")
             TickRow(title: "Proof", isOn: Binding(get: { model.proofing }, set: { model.proofing = $0 }), changed: !model.proofing,
-                    help: "The preview shows only what the output colour space holds.")
-            HintText(model.proofing
-                     ? "The preview is the print in \(space): every colour shown is one the file holds."
-                     : "The preview develops in ProPhoto RGB, as wide as the screen shows: not what a print in \(space) holds.")
+                    help: "The preview shows only what \(space) holds, as the file will. Off, as much as the screen shows.")
             TickRow(title: "Show out-of-gamut", isOn: Binding(get: { lab.showGamut }, set: { lab.showGamut = $0 }), changed: lab.showGamut,
                     help: "Marks in cyan the colours \(space) can’t hold.")
             if lab.showGamut {
                 if let check = lab.gamutCheck {
-                    HintText(check.fraction < 0.0005 ? "Every colour fits in \(space)."
-                             : "\(Self.percent(check.fraction)) of the photograph is out of \(space), marked in cyan\(model.border.enabled ? " (on the photograph without its border, fitted)" : " (fitted)").")
+                    // A measure, not a hint: how much of the photograph is out.
+                    ReadoutRow(title: "Out of \(space)", value: check.fraction < 0.0005 ? "Nothing" : Self.percent(check.fraction),
+                               help: "Marked in cyan on the photograph, fitted and without its border.")
                 } else {
-                    HintText("Checking the colours…")
+                    ReadoutRow(title: "Out of \(space)", value: "…")
                 }
             }
             GamutDiagram(space: space, cloud: lab.gamutCheck?.cloud ?? [])
                 .frame(maxWidth: 220).frame(maxWidth: .infinity)
                 .padding(.horizontal, Theme.Size.gutter).padding(.vertical, 6)
-            HintText("The visible colours, \(space) (white), the screen’s Display P3 (dashed), and the photograph’s colours.")
+                .help("The visible colours, \(space) (white), the screen’s Display P3 (dashed), and the photograph’s colours.")
         }
         // The check: another develop of the photograph, in ProPhoto RGB, by the Lab's second helper, a moment after
         // each new preview (an edit, another space). The cloud is taken from it too.
@@ -173,7 +159,7 @@ struct PrintColourSection: View {
     }
 
     static func percent(_ fraction: Double) -> String {
-        fraction < 0.01 ? "Less than 1 %" : "\(Int((fraction * 100).rounded())) %"
+        fraction < 0.01 ? "Less than 1%" : "\(Int((fraction * 100).rounded()))%"
     }
 }
 
@@ -214,13 +200,12 @@ struct PrintFileSection: View {
         let order = LabOrder.current(space: model.previewSpace)
         InkSection(title: "File") {
             ChoiceRow(title: "Order", items: LabOrder.allCases.map { .option($0.title, tag: $0.rawValue) }, selection: order?.rawValue ?? "Your own",
-                      help: "For a screen, to keep, or for paper. Sets the choices below.") { tag in
+                      help: order?.detail ?? "For a screen, to keep, or for paper. Sets the choices below.") { tag in
                 guard let next = LabOrder(rawValue: tag) else { return }
                 next.remember()
                 if model.previewSpace != next.colorSpace { model.choosePreviewSpace(next.colorSpace) }
                 revision += 1
             }
-            HintText(order?.detail ?? "Your own choices: pick an order to start from one of the lab’s.")
             ChoiceRow(title: "Format", items: OutputFormat.allCases.map { .option(Self.name($0), tag: $0.rawValue) }, selection: format.rawValue,
                       help: "The file the export makes") { tag in
                 guard let next = OutputFormat(rawValue: tag) else { return }

@@ -13,6 +13,9 @@ import XCTest
 
     func testCroppingSaysTheRatioAndTheExportedSize() {
         XCTAssertEqual(StatusText.cropping("3:2", size: CGSize(width: 3935.6, height: 2624.2)), "Cropping · 3:2 · 3936 × 2624 px")
+        XCTAssertEqual(StatusText.cropping("3:2", size: CGSize(width: 800, height: 600), note: "Already level"), "Cropping · 3:2 · 800 × 600 px · Already level")
+        XCTAssertEqual(StatusText.zoom(1), "100%")
+        XCTAssertEqual(StatusText.zoom(1.0 / 3), "33%")
         XCTAssertEqual(StatusText.cropping("Free", size: CGSize(width: 800, height: 600)), "Cropping · Free · 800 × 600 px")
     }
 

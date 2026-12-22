@@ -243,7 +243,7 @@ struct PhoneTransitSection: View {
                     .font(.system(size: 11)).foregroundStyle(Theme.dim)
                     .lineLimit(2).truncationMode(.middle)
                     .textSelection(.enabled)
-                    .help(PhoneImport.transitRoot(chosen: chosen).path)
+                    .help("The iPhone’s photographs wait here before they’re imported, then go. On a disk that isn’t connected, they wait in the Mac’s caches instead.")
             } button: {
                 Button("Change…") { choose() }.buttonStyle(OutlinedButtonStyle())
             }
@@ -252,7 +252,6 @@ struct PhoneTransitSection: View {
                     Button("Use the Mac’s Caches") { set(nil) }.buttonStyle(OutlinedButtonStyle())
                 }
             }
-            HintText("The iPhone’s photographs wait here before they’re imported, then go. On a disk that isn’t connected, they wait in the Mac’s caches instead.")
         }
     }
 

@@ -21,7 +21,7 @@ enum SidecarStorage: String, CaseIterable, Sendable {
     var title: String {
         switch self {
         case .insideDNG: "Inside DNG files"
-        case .qlickFiles: ".qlick files"
+        case .qlickFiles: ".qsidecar files"
         }
     }
 }

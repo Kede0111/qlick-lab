@@ -238,7 +238,7 @@ final class PreviewTests: XCTestCase {
         XCTAssertEqual(ids("slide"), ["velvia"])
         XCTAssertEqual(ids("black 400"), ["trix"])
         XCTAssertEqual(ids("gold 400"), [])
-        XCTAssertEqual(StockGroup.matching("velvia", in: groups).map(\.title), ["Color Slide"])
+        XCTAssertEqual(StockGroup.matching("velvia", in: groups).map(\.title), ["Colour Slide"])
     }
 
     func testAFavoritesOwnTagStandsForItsStock() {

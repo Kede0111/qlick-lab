@@ -341,7 +341,7 @@ private struct StockDetail: View {
                         if !profile.referenceIlluminant.isEmpty, !stock.paper { fact("Balanced for", profile.referenceIlluminant == "TH-KG3" ? "Tungsten" : "Daylight (\(profile.referenceIlluminant))") }
                         if !profile.antihalation.isEmpty, !stock.paper { fact("Anti-halation", ["strong": "Strong", "weak": "Weak", "no": "None", "none": "None"][profile.antihalation] ?? profile.antihalation) }
                     }
-                    if !stock.paper, let paper = model.papers.first(where: { $0.id == stock.target }) { fact("Suggested print", paper.name) }
+                    if !stock.paper, let paper = model.papers.first(where: { $0.id == stock.target }) { fact("Printed on", paper.name) }
                     if stock.positive, !stock.paper { fact("Print", "Scanned directly (slide)") }
                     if !stock.times.isEmpty { fact("Developments", stock.times.map { "\(Int($0)) min" }.joined(separator: ", ")) }
                 }
@@ -416,7 +416,7 @@ private struct StockDetail: View {
             content().frame(height: 132)
                 .padding(10)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.04)))
-            Text(help).font(.system(size: 10.5)).foregroundStyle(Theme.faint)
+                .help(help)
         }
     }
 }

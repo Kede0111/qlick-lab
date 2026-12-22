@@ -137,10 +137,9 @@ import SwiftUI
         min(max(x, 0), max(content - visible, 0))
     }
 
-    /// The foot's hint: how to try before anything is tried, how to keep or go back after.
-    static func hint(before: String?) -> String {
-        guard let before else { return "click to try · ← → to step" }
-        return "return keeps · esc goes back to \(before)"
+    /// Done's tooltip: it keeps what's tried, and Esc goes back to what was there.
+    static func doneHelp(paper: Bool, before: String?) -> String {
+        "Keep this \(paper ? "paper" : "film") (Return)" + (before.map { " · Esc goes back to \($0)" } ?? "")
     }
     /// While searching the index gives way to the count.
     static func matches(_ count: Int) -> String {
@@ -152,7 +151,7 @@ import SwiftUI
 }
 
 /// Where the strip and the status line were: the stocks as tiles of the
-/// photograph developed with each, and a foot with the group index, the hint,
+/// photograph developed with each, and a foot with the group index,
 /// Search and Done. A click tries a stock and the tray stays open (§4.5).
 struct StockTray: View {
     let model: EditorModel
@@ -468,7 +467,7 @@ struct StarShape: Shape {
     }
 }
 
-/// The tray's foot: the group index (the count while searching), the hint,
+/// The tray's foot: the group index (the count while searching),
 /// Search (films only) and Done.
 private struct TrayFoot: View {
     let model: EditorModel
@@ -488,10 +487,6 @@ private struct TrayFoot: View {
                     .font(Theme.serif(13, italic: true)).foregroundStyle(Theme.label).lineLimit(1)
             }
             Spacer(minLength: 12)
-            Text(StockTrayRules.hint(before: before))
-                .font(Theme.serif(13, italic: true)).foregroundStyle(Theme.dim).lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(-1)
             if !visit.paper {
                 TraySearchField(visit: visit, editing: $searching, submit: submit, cancel: cancel)
                     .frame(width: 130, height: 18)
@@ -511,10 +506,12 @@ private struct TrayFoot: View {
             .buttonStyle(.plain)
             .focusable(false)
             .padding(.leading, 10)
-            .help("Keep this \(visit.paper ? "paper" : "film") (Return)")
+            .help(StockTrayRules.doneHelp(paper: visit.paper, before: before))
         }
         .padding(.leading, 18).padding(.trailing, 18).padding(.bottom, 2)
         .frame(height: Theme.Size.statusLine)
+        .contentShape(Rectangle())
+        .help("Click to try · ← → to step")
     }
 
     /// The groups as words; the one in view underlined in pencil. A click jumps to it.

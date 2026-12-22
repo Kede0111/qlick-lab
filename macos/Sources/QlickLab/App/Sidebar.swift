@@ -124,7 +124,7 @@ struct RoomButton: View {
                 LabSymbol(symbol: symbol, points: 11, color: on ? Theme.accent : Theme.dim).frame(width: 16)
                 Text(title).font(.system(size: 12.5, weight: on ? .semibold : .regular)).foregroundStyle(on ? Theme.paper : Color(white: 0.82)).lineLimit(1)
                 Spacer(minLength: 4)
-                if let trailing { Text(trailing).font(Theme.value(11)).foregroundStyle(Theme.dim).lineLimit(1).truncationMode(.tail).layoutPriority(-1) }
+                if let trailing { Text(trailing).font(Theme.value(11)).foregroundStyle(Theme.quiet).lineLimit(1).truncationMode(.tail).layoutPriority(-1) }
             }
             .padding(.horizontal, 10)
             .frame(height: 26)
@@ -255,18 +255,20 @@ private struct CatalogMenu: View {
                 Button(CatalogList.name(of: url) + (lab.projects.isOpen && url.labStandardized == lab.projects.directory.labStandardized ? "  ✓" : "")) { lab.openCatalog(url) }
             }
         } label: {
-            Text(lab.catalogName + "  ⌄").font(.system(size: 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            Text(lab.catalogName + "  ⌄").font(.system(size: 10.5)).foregroundStyle(Theme.quiet).lineLimit(1)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
         .help("The open catalog")
     }
 }
 
-/// What the lab does in the background, each with its progress and its Stop (`BackgroundWork`); the
-/// import has its own, larger, above.
+/// What the lab does in the background, each with its progress and its Stop (`BackgroundWork`), in the rooms whose
+/// bar doesn't say it already; the import has its own, larger, above.
 private struct SidebarWork: View {
     let model: EditorModel
     var body: some View {
-        ForEach(BackgroundWork.tasks(model).filter { $0.kind != .importing }) { task in BackgroundTaskRow(task: task) }
+        if !BackgroundWork.inTheBar(model) {
+            ForEach(BackgroundWork.shown(model).filter { $0.kind != .importing }) { task in BackgroundTaskRow(task: task) }
+        }
     }
 }

@@ -273,7 +273,7 @@ struct LabeledSlider: View {
     @State private var hovered = false
     @State private var note: ClampNote?
     private var decimals: Int { Self.decimals(step) }
-    private var format: FloatingPointFormatStyle<Double> { .number.precision(.fractionLength(0...decimals)) }
+    private var format: FloatingPointFormatStyle<Double> { .number.locale(.lab).precision(.fractionLength(0...decimals)) }
 
     struct ClampNote: Equatable {
         let text: String
@@ -284,7 +284,7 @@ struct LabeledSlider: View {
 
     /// "3 is the most; it was set to 3." for a typed number past the end.
     static func clampNote(typed: Double, range: ClosedRange<Double>, step: Double, unit: String = "") -> String? {
-        let format = FloatingPointFormatStyle<Double>.number.precision(.fractionLength(0...decimals(step)))
+        let format = FloatingPointFormatStyle<Double>.number.locale(.lab).precision(.fractionLength(0...decimals(step)))
         if typed > range.upperBound {
             let end = "\(range.upperBound.formatted(format))\(unit)"
             return "\(end) is the most; it was set to \(end)."
@@ -398,14 +398,7 @@ struct ValueField: NSViewRepresentable {
     /// something that isn't a number).
     let onEnd: (Double?) -> Void
 
-    private var formatter: NumberFormatter {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.maximumFractionDigits = decimals
-        formatter.isLenient = true
-        return formatter
-    }
+    private var formatter: NumberFormatter { LabNumbers.formatter(decimals: decimals) }
 
     func makeNSView(context: Context) -> NSTextField {
         let field = InkTextField()
@@ -444,9 +437,9 @@ struct ValueField: NSViewRepresentable {
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
             var typed: Double?
-            if !cancelled, let number = parent.formatter.number(from: field.stringValue) {
-                typed = number.doubleValue
-                parent.value = number.doubleValue
+            if !cancelled, let number = LabNumbers.typed(field.stringValue, decimals: parent.decimals) {
+                typed = number
+                parent.value = number
             }
             parent.onEnd(typed)
         }

@@ -44,7 +44,7 @@ struct ColorMixerSection: View {
     var body: some View {
         let bw = model.filmIsBW
         let edited = ColorMixer.paths.contains(where: model.isModified)
-        InkSection(title: bw ? "Color Filters" : "Color Mixer", edited: edited) {
+        InkSection(title: bw ? "Colour Filters" : "Colour Mixer", edited: edited) {
             if bw {
                 ForEach(ColorMixer.bands.indices, id: \.self) { index in
                     slider(ColorMixer.bands[index], ColorMixer.luminancePath, index, property: "Luminance")
@@ -52,7 +52,7 @@ struct ColorMixerSection: View {
             } else {
                 let chosen = min(max(band, 0), 7)
                 HStack(spacing: 0) {
-                    RowLabel(title: "Color")
+                    RowLabel(title: "Colour")
                     Spacer(minLength: 8)
                     HStack(spacing: 7) {
                         ForEach(ColorMixer.bands.indices, id: \.self) { index in

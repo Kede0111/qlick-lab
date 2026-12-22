@@ -157,6 +157,16 @@ struct QMark: View {
     }
 }
 
+extension View {
+    /// What an empty field asks for, in the readable grey: the system draws its own prompts too faint on the lab's dark.
+    func quietPrompt(_ words: String, empty: Bool) -> some View {
+        overlay(alignment: .topLeading) {
+            if empty { Text(words).foregroundStyle(Theme.quiet).lineLimit(1).allowsHitTesting(false).accessibilityHidden(true) }
+        }
+        .accessibilityLabel(words)
+    }
+}
+
 /// A search field in a capsule, for the shelves (recipes, stocks).
 struct ShelfSearch: View {
     let prompt: String
@@ -166,7 +176,7 @@ struct ShelfSearch: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: "magnifyingglass").font(.system(size: 11)).foregroundStyle(Theme.dim)
-            TextField(prompt, text: $query).textFieldStyle(.plain).font(.system(size: 12.5))
+            TextField("", text: $query).quietPrompt(prompt, empty: query.isEmpty).textFieldStyle(.plain).font(.system(size: 12.5))
             if !query.isEmpty {
                 Button { query = "" } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(Theme.dim) }
                     .buttonStyle(.plain).help("Clear the search")

@@ -306,8 +306,15 @@ import XCTest
         let turned = StraightenDial.ticks(angle: 10)
         XCTAssertEqual(turned.first { $0.degree == 0 }?.x ?? 0, StraightenDial.width / 2 - 10 * StraightenDial.spacing, accuracy: 0.01)
         XCTAssertEqual(turned.first { $0.degree == 10 }?.x ?? 0, StraightenDial.width / 2, accuracy: 0.01)
-        XCTAssertEqual(StraightenDial.degrees(0), "\(0.0.formatted(.number.precision(.fractionLength(1))))°")
-        XCTAssertEqual(StraightenDial.degrees(-2.5), "\((-2.5).formatted(.number.precision(.fractionLength(1))))°")
+        XCTAssertEqual(StraightenDial.degrees(0), "0.0°")
+        // Under the photograph when there's room; in a small window, shorter, with Auto and the quarter turns in view.
+        let wide = StraightenDial.place(around: 600, room: 1200)
+        XCTAssertEqual(wide.width, StraightenDial.width)
+        XCTAssertEqual(wide.x, 600 - StraightenDial.width / 2, accuracy: 1)
+        let narrow = StraightenDial.place(around: 194, room: 388)
+        XCTAssertGreaterThanOrEqual(narrow.x - StraightenDial.autoRoom, 0)
+        XCTAssertLessThanOrEqual(narrow.x + narrow.width + StraightenDial.turnRoom, 388)
+        XCTAssertEqual(StraightenDial.degrees(-2.5), "-2.5°")
     }
 
     /// The photograph being cropped sits where the print does: between the

@@ -16,8 +16,10 @@ extension Theme {
         static let line: UInt32 = 0x333333
         /// Slider track, outlines, separators, outlined buttons. Only on things whose words or shape already say what they are.
         static let track: UInt32 = 0x474747
-        /// The faintest words and marks: disabled hints, empty states.
-        static let faint: UInt32 = 0x525252
+        /// The faintest words and marks: empty states, asides. Still read on the panel (4.5 to 1).
+        static let faint: UInt32 = 0x7d7d7d
+        /// Quiet words on a surface lighter than the panel: the sidebar's counts and headings, a field's prompt (4.5 to 1 there).
+        static let quiet: UInt32 = 0x969696
         /// Values at their default, hints, secondary words, capital labels.
         static let dim: UInt32 = 0x808080
         /// Control labels.

@@ -335,7 +335,7 @@ struct FindingSection: View {
             let imports = lab.lastImportCount
             SidebarRow(symbol: LabGlyph.cardIn.symbol, name: "Last Import", depth: 0, count: imports > 0 ? imports : nil, on: view == .lastImport,
                        dim: imports == 0, action: { lab.open(.lastImport) })
-                .help(lab.lastImportDate.map { "Imported " + $0.formatted(date: .abbreviated, time: .shortened) } ?? "The photographs of the last import")
+                .help(lab.lastImportDate.map { "Imported " + $0.formatted(.dateTime.locale(.lab).day().month(.abbreviated).year().hour().minute()) } ?? "The photographs of the last import")
             SidebarRow(symbol: LabGlyph.ring.symbol, name: "Picks", depth: 0, count: lab.picksCount, on: view == .picks,
                        action: { lab.open(.picks) })
                 .help("Every picked photograph of every Archive")
@@ -373,7 +373,7 @@ struct SidebarHint: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+        Text(text).font(.system(size: 11.5)).foregroundStyle(Theme.quiet)
             .fixedSize(horizontal: false, vertical: true)
             .padding(.leading, SidebarMetrics.textLeading).padding(.trailing, 8).padding(.top, 2).padding(.bottom, 4)
     }
@@ -426,7 +426,7 @@ struct SidebarRow<Adding: View>: View {
                     if offline, !(hovered && Adding.self != EmptyView.self) {
                         OfflineTag()
                     } else if let count, !(hovered && Adding.self != EmptyView.self) {
-                        Text("\(count)").font(Theme.value(11)).foregroundStyle(Theme.faint)
+                        Text("\(count)").font(Theme.value(11)).foregroundStyle(Theme.quiet)
                     }
                 }
                 .padding(.trailing, 8)
@@ -504,7 +504,7 @@ struct RollLookMenu: View {
 /// A Folder whose disk isn't connected or doesn't answer, in place of its count.
 struct OfflineTag: View {
     var body: some View {
-        Text("OFFLINE").font(.system(size: 8.5, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.dim)
+        Text("OFFLINE").font(.system(size: 8.5, weight: .semibold)).tracking(0.6).foregroundStyle(Theme.quiet)
             .padding(.horizontal, 5).padding(.vertical, 1.5)
             .overlay(Capsule().strokeBorder(Theme.dim.opacity(0.6), lineWidth: 0.75))
             .accessibilityLabel("Offline")

@@ -23,7 +23,7 @@ enum Theme {
     /// The lab's red, in Display P3 (QLab's).
     static let accent = Color(.displayP3, red: P3.accent.0, green: P3.accent.1, blue: P3.accent.2)
     static let warn = color(Hex.warn), onAccent = color(Hex.onAccent), blank = color(Hex.blank)
-    static let faint = color(Hex.faint), raised = color(Hex.raised)
+    static let faint = color(Hex.faint), quiet = color(Hex.quiet), raised = color(Hex.raised)
 
     /// The same tokens for AppKit and Core Animation.
     enum NS {
@@ -31,7 +31,7 @@ enum Theme {
         static let line = nsColor(Hex.line), track = nsColor(Hex.track), dim = nsColor(Hex.dim)
         static let label = nsColor(Hex.label), paper = nsColor(Hex.paper), accent = nsColor(Hex.accent)
         static let warn = nsColor(Hex.warn), onAccent = nsColor(Hex.onAccent), blank = nsColor(Hex.blank)
-        static let faint = nsColor(Hex.faint), raised = nsColor(Hex.raised)
+        static let faint = nsColor(Hex.faint), quiet = nsColor(Hex.quiet), raised = nsColor(Hex.raised)
     }
 
     /// Text selection: the pencil at 0.32, never system blue (§4.9).
@@ -83,6 +83,8 @@ enum Theme {
         static let strip: CGFloat = 158
         static let stripTopPadding: CGFloat = 6
         static let stripRebate: CGFloat = 12
+        /// The strip's scrollbar, under the rebate and its names.
+        static let stripScrubber: CGFloat = 10
         static let stripGap: CGFloat = 5
         static let statusLine: CGFloat = 28
         static let tray: CGFloat = strip + statusLine

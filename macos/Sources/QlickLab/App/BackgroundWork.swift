@@ -7,7 +7,9 @@ import SwiftUI
 struct BackgroundTask: Identifiable {
     enum Kind: String, CaseIterable {
         case export, importing, recipe, reading, proxies, thumbnails, previews, saving
-        /// One word, where there's little room: the pill and the sidebar.
+        /// The four that ready the photographs to be seen, said as one (`BackgroundWork.shown`).
+        case preparing
+        /// One word, where there's little room (`BackgroundTask.brief`).
         var word: String {
             switch self {
             case .export: "Export"
@@ -18,8 +20,11 @@ struct BackgroundTask: Identifiable {
             case .thumbnails: "Thumbnails"
             case .previews: "Previews"
             case .saving: "Saving"
+            case .preparing: "Preparing"
             }
         }
+        /// What the lab makes ahead so the photographs open at once.
+        var readies: Bool { self == .reading || self == .proxies || self == .thumbnails || self == .previews }
     }
     let kind: Kind
     var id: String { kind.rawValue }
@@ -36,9 +41,17 @@ struct BackgroundTask: Identifiable {
 
     /// "12 of 340", "48 left": counted from 1, the one under way included.
     var figure: String {
+        // Its title counts them already.
+        if kind == .preparing { return "" }
         if let total { return "\(BackgroundWork.number(min(done + 1, total))) of \(BackgroundWork.number(total))" }
         return left.map { "\(BackgroundWork.number($0)) left" } ?? ""
     }
+
+    /// What it's called where there's little room: the pill and the sidebar.
+    var brief: String { kind == .preparing ? title : kind.word }
+
+    /// How many photographs it still has to do.
+    var remaining: Int { total.map { max($0 - done, 0) } ?? left ?? 0 }
 
     var fraction: Double? { total.map { $0 > 0 ? Double(done) / Double($0) : 0 } }
 }
@@ -103,6 +116,36 @@ struct BackgroundTask: Identifiable {
         return tasks
     }
 
+    /// The work as the interface shows it: what readies the photographs (their thumbnails, proxies and previews) is one
+    /// line, "Preparing 6 photographs", stopped as one. The rest is as it is.
+    static func shown(_ model: EditorModel) -> [BackgroundTask] { shown(tasks(model)) }
+
+    static func shown(_ tasks: [BackgroundTask]) -> [BackgroundTask] {
+        let parts = tasks.filter(\.kind.readies)
+        guard let first = tasks.firstIndex(where: \.kind.readies) else { return tasks }
+        // The same photographs go through each queue: the longest says how many are left.
+        let left = max(parts.map(\.remaining).max() ?? 0, 1)
+        let counted = parts.allSatisfy { $0.total != nil }
+        let stops = parts.compactMap(\.stop)
+        let one = BackgroundTask(kind: .preparing, title: "Preparing \(number(left)) \(left == 1 ? "photograph" : "photographs")",
+                                 detail: parts.first { $0.kind == .proxies || $0.kind == .previews }?.detail,
+                                 done: parts.reduce(0) { $0 + $1.done }, total: counted ? parts.reduce(0) { $0 + ($1.total ?? 0) } : nil, left: left,
+                                 stop: stops.isEmpty ? nil : { for stop in stops { stop() } }, stopHelp: "Stop preparing photographs")
+        var shown = tasks.filter { !$0.kind.readies }
+        shown.insert(one, at: first)
+        return shown
+    }
+
+    /// Whether the room open has the work in its own bar (`BackgroundActivity`): the sidebar then leaves it there.
+    static func inTheBar(_ model: EditorModel) -> Bool {
+        guard model.lab.projects.isOpen else { return false }
+        switch model.lab.workspace {
+        case .contactSheet, .compare: return true
+        case .develop: return model.mode == .grid || (model.lab.toolbarVisible && !model.imageOnly)
+        case .library, .recipes, .films, .papers, .importer, .print: return false
+        }
+    }
+
     /// Stops every queue that can be stopped: exports, imports, recipes, proxies, thumbnails off screen and
     /// previews. Edits being written are always finished.
     static func stopAll(_ model: EditorModel) {
@@ -114,7 +157,7 @@ struct BackgroundTask: Identifiable {
     }
 
     /// 9,561: grouped as the interface's other counts are.
-    nonisolated static func number(_ value: Int) -> String { value.formatted(.number.grouping(.automatic)) }
+    nonisolated static func number(_ value: Int) -> String { value.formatted(.number.locale(.lab).grouping(.automatic)) }
 }
 
 /// The lab at work in the background, where you are (grid, contact sheet, Develop): a turning mark,
@@ -124,13 +167,14 @@ struct BackgroundActivity: View {
     @State private var open = false
 
     var body: some View {
-        let tasks = BackgroundWork.tasks(model)
+        // The import has its own line in the sidebar, when it's there.
+        let tasks = BackgroundWork.shown(model).filter { $0.kind != .importing || !model.lab.sidebarVisible }
         if let first = tasks.first {
             Button { open.toggle() } label: {
                 HStack(spacing: 7) {
                     ProgressView().controlSize(.mini).tint(Theme.accent)
-                    Text(first.kind.word).font(.system(size: 11)).foregroundStyle(Color(white: 0.8)).lineLimit(1)
-                    Text(first.figure).font(Theme.value(11)).foregroundStyle(Theme.dim).lineLimit(1)
+                    Text(first.brief).font(.system(size: 11)).monospacedDigit().foregroundStyle(Color(white: 0.8)).lineLimit(1)
+                    if !first.figure.isEmpty { Text(first.figure).font(Theme.value(11)).foregroundStyle(Theme.dim).lineLimit(1) }
                     if tasks.count > 1 {
                         Text("+\(tasks.count - 1)").font(Theme.value(10.5, weight: .medium)).foregroundStyle(Theme.paper)
                             .padding(.horizontal, 5).frame(height: 15)
@@ -164,7 +208,7 @@ struct BackgroundWorkPanel: View {
     let model: EditorModel
 
     var body: some View {
-        let tasks = BackgroundWork.tasks(model)
+        let tasks = BackgroundWork.shown(model)
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 CapsLabel("Background work")
@@ -207,10 +251,10 @@ struct BackgroundTaskRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: large ? 6 : 5) {
             HStack(spacing: 8) {
-                Text(large ? task.title : task.kind.word).font(.system(size: large ? 12 : 10.5, weight: large ? .medium : .regular))
-                    .foregroundStyle(large ? Theme.paper : Theme.dim).lineLimit(1)
+                Text(large ? task.title : task.brief).font(.system(size: large ? 12 : 10.5, weight: large ? .medium : .regular))
+                    .foregroundStyle(large ? Theme.paper : Theme.quiet).lineLimit(1)
                 Spacer(minLength: 6)
-                Text(task.figure).font(Theme.value(large ? 11.5 : 10.5)).foregroundStyle(Theme.dim).lineLimit(1)
+                Text(task.figure).font(Theme.value(large ? 11.5 : 10.5)).foregroundStyle(Theme.quiet).lineLimit(1)
                 if let stop = task.stop {
                     Button(action: stop) {
                         Image(systemName: "xmark.circle.fill").font(.system(size: large ? 13 : 10))

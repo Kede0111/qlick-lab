@@ -191,10 +191,10 @@ enum ToneHandle: Equatable {
         case .curve: ToneGraphPaths.gamma
         }
     }
-    var hint: String {
+    var help: String {
         switch self {
-        case .middle: "drag sideways"
-        default: "drag up or down"
+        case .middle: "Drag sideways · double-click to reset"
+        default: "Drag up or down · double-click to reset"
         }
     }
 }
@@ -245,20 +245,20 @@ struct ToneGraphView: View {
                 Text("shadows"); Spacer(); Text("midtones"); Spacer(); Text("highlights")
             }
             .font(Theme.serif(12, italic: true)).foregroundStyle(Theme.dim)
+            // Under the pointer, the handle's name and value take the words' place.
+            .opacity(label == nil ? 1 : 0)
+            .overlay { if let label { Text(label).font(Theme.serif(13, italic: true)).foregroundStyle(Theme.paper).lineLimit(1).fixedSize() } }
             .accessibilityHidden(true)
-            Text(label).font(Theme.serif(13, italic: true)).foregroundStyle(drag == nil && hovered == nil ? Theme.dim : Theme.paper).lineLimit(1)
         }
         .onAppear { model.toneGraphAppeared(true) }
         .onDisappear { model.toneGraphAppeared(false) }
     }
 
-    private var label: String {
-        let active = drag?.handle ?? hovered
-        guard let active else {
-            return model.toneCurve == nil ? "Tone graph" : "Drag the curve or a handle"
-        }
+    /// The handle held or under the pointer, and its value.
+    private var label: String? {
+        guard let active = drag?.handle ?? hovered else { return nil }
         let value = model.value(active.path).double
-        return "\(active.title) \(value.formatted(.number.precision(.fractionLength(2))))\(drag == nil ? " · \(active.hint)" : "")"
+        return "\(active.title) \(value.formatted(.number.locale(.lab).precision(.fractionLength(2))))"
     }
 
     private var display: ToneDisplay? { model.toneCurve?.predicted(controls) }
@@ -286,6 +286,7 @@ struct ToneGraphView: View {
             }
         }
         .background(Theme.bg, in: RoundedRectangle(cornerRadius: 3))
+        .help(hovered?.help ?? "Drag the curve or a handle")
         .accessibilityElement()
         .accessibilityLabel("Tone graph")
         .accessibilityValue("The print's brightness for each film exposure. Drag the middle handle sideways for print exposure, the side handles or the curve up or down for contrast.")

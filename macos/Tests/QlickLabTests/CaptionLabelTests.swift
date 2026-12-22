@@ -26,14 +26,14 @@ import XCTest
         XCTAssertEqual(PhotoFacts.shutter(1.0 / 1250), "1/1250")
         XCTAssertEqual(PhotoFacts.shutter(1.0 / 640), "1/640")
         XCTAssertEqual(PhotoFacts.shutter(0.5), "1/2", "A whole fraction stays a fraction")
-        let decimal = 1.3.formatted(.number.precision(.fractionLength(0...1)))
+        let decimal = "1.3"
         XCTAssertEqual(PhotoFacts.shutter(1.3), "\(decimal) s")
         XCTAssertEqual(PhotoFacts.shutter(2), "2 s")
         XCTAssertEqual(PhotoFacts.shutter(30), "30 s")
     }
 
     func testCaptionItemsInOrderSkippingWhatsMissing() {
-        let aperture = 2.8.formatted(.number.precision(.fractionLength(0...1)))
+        let aperture = "2.8"
         let facts = PhotoFacts(properties: [
             kCGImagePropertyTIFFDictionary: [kCGImagePropertyTIFFMake: "NIKON CORPORATION", kCGImagePropertyTIFFModel: "NIKON Z f"] as [CFString: Any],
             kCGImagePropertyExifDictionary: [kCGImagePropertyExifISOSpeedRatings: [160], kCGImagePropertyExifExposureTime: 0.0008,
