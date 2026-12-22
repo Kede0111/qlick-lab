@@ -13,7 +13,7 @@ struct WorkspaceOverlay: View {
             switch lab.workspace {
             case .develop: EmptyView()
             case .library: LibraryHome(model: model)
-            case .contactSheet: ContactSheetWorkspace(model: model)
+            case .contactSheet: DarkroomGate(model: model) { ContactSheetWorkspace(model: model) }
             case .compare: CompareWorkspace(model: model)
             case .recipes: RecipesWorkspace(model: model)
             case .films: StockLibrary(model: model, papers: false)
@@ -30,6 +30,9 @@ struct WorkspaceOverlay: View {
         }
         .sheet(item: Binding(get: { lab.smartRollDraft }, set: { lab.smartRollDraft = $0 })) { draft in
             SmartRollEditor(lab: lab, draft: draft)
+        }
+        .sheet(item: Binding(get: { lab.sealedRollDraft }, set: { lab.sealedRollDraft = $0 })) { draft in
+            NewSealedRollSheet(lab: lab, draft: draft)
         }
         .sheet(isPresented: Binding(get: { lab.printing }, set: { lab.printing = $0 })) {
             SheetPrintDialog(model: model)
@@ -121,7 +124,7 @@ struct WorkspaceOverlay: View {
         if sidebarItem.isCollapsed == lab.sidebarVisible { sidebarItem.animator().isCollapsed = !lab.sidebarVisible }
         // The contact sheet's Grid is the editor's own sheet, under the room: nothing covers it.
         // No catalogue open: the window asks for one, over every room (`NoCatalogView`).
-        let covered = !lab.projects.isOpen || lab.workspace != .develop && lab.workspace != .print && !(lab.workspace == .contactSheet && lab.sheet.style == .grid && model.source != nil)
+        let covered = !lab.projects.isOpen || lab.workspace != .develop && lab.workspace != .print && !(lab.workspace == .contactSheet && lab.sheet.style == .grid && model.source != nil && !lab.showsDarkroom)
         model.canvasScale.covered = covered
         if overlay.isHidden == covered {
             overlay.isHidden = !covered

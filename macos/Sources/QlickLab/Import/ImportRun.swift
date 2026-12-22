@@ -470,7 +470,7 @@ extension ImportSession {
         let projects = model.lab.projects
         let taken = frames.flatMap { ImportPlan.files(of: $0, options.pairs).map(\.url) }
         let within = root.map { [$0] } ?? Array(Set(frames.map { $0.file.url.deletingLastPathComponent() }))
-        let left = Self.leftOut(of: self.frames, taken: taken, within: within) { projects.holds($0) }
+        let left = Self.leftOut(of: self.frames, taken: taken, within: within) { projects.holds($0) || projects.isSealed($0) }
         let takenPaths = Set(taken.map { $0.labStandardized.path })
         projects.replaceRemoved(projects.removed.subtracting(takenPaths).union(left.map { $0.labStandardized.path }))
         activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Adding photographs")

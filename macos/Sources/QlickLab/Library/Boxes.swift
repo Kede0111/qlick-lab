@@ -24,7 +24,8 @@ extension LabState {
             heading.subtitle = (["Box"] + path.dropLast().map(\.name)).joined(separator: "  ·  ")
         } else if case .roll(let id, let box)? = view, let path = projects.boxPath(box), let roll = path.last?.rolls.first(where: { $0.id == id }) {
             heading.title = roll.name
-            heading.subtitle = ([roll.isSmart ? "Smart Roll" : "Roll"] + path.map(\.name)).joined(separator: "  ·  ")
+            let developed = roll.developedAt.map { "Developed " + $0.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB"))) }
+            heading.subtitle = ([roll.isSmart ? "Smart Roll" : "Roll"] + path.map(\.name) + (developed.map { [$0] } ?? [])).joined(separator: "  ·  ")
         } else if let view, let title = Self.fixedTitle(view) {
             heading.title = title
             switch view {

@@ -53,7 +53,7 @@ extension LabState {
                 // A Box stays open while it's there (its shelf, or its empty state, shows); an empty Roll closes.
                 let gone: Bool = switch holder {
                 case .box(let id): projects.box(id) == nil
-                case .roll: projects.frames(of: holder).isEmpty
+                case .roll: projects.frames(of: holder).isEmpty && !projects.isSealed(holder)
                 }
                 if gone { model.closeFolder(); show(.library); return }
             }
@@ -199,7 +199,8 @@ extension LabState {
         if undoable("Add \(Self.title(new.count)) to Box", { projects.addFrames(new, to: holder); return true }) {
             note("Added", "\(photographs(new.count)) to “\(projects.shortName(holder) ?? "")”")
             // With "One film stock per Roll", what goes into a Roll takes its look.
-            if Self.oneStockPerRoll, case .roll(let id, let box) = holder, let look = projects.boxRoll(id, in: box)?.roll.look {
+            // A sealed Roll's film waits for its development.
+            if Self.oneStockPerRoll, !projects.isSealed(holder), case .roll(let id, let box) = holder, let look = projects.boxRoll(id, in: box)?.roll.look {
                 model.labApplyLook(look, to: new)
             }
         }
@@ -216,7 +217,7 @@ extension LabState {
         projects.changeBox(box) { b in
             if let i = b.rolls.firstIndex(where: { $0.id == id }) { b.rolls[i].look = look }
         }
-        guard let look else { return }
+        guard let look, !projects.isSealed(holder) else { return }
         let photos = projects.frames(of: holder).map { URL(fileURLWithPath: $0, isDirectory: false) }
         model.labApplyLook(look, to: photos)
     }

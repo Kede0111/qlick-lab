@@ -29,6 +29,8 @@ enum LabGlyph: String, CaseIterable, Sendable {
     case canister
     /// A Smart Roll: the cartridge, with a spark in the lab's red.
     case smartCanister
+    /// A sealed Roll: the cartridge with its film all inside, a strip of red tape round it.
+    case sealedCanister
     /// Where Rolls are dropped: the lab's cartridge drawing, only for "Drop Rolls here".
     case dropCanister
     /// The Archives: an archive box seen from the front, its hand hole and label holder.
@@ -183,6 +185,10 @@ enum LabGlyph: String, CaseIterable, Sendable {
             if self == .smartCanister {
                 context.fill(spark(g, centre: (19.5, 4.5), radius: 3.6), with: .color(mark))
             }
+
+        case .sealedCanister:
+            cartridge(g, line: line, x: 7)
+            context.fill(Path(roundedRect: g.r(6.2, 11.4, 10.8, 3.4), cornerRadius: g.s * 0.5), with: .color(mark))
 
         case .dropCanister:
             // The place Rolls are dropped ("Drop Rolls here"): the lab's own cartridge, traced from a drawing (800 × 560, scaled onto the grid):

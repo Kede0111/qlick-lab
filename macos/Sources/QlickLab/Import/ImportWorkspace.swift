@@ -364,7 +364,7 @@ struct ImportBrowser: View {
     var body: some View {
         let session = session
         ZStack {
-            switch session.view {
+            switch session.sealsImport ? .grid : session.view {
             case .grid: grid
             case .loupe: ImportLoupe(model: model)
             case .compare: ImportCompare(model: model)
@@ -521,7 +521,9 @@ struct ImportCell: View {
         VStack(spacing: 5) {
             ZStack {
                 RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color(white: current ? 0.13 : 0.085))
-                if let image = session.developed[id] ?? image {
+                if session.sealsImport {
+                    LatentFrame().padding(7).opacity(included ? 1 : 0.28)
+                } else if let image = session.developed[id] ?? image {
                     TurnedPicture(image: image, rotation: marks.rotation)
                         .padding(7)
                         .opacity(included ? (marks.flag == "reject" ? 0.45 : 1) : 0.28)

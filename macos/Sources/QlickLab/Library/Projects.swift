@@ -38,6 +38,10 @@ struct BoxRoll: Codable, Identifiable, Hashable, Sendable {
     /// (`recipe:<name>`) chosen from its menu. With Settings' "One film stock per Roll", photographs put in it later get
     /// it too. Nil: each photograph keeps its own.
     var look: String? = nil
+    /// Sealed then: its photographs are listed nowhere until it's developed (`SealedRoll`). Nil: an ordinary Roll.
+    var sealedAt: Date? = nil
+    /// When a sealed Roll was developed.
+    var developedAt: Date? = nil
 
     var isSmart: Bool { rules != nil }
 }
@@ -319,7 +323,7 @@ struct RollStats: Equatable, Sendable {
         guard isOpen else { return false }
         // By the path's words alone: a disk that doesn't answer is never asked.
         let path = url.labStandardized.path
-        if removed.contains(path) { return false }
+        if removed.contains(path) || sealed.contains(path) { return false }
         return place(of: (path as NSString).deletingLastPathComponent) != nil
     }
 
@@ -560,7 +564,23 @@ struct RollStats: Equatable, Sendable {
     // MARK: Boxes and their Rolls
 
     /// The catalogue's Boxes on top, each with the Boxes inside it, in its file `boxes.json` (`BoxesFile`).
-    private(set) var boxes: [LabBox] = []
+    private(set) var boxes: [LabBox] = [] {
+        didSet {
+            let now = SealedRoll.frames(in: boxes)
+            if now != sealed { sealed = now }
+        }
+    }
+
+    /// The photographs waiting in sealed Rolls, by path (`SealedRoll`): left out of every listing until their Roll is
+    /// developed.
+    private(set) var sealed: Set<String> = [] {
+        didSet {
+            PhotoFolder.excluded = removed.union(sealed)
+            sealedChanged?(sealed.symmetricDifference(oldValue))
+        }
+    }
+    /// Told when `sealed` changes, with the photographs that came or went.
+    @ObservationIgnored var sealedChanged: ((Set<String>) -> Void)?
 
     /// The photographs removed from the lab (Remove from Qlick Lab), by path: left out of every listing (their
     /// Archive's, a Folder's, the counts) and out of every Box. Their files aren't touched. In `removed.json`
@@ -568,7 +588,7 @@ struct RollStats: Equatable, Sendable {
     private(set) var removed: Set<String> = [] {
         didSet {
             guard removed != oldValue else { return }
-            PhotoFolder.excluded = removed
+            PhotoFolder.excluded = removed.union(sealed)
             removedChanged?(removed.symmetricDifference(oldValue))
         }
     }
@@ -1448,6 +1468,7 @@ extension ProjectStore.Snapshot {
     static func reverting(boxes current: [LabBox], from after: [LabBox], to before: [LabBox]) -> [LabBox] {
         guard after != before else { return current }
         guard current != after else { return before }
+        let thenRolls = rolls(of: after), nowRolls = rolls(of: current)
         let afterLists = frameLists(after), currentLists = frameLists(current), known = ids(of: after).union(ids(of: before))
         func replay(_ frames: [String], _ id: UUID) -> [String] {
             guard let then = afterLists[id], let now = currentLists[id], then != now else { return frames }
@@ -1459,7 +1480,11 @@ extension ProjectStore.Snapshot {
         func rebuild(_ box: LabBox) -> LabBox {
             var box = box
             box.frames = replay(box.frames, box.id)
-            box.rolls = box.rolls.map { roll in var roll = roll; roll.frames = replay(roll.frames, roll.id); return roll }
+            box.rolls = box.rolls.map { roll in
+                var roll = roll
+                roll.frames = replay(roll.frames, roll.id)
+                return SealedRoll.keeping(nowRolls[roll.id], since: thenRolls[roll.id], on: roll)
+            }
             box.boxes = box.boxes.map(rebuild)
             return box
         }
@@ -1490,6 +1515,10 @@ extension ProjectStore.Snapshot {
             for roll in box.rolls { lists[roll.id] = roll.frames }
         }
         return lists
+    }
+
+    private static func rolls(of boxes: [LabBox]) -> [UUID: BoxRoll] {
+        Dictionary(boxes.flatMap(\.all).flatMap(\.rolls).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
     private static func ids(of boxes: [LabBox]) -> Set<UUID> {

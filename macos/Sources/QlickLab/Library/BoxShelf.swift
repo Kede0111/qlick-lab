@@ -17,6 +17,8 @@ struct BoxShelfItem: Identifiable, Equatable, Sendable {
     var rolls = 0
     /// A Roll's first photographs, by path: the frames out of its canister.
     var leader: [String] = []
+    /// A sealed Roll: its film is all in the canister.
+    var sealed = false
 
     var id: SidebarTarget { target }
     var holder: Holder? { target.holder }
@@ -39,7 +41,7 @@ struct BoxShelfItem: Identifiable, Equatable, Sendable {
             if boxes > 0 { parts.append(boxes == 1 ? "1 Box" : "\(boxes) Boxes") }
             if rolls > 0 { parts.append(rolls == 1 ? "1 Roll" : "\(rolls) Rolls") }
             return parts.joined(separator: " · ")
-        case .roll: return photographs(count)
+        case .roll: return sealed ? "Sealed · \(photographs(count))" : photographs(count)
         case .smartRoll: return "Smart Roll · \(count)"
         }
     }
@@ -138,7 +140,7 @@ extension ProjectStore {
         for roll in box.rolls {
             let list = frames(of: .roll(roll.id, box: id))
             items.append(BoxShelfItem(kind: roll.isSmart ? .smartRoll : .roll, target: .roll(roll.id, box: id), name: roll.name,
-                                      count: list.count, leader: Array(list.prefix(2))))
+                                      count: list.count, leader: leader(list), sealed: roll.isSealed))
         }
         return items
     }

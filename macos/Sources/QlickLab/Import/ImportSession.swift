@@ -335,7 +335,8 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         // What belongs to one import subject is chosen again for each source: the Archive (required), the Box or Roll,
         // the film card. `LabState.importFolders` names the Archive after opening.
         if source.root != lastSource {
-            options.project = ""; options.projectID = nil; options.boxID = nil; options.boxRollID = nil
+            options.project = ""; options.projectID = nil
+            if !awaitsSealedRoll { options.boxID = nil; options.boxRollID = nil }
             options.film = nil; options.camera = nil; options.notes = nil
         }
         lastSource = source.root
