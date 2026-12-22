@@ -277,6 +277,8 @@ import UserNotifications
     @ObservationIgnored var exportJob: ExportJob?
     @ObservationIgnored var revision = 0
     @ObservationIgnored var sourceGeneration = 0
+    /// The photograph that opens once its edits are read from a disk slow to answer, and what follows it.
+    @ObservationIgnored var opening: (item: URL, id: UUID, then: (() -> Void)?)?
     /// The one brightness solve in flight; its completion looks again.
     @ObservationIgnored var matchTask: Task<Void, Never>?
     @ObservationIgnored var matchRequest: UUID?
@@ -460,6 +462,10 @@ import UserNotifications
     var paperName: String { papers.first { $0.id == paper }?.name ?? paper }
     /// The film goes to the lab's scanner in place of a paper.
     var paperIsScanner: Bool { papers.first { $0.id == paper }?.scanner ?? false }
+    var filmIsPositive: Bool { films.first { $0.id == film }?.positive ?? false }
+    /// The lab scanner reads this film: a negative, with the scanner chosen in place of a paper. A slide on it is
+    /// scanned as it is, as with no paper.
+    var labScans: Bool { paperIsScanner && !filmIsPositive && !state.params["io.scan_film"].bool }
     var canSave: Bool { previewCurrent && image != nil && !rendering && !saving && !cropping && !showsHalationMask && !imageIsMask }
     /// The frame shown was developed as Halation's mask: never kept as a thumbnail, a kept develop or a file.
     @ObservationIgnored var imageIsMask = false
@@ -668,6 +674,7 @@ import UserNotifications
 
     /// No photograph open, and nothing of the last one written to its sidecar.
     func forgetPhotograph() {
+        if opening != nil { opening = nil; status = "" }
         endTray(keep: true)
         trialImage = nil
         photoSidecar = nil; sidecarWrite?.cancel(); sidecarWrite = nil

@@ -65,15 +65,6 @@ extension EditorModel {
         if openGone, mode == .grid { sourceDeleted = true }
 
         let record = TrashRecord()
-        // Photographs deleted from the disk leave the catalogue's Boxes too: a Box never counts a file that's gone.
-        if !plan.files.isEmpty {
-            let projects = lab.projects, boxesBefore = projects.snapshot
-            projects.takeOutOfBoxes(plan.files)
-            if projects.snapshot != boxesBefore {
-                record.boxes = (boxesBefore, projects.snapshot)
-                lab.libraryChanged()
-            }
-        }
         if !permanent || !before.isEmpty {
             let reopen = openGone ? open : nil
             undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in
@@ -86,23 +77,34 @@ extension EditorModel {
             // Everything queued is written first, so nothing writes a sidecar
             // beside a photograph that's gone.
             if let failures = await sidecars?.flush() { for (failed, reason) in failures { self?.sidecarFailed(failed, reason) } }
-            let moved = await Task.detached(priority: .userInitiated) { () -> (moves: [(original: URL, trashed: URL)], failure: String?) in
-                var moves: [(original: URL, trashed: URL)] = [], failure: String?
+            let moved = await Task.detached(priority: .userInitiated) { () -> (moves: [(original: URL, trashed: URL)], gone: [URL], failure: String?) in
+                var moves: [(original: URL, trashed: URL)] = [], gone: [URL] = [], failure: String?
                 for file in files {
                     let sidecars = [PhotoSidecar.url(for: file), PhotoSidecar.legacyURL(for: file)]
                     for item in [file] + sidecars where item == file || FileManager.default.fileExists(atPath: item.path) {
                         do {
                             if permanent { try trash.remove(item) } else { moves.append((item, try trash.trash(item))) }
+                            if item == file { gone.append(file) }
                         } catch {
                             failure = failure ?? "“\(file.lastPathComponent)” couldn’t be deleted. \(error.localizedDescription)"
                             break
                         }
                     }
                 }
-                return (moves, failure)
+                return (moves, gone, failure)
             }.value
             record.moves = moved.moves
             guard let self else { return }
+            // Those that left the disk leave the catalogue's Boxes too: a Box never counts a file that's gone, and one
+            // that couldn't be deleted keeps its place.
+            if !moved.gone.isEmpty {
+                let projects = self.lab.projects, boxesBefore = projects.snapshot
+                projects.takeOutOfBoxes(moved.gone)
+                if projects.snapshot != boxesBefore {
+                    record.boxes = (boxesBefore, projects.snapshot)
+                    self.lab.libraryChanged()
+                }
+            }
             if let reason = moved.failure ?? removing { self.error = reason }
             self.library.unhide(files)
         }
@@ -154,10 +156,6 @@ extension EditorModel {
             }
         }
         undoManager?.setActionName(plan.actionName)
-        if let boxes = record.boxes {
-            lab.projects.revert(from: boxes.after, to: boxes.before)
-            record.boxes = nil
-        }
         let sidecars = self.sidecars
         for (photo, raw) in before {
             sidecars?.enqueue(SidecarPatch(variant: "", replacement: .some(raw), defaultsVersion: SidecarDefaults.latest, app: Self.appVersion), for: photo)
@@ -165,6 +163,10 @@ extension EditorModel {
         }
         Task { [weak self] in
             await record.task?.value
+            if let boxes = record.boxes {
+                self?.lab.projects.revert(from: boxes.after, to: boxes.before)
+                record.boxes = nil
+            }
             let moves = record.moves
             record.moves = []
             let failure = await Task.detached(priority: .userInitiated) { () -> String? in

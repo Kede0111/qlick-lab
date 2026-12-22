@@ -72,9 +72,9 @@ final class EditedThumbnailStore: @unchecked Sendable {
 
     /// The name of `item`'s thumbnail with stored edits `look`: the file as
     /// listed (path, size, date), the duplicate, the edits and the engine. The
-    /// size is the one before the lab's XMP made the file longer (`WrittenSizes`).
+    /// size and date are those from before the lab's XMP went in it (`WrittenSizes`).
     func key(for file: PhotoFile, look: String) -> String? {
-        guard let engine = engineStamp, let modified = file.modified else { return nil }
+        guard let engine = engineStamp, let modified = file.cacheModified else { return nil }
         let photo = file.url.photoFile.labStandardized.path
         return Self.digest(Data("1|\(photo)|\(file.cacheSize ?? -1)|\(modified.timeIntervalSince1970)|\(file.url.variantID ?? "")|\(look)|\(engine)".utf8))
     }
@@ -84,7 +84,7 @@ final class EditedThumbnailStore: @unchecked Sendable {
     /// until the photograph is developed again (from ctruett's fork, whose
     /// thumbnails are named by the photograph alone).
     func looseKey(for file: PhotoFile, look: String) -> String? {
-        guard let modified = file.modified else { return nil }
+        guard let modified = file.cacheModified else { return nil }
         let photo = file.url.photoFile.labStandardized.path
         return Self.digest(Data("loose|1|\(photo)|\(file.cacheSize ?? -1)|\(modified.timeIntervalSince1970)|\(file.url.variantID ?? "")|\(look)".utf8))
     }

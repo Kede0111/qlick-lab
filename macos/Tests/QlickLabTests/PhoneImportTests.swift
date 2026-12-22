@@ -124,7 +124,9 @@ import XCTest
     }
 
     func testTheLastExchangeIsRememberedPerIPhone() throws {
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: "qlick-phone-sync-\(UUID().uuidString)"))
+        let suite = TestDefaults.name("qlick-phone-sync")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { TestDefaults.remove(suite) }
         PhoneRecipeSync.remember(udid: "X", id: "A", mac: "m", phone: "p", defaults: defaults)
         XCTAssertEqual(PhoneRecipeSync.load(udid: "X", defaults: defaults)["A"], .init(mac: "m", phone: "p"))
         XCTAssertTrue(PhoneRecipeSync.load(udid: "Y", defaults: defaults).isEmpty)
@@ -198,16 +200,21 @@ import XCTest
         try Data(#"{"qsidecar": 1, "x": 1}"#.utf8).write(to: URL(fileURLWithPath: a.path + ".qlab.json"))
         try Data(#"{"format": "qlab-sidecar"}"#.utf8).write(to: URL(fileURLWithPath: b.path + ".qlab.json"))
         let a2 = out.appendingPathComponent("A.DNG"), b2 = out.appendingPathComponent("B.DNG"), c2 = out.appendingPathComponent("C.DNG")
-        ImportRunner.copyCompanion(of: a, beside: a2, verify: true)
-        ImportRunner.copyCompanion(of: b, beside: b2, verify: true)
-        ImportRunner.copyCompanion(of: c, beside: c2, verify: true)
+        try ImportRunner.copyCompanion(of: a, beside: a2, verify: true)
+        try ImportRunner.copyCompanion(of: b, beside: b2, verify: true)
+        try ImportRunner.copyCompanion(of: c, beside: c2, verify: true)
         XCTAssertEqual(try String(contentsOfFile: a2.path + ".qsidecar", encoding: .utf8), #"{"qsidecar": 1}"#)
         XCTAssertFalse(FileManager.default.fileExists(atPath: a2.path + ".qlab.json"), "the .qsidecar is enough")
         XCTAssertTrue(FileManager.default.fileExists(atPath: b2.path + ".qlab.json"))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("C") }, [])
+        // The lab's former file, before QLab's.
+        try Data("lab".utf8).write(to: URL(fileURLWithPath: c.path + ".qlick"))
+        try Data("qlab".utf8).write(to: URL(fileURLWithPath: c.path + ".qlab.json"))
+        try ImportRunner.copyCompanion(of: c, beside: c2, verify: true)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: out.path).filter { $0.hasPrefix("C") }, ["C.DNG.qlick"])
         // Never over one there.
         try Data("mine".utf8).write(to: URL(fileURLWithPath: a2.path + ".qsidecar"))
-        ImportRunner.copyCompanion(of: a, beside: a2, verify: true)
+        try ImportRunner.copyCompanion(of: a, beside: a2, verify: true)
         XCTAssertEqual(try String(contentsOfFile: a2.path + ".qsidecar", encoding: .utf8), "mine")
     }
 

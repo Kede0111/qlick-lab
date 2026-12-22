@@ -32,18 +32,12 @@ enum StacksFile {
         FileManager.default.fileExists(atPath: url(inCatalog: directory).path) && read(inCatalog: directory) == nil
     }
 
-    @discardableResult static func write(_ stacks: [PhotoStack], inCatalog directory: URL) -> Bool {
-        guard !isForeign(inCatalog: directory) else { return false }
+    static func write(_ stacks: [PhotoStack], inCatalog directory: URL) throws {
+        guard !isForeign(inCatalog: directory) else { throw CatalogPart.Unreadable(name: fileName) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try encoder.encode(File(qlick: Content(schema: schema, stacks: stacks))).write(to: url(inCatalog: directory), options: .atomic)
-            return true
-        } catch {
-            FileHandle.standardError.write(Data("stacks: \(error.localizedDescription)\n".utf8))
-            return false
-        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(File(qlick: Content(schema: schema, stacks: stacks))).write(to: url(inCatalog: directory), options: .atomic)
     }
 }
 

@@ -95,4 +95,41 @@ import XCTest
         // The other masks are left as they were.
         XCTAssertEqual(masks[1], LabMask(kind: .card))
     }
+
+    /// A point cut short (a damaged file, or one changed by hand) is left out, never read past its end; the strokes
+    /// keep their places, which the brush sizes follow.
+    func testAPointCutShortIsLeftOut() throws {
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data("""
+        {"dodge_burn": {"masks": [{"kind": "hand", "stops": 1, "strokes": [[[0.1, 0.2], [0.3]], [[0.5]]], "stroke_radii": [0.02, 0.04],
+                                   "erase": [[[0.4], [0.6, 0.7]]], "points": [[0.9], [0.8, 0.7]], "radii": [0.3]}]},
+         "spotting": {"spots": [{"x": 0.4, "y": 0.6, "radius": 0.01, "source": [0.2], "end": [0.5]}],
+                      "heals": [{"points": [[0.1], [0.2, 0.3]], "radius": 0.02, "source_offset": [0.1]}]}}
+        """.utf8))
+        var params = json
+        params.mendRetouching()
+        // Read as it is, or from the settings mended for the engine: the same.
+        for params in [json, params] {
+            let mask = try XCTUnwrap(params[EditorModel.masksPath].decoded([LabMask].self)?.first)
+            XCTAssertEqual(mask.strokes, [[[0.1, 0.2]], []])
+            XCTAssertEqual(mask.erase, [[[0.6, 0.7]]])
+            XCTAssertEqual(mask.points, [[0.8, 0.7]])
+            XCTAssertEqual(mask.radii, [0.1, 0.1])
+            XCTAssertEqual(mask.stops, 1)
+            let spot = try XCTUnwrap(params[EditorModel.spotsPath].decoded([LabSpot].self)?.first)
+            XCTAssertNil(spot.source); XCTAssertNil(spot.end)
+            let heal = try XCTUnwrap(params[EditorModel.healsPath].decoded([LabHeal].self)?.first)
+            XCTAssertEqual(heal.points, [[0.2, 0.3]]); XCTAssertNil(heal.sourceOffset)
+        }
+        guard case .array(let masks) = params[EditorModel.masksPath] else { return XCTFail() }
+        XCTAssertEqual(masks[0]["strokes"], .array([.array([.array([.number(0.1), .number(0.2)])]), .array([])]), "nothing cut short goes to the engine")
+    }
+
+    func testWholeRetouchingIsLeftAsItIs() throws {
+        let json = try JSONDecoder().decode(JSONValue.self, from: Data("""
+        {"dodge_burn": {"masks": [{"kind": "hand", "strokes": [[[0.1, 0.2]]], "later": 3}]}, "spotting": {"spots": [], "heals": [{"points": [[0.1, 0.2]], "source_offset": null}]}}
+        """.utf8))
+        var params = json
+        params.mendRetouching()
+        XCTAssertEqual(params, json, "what a later lab wrote stays")
+    }
 }

@@ -125,6 +125,41 @@ struct LabProject: Codable, Identifiable, Hashable, Sendable {
     enum Kind: String, Codable, Sendable { case arrivals, selection }
 }
 
+/// One of the catalogue's files, as the lab keeps track of what it couldn't write or read (`ProjectStore.unwritten`).
+enum CatalogPart: Hashable, Sendable {
+    case archive(UUID), boxes, removed, stacks
+
+    var fileName: String {
+        switch self {
+        case .archive(let id): id.uuidString + ".json"
+        case .boxes: BoxesFile.fileName
+        case .removed: RemovedFile.fileName
+        case .stacks: StacksFile.fileName
+        }
+    }
+
+    /// A file that's there but can't be read isn't written over.
+    struct Unreadable: LocalizedError {
+        var name: String
+        var errorDescription: String? { "Its file “\(name)” can’t be read, so it was left as it is." }
+    }
+
+    /// What's said of the files that couldn't be read as the catalogue `name` opened.
+    static func message(unreadable parts: Set<CatalogPart>, catalog name: String) -> String {
+        let archives = parts.filter { if case .archive = $0 { true } else { false } }.count
+        var what: [String] = []
+        if archives > 0 { what.append(archives == 1 ? "an Archive" : "\(archives) Archives") }
+        if parts.contains(.boxes) { what.append("the Boxes") }
+        if parts.contains(.stacks) { what.append("the stacks") }
+        if parts.contains(.removed) { what.append("the list of removed photographs") }
+        let listed = what.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
+        let files = parts.map { "“\($0.fileName)”" }.sorted().joined(separator: ", ")
+        let one = parts.count == 1
+        return "Part of the catalog “\(name)” couldn’t be read: \(listed). \(files) \(one ? "is" : "are") damaged or from a newer Qlick Lab. "
+            + "\(one ? "It’s" : "They’re") left as \(one ? "it is" : "they are"), and changes to \(one ? "it" : "them") can’t be saved."
+    }
+}
+
 /// The catalogue's Boxes, in one file beside the Archives: `boxes.json`, top-level key `qlick`.
 enum BoxesFile {
     static let fileName = "boxes.json"
@@ -149,19 +184,13 @@ enum BoxesFile {
         FileManager.default.fileExists(atPath: url(inCatalog: directory).path) && read(inCatalog: directory) == nil
     }
 
-    @discardableResult static func write(_ boxes: [LabBox], inCatalog directory: URL) -> Bool {
-        guard !isForeign(inCatalog: directory) else { return false }
+    static func write(_ boxes: [LabBox], inCatalog directory: URL) throws {
+        guard !isForeign(inCatalog: directory) else { throw CatalogPart.Unreadable(name: fileName) }
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try encoder.encode(File(qlick: Content(schema: schema, boxes: boxes))).write(to: url(inCatalog: directory), options: .atomic)
-            return true
-        } catch {
-            FileHandle.standardError.write(Data("boxes: \(error.localizedDescription)\n".utf8))
-            return false
-        }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(File(qlick: Content(schema: schema, boxes: boxes))).write(to: url(inCatalog: directory), options: .atomic)
     }
 }
 
@@ -272,6 +301,8 @@ struct RollStats: Equatable, Sendable {
     }
 
     private func forget() {
+        forgetUnwritten()
+        unreadable = []
         counting.values.forEach { $0.cancel() }
         countingAll?.cancel(); countingAll = nil; recounting?.cancel(); recounting = nil
         projects = []
@@ -305,9 +336,18 @@ struct RollStats: Equatable, Sendable {
             .filter { $0.schema <= LabProject.schema }
             .sorted { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
         everyArchiveRead = projects.count == candidates.count
-        boxes = BoxesFile.read(inCatalog: directory) ?? []
-        removed = RemovedFile.read(inCatalog: directory) ?? []
-        stacks = StacksFile.read(inCatalog: directory) ?? []
+        // A file that's there but can't be read (damaged, or a newer lab's) is said, and never written over: what it
+        // holds isn't known, so nothing here can stand for it.
+        unreadable = []
+        if BoxesFile.isForeign(inCatalog: directory) { unreadable.insert(.boxes) }
+        if RemovedFile.isForeign(inCatalog: directory) { unreadable.insert(.removed) }
+        if StacksFile.isForeign(inCatalog: directory) { unreadable.insert(.stacks) }
+        let read = Set(projects.map(\.id))
+        for case let id? in candidates.map({ UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }) where !read.contains(id) { unreadable.insert(.archive(id)) }
+        boxes = unreadable.contains(.boxes) ? [] : BoxesFile.read(inCatalog: directory) ?? []
+        removed = unreadable.contains(.removed) ? [] : RemovedFile.read(inCatalog: directory) ?? []
+        stacks = unreadable.contains(.stacks) ? [] : StacksFile.read(inCatalog: directory) ?? []
+        if !unreadable.isEmpty { report(CatalogPart.message(unreadable: unreadable, catalog: CatalogList.name(of: directory))) }
         convert()
         followFolders()
     }
@@ -340,21 +380,118 @@ struct RollStats: Equatable, Sendable {
     private func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
 
     /// Writes every Archive again: File › Save Catalog. Each change is written as it's made, so this only makes sure.
-    func saveAll() { for project in projects { save(project) }; saveBoxes() }
+    func saveAll() { for project in projects { save(project) }; saveBoxes(); writeUnwritten() }
 
     @discardableResult func save(_ project: LabProject) -> Bool {
+        note(.archive(project.id)) { try write(project, inCatalog: directory) }
+    }
+
+    private func write(_ project: LabProject, inCatalog directory: URL) throws {
         var project = project
         project.schema = LabProject.schema
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(project).write(to: directory.appendingPathComponent(file(project.id).lastPathComponent), options: .atomic)
+    }
+
+    // MARK: Changes that couldn't be written
+
+    /// The catalogue's files whose last change couldn't be written (its disk full, gone or locked). The change stays
+    /// in the lab, which says so once and tries again until it's written.
+    private(set) var unwritten: Set<CatalogPart> = []
+    /// The files found unreadable when the catalogue opened: never written over.
+    @ObservationIgnored private var unreadable: Set<CatalogPart> = []
+    @ObservationIgnored private var retrying: Task<Void, Never>?
+    /// Told what couldn't be written or read, in words for the person. What came before anyone listened (the
+    /// catalogue opened at launch) is told at once.
+    @ObservationIgnored var problem: ((String) -> Void)? {
+        didSet { if let problem, let waiting = unsaid { unsaid = nil; problem(waiting) } }
+    }
+    @ObservationIgnored private var unsaid: String?
+    /// How long after a failed write the next tries come; the last wait repeats.
+    @ObservationIgnored var retryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(60)]
+
+    private func report(_ message: String) {
+        if let problem { problem(message) } else { unsaid = message }
+    }
+
+    /// Runs one write of the catalogue and keeps whether it went through. Only the first failure is told: the ones
+    /// after it, until everything is written again, are the same news.
+    @discardableResult private func note(_ part: CatalogPart, _ write: () throws -> Void) -> Bool {
         do {
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try encoder.encode(project).write(to: file(project.id), options: .atomic)
+            guard !unreadable.contains(part) else { throw CatalogPart.Unreadable(name: part.fileName) }
+            try write()
+            unwritten.remove(part)
             return true
         } catch {
-            FileHandle.standardError.write(Data("archive \(project.name): \(error.localizedDescription)\n".utf8))
+            FileHandle.standardError.write(Data("catalog \(part.fileName): \(error.localizedDescription)\n".utf8))
+            let first = unwritten.isEmpty
+            unwritten.insert(part)
+            if first {
+                report("Changes to the catalog “\(CatalogList.name(of: directory))” couldn’t be saved. \(error.localizedDescription)")
+                retry()
+            }
             return false
+        }
+    }
+
+    /// Whether a list the lab couldn't read can be changed: not with what it holds unknown. It's said each time.
+    private func canChange(_ part: CatalogPart) -> Bool {
+        guard unreadable.contains(part) else { return true }
+        report("Changes to the catalog “\(CatalogList.name(of: directory))” couldn’t be saved. \(CatalogPart.Unreadable(name: part.fileName).localizedDescription)")
+        return false
+    }
+
+    private func retry() {
+        retrying?.cancel()
+        retrying = Task { [weak self] in
+            var turn = 0
+            while !Task.isCancelled, let delays = self?.retryDelays, !delays.isEmpty {
+                try? await Task.sleep(for: delays[min(turn, delays.count - 1)])
+                turn += 1
+                guard !Task.isCancelled, let self else { return }
+                if self.writeUnwritten() { return }
+            }
+        }
+    }
+
+    /// Tries again what couldn't be written; whether nothing is left to write.
+    @discardableResult func writeUnwritten() -> Bool {
+        guard !unwritten.isEmpty else { return true }
+        // A disk that doesn't answer isn't waited for.
+        guard VolumeReach.answers(directory.path) else { return false }
+        for part in unwritten { note(part) { try write(part, inCatalog: directory) } }
+        if unwritten.isEmpty { retrying?.cancel(); retrying = nil }
+        return unwritten.isEmpty
+    }
+
+    /// Lets go of what couldn't be written: the person chose to close without it.
+    func forgetUnwritten() {
+        unwritten = []
+        retrying?.cancel(); retrying = nil
+    }
+
+    private func write(_ part: CatalogPart, inCatalog directory: URL) throws {
+        switch part {
+        case .archive(let id):
+            if let project = archive(id) { return try write(project, inCatalog: directory) }
+            // Removed since: its file goes.
+            let file = directory.appendingPathComponent(file(id).lastPathComponent)
+            if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
+        case .boxes: try BoxesFile.write(boxes, inCatalog: directory)
+        case .removed: try RemovedFile.write(removed, inCatalog: directory)
+        case .stacks: try StacksFile.write(stacks, inCatalog: directory)
+        }
+    }
+
+    /// Puts what the open catalogue's files don't have yet into the copy of them at `copy` (File › Save Catalog As).
+    /// A file that couldn't be read stays where it is; the copy has what the lab holds in its place.
+    func writeUnwritten(into copy: URL) throws {
+        for part in unwritten {
+            if unreadable.contains(part) { try? FileManager.default.removeItem(at: copy.appendingPathComponent(part.fileName)) }
+            try write(part, inCatalog: copy)
         }
     }
 
@@ -416,7 +553,7 @@ struct RollStats: Equatable, Sendable {
     func remove(_ id: UUID) {
         for roll in projects.first(where: { $0.id == id })?.rolls ?? [] { counting[roll.id]?.cancel(); stats[roll.id] = nil }
         projects.removeAll { $0.id == id }
-        try? FileManager.default.removeItem(at: file(id))
+        note(.archive(id)) { try write(.archive(id), inCatalog: directory) }
         followFolders()
     }
 
@@ -447,8 +584,9 @@ struct RollStats: Equatable, Sendable {
 
     /// The stacks in place of these, written at once (a command, its undo).
     func replaceStacks(_ new: [PhotoStack]) {
-        guard new != stacks, StacksFile.write(new, inCatalog: directory) else { return }
+        guard new != stacks, canChange(.stacks) else { return }
         stacks = new
+        note(.stacks) { try StacksFile.write(new, inCatalog: directory) }
     }
 
     /// Told when `removed` changes, with the photographs that came or went, so what's listed follows (`LabState`).
@@ -456,8 +594,9 @@ struct RollStats: Equatable, Sendable {
 
     /// The removed photographs in place of these, written at once (a removal, its undo, a restore).
     func replaceRemoved(_ new: Set<String>) {
-        guard new != removed, RemovedFile.write(new, inCatalog: directory) else { return }
+        guard new != removed, canChange(.removed) else { return }
         removed = new
+        note(.removed) { try RemovedFile.write(new, inCatalog: directory) }
     }
 
     /// The chain of Boxes from the top down to `id`.
@@ -635,8 +774,8 @@ struct RollStats: Equatable, Sendable {
             changeBox(boxID) { box in
                 guard let index = box.rolls.firstIndex(where: { $0.id == id }), !box.rolls[index].isSmart else { return }
                 let known = Set(box.rolls[index].frames)
-                let kept = order.filter(known.contains)
-                box.rolls[index].frames = kept + box.rolls[index].frames.filter { !Set(kept).contains($0) }
+                let kept = order.filter(known.contains), placed = Set(kept)
+                box.rolls[index].frames = kept + box.rolls[index].frames.filter { !placed.contains($0) }
             }
         }
     }
@@ -662,7 +801,7 @@ struct RollStats: Equatable, Sendable {
         saveBoxes()
     }
 
-    @discardableResult func saveBoxes() -> Bool { BoxesFile.write(boxes, inCatalog: directory) }
+    @discardableResult func saveBoxes() -> Bool { note(.boxes) { try BoxesFile.write(boxes, inCatalog: directory) } }
 
     /// Every Box in place of these, written at once (a drag in the sidebar, an undo).
     func replaceBoxes(_ new: [LabBox]) {

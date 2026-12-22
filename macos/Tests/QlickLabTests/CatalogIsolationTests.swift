@@ -359,11 +359,196 @@ import XCTest
         let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
 
         undo.beginUndoGrouping(); model.delete(model.deletePlan([frames[1]])); undo.endUndoGrouping()
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 2, "a file sent to the Trash leaves its Box")
-        try await waitUntil("in the Trash") { !FileManager.default.fileExists(atPath: frames[1].path) }
+        try await waitUntil("a file sent to the Trash leaves its Box") { lab.projects.frames(of: .box(box.id)).count == 2 }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: frames[1].path))
         undo.undo()
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 3, "Undo puts it back in its Box")
+        try await waitUntil("Undo puts it back in its Box") { lab.projects.frames(of: .box(box.id)).count == 3 }
         try await waitUntil("out of the Trash") { FileManager.default.fileExists(atPath: frames[1].path) }
+
+        // One that can't be deleted keeps its place, and its Box.
+        let trash = model.trash
+        model.trash = PhotoTrash(available: { _ in true }, trash: { file in
+            if file.lastPathComponent == frames[0].lastPathComponent { throw EngineError(message: "Locked.") }
+            return try trash.trash(file)
+        }, remove: { _ in })
+        undo.beginUndoGrouping(); model.delete(model.deletePlan([frames[0], frames[2]])); undo.endUndoGrouping()
+        try await waitUntil("only the one that went") { lab.projects.frames(of: .box(box.id)).count == 2 }
+        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).map { ($0 as NSString).lastPathComponent }, [frames[0], frames[1]].map(\.lastPathComponent))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: frames[0].path))
+        XCTAssertNotNil(model.error)
+    }
+
+    // MARK: Saving and replacing a catalogue
+
+    /// A catalogue open with an Archive and a Box, and a Trash of its own.
+    private func openCatalogue(_ name: String) throws -> (model: EditorModel, bin: URL) {
+        let bin = root.appendingPathComponent("bin", isDirectory: true)
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        let model = EditorModel(sidecars: nil)
+        model.trash = PhotoTrash(available: { _ in true }, trash: { file in
+            let landed = bin.appendingPathComponent(file.lastPathComponent)
+            try FileManager.default.moveItem(at: file, to: landed)
+            return landed
+        }, remove: { _ in XCTFail("never deleted outright") })
+        model.lab.openCatalog(catalogue(name))
+        model.lab.projects.create(named: "Leica")
+        model.lab.projects.createBox(named: "Spain")
+        return (model, bin)
+    }
+
+    private func names(_ name: String) -> [String] {
+        let store = ProjectStore(directory: catalogue(name))
+        return store.projects.map(\.name) + store.boxes.map(\.name)
+    }
+
+    func testSaveCatalogAsOverItselfLosesNothing() throws {
+        let (model, bin) = try openCatalogue("One")
+        defer { model.shutdown() }
+        // The same place by another spelling: a link to its folder.
+        let link = root.appendingPathComponent("link", isDirectory: true)
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
+        for url in [catalogue("One"), link.appendingPathComponent("One.qlicklab", isDirectory: true)] {
+            model.lab.saveCatalog(as: url)
+            XCTAssertNil(model.error)
+            XCTAssertEqual(names("One"), ["Leica", "Spain"])
+            XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"], "still open")
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: bin.path), [])
+        // Nor inside itself.
+        model.lab.saveCatalog(as: catalogue("One").appendingPathComponent("Two.qlicklab", isDirectory: true))
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(names("One"), ["Leica", "Spain"])
+    }
+
+    func testSaveCatalogAsOverAnotherPutsItInTheTrashOnceTheCopyIsMade() throws {
+        let other = ProjectStore(directory: catalogue("Two"))
+        other.create(named: "Nikon")
+        let (model, bin) = try openCatalogue("One")
+        defer { model.shutdown() }
+        // The copy can't be made: the other stays as it was.
+        let locked = catalogue("One").appendingPathComponent("locked.json")
+        try Data("{}".utf8).write(to: locked)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: locked.path)
+        model.lab.saveCatalog(as: catalogue("Two"))
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(names("Two"), ["Nikon"])
+        XCTAssertEqual(model.lab.projects.directory.lastPathComponent, "One.qlicklab")
+        try FileManager.default.removeItem(at: locked)
+        model.error = nil
+
+        model.lab.saveCatalog(as: catalogue("Two"))
+        XCTAssertNil(model.error)
+        XCTAssertEqual(names("Two"), ["Leica", "Spain"])
+        XCTAssertEqual(names("One"), ["Leica", "Spain"], "the first is left as it was")
+        XCTAssertEqual(model.lab.projects.directory.lastPathComponent, "Two.qlicklab", "the copy stays open")
+        XCTAssertEqual(ProjectStore(directory: bin.appendingPathComponent("Two.qlicklab", isDirectory: true)).projects.map(\.name), ["Nikon"])
+    }
+
+    func testANewCatalogueInPlaceOfAnotherPutsItInTheTrash() throws {
+        let (model, bin) = try openCatalogue("One")
+        defer { model.shutdown() }
+        // It can't go to the Trash: it stays, open as before.
+        let trash = model.trash
+        model.trash = PhotoTrash(available: { _ in true }, trash: { _ in throw EngineError(message: "Locked.") }, remove: { _ in })
+        model.lab.newCatalog(at: catalogue("One"))
+        XCTAssertNotNil(model.error)
+        XCTAssertEqual(names("One"), ["Leica", "Spain"])
+        XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"])
+        model.trash = trash; model.error = nil
+
+        model.lab.newCatalog(at: catalogue("One"))
+        XCTAssertNil(model.error)
+        XCTAssertTrue(model.lab.projects.isOpen)
+        XCTAssertEqual(model.lab.projects.projects.map(\.name), [], "empty")
+        XCTAssertEqual(names("One"), [])
+        XCTAssertEqual(ProjectStore(directory: bin.appendingPathComponent("One.qlicklab", isDirectory: true)).projects.map(\.name), ["Leica"])
+    }
+
+    // MARK: Changes that can't be written
+
+    func testAChangeThatCantBeWrittenIsSaidOnceKeptAndWrittenLater() async throws {
+        let (model, _) = try openCatalogue("One")
+        defer { model.shutdown() }
+        let lab = model.lab, folder = catalogue("One")
+        lab.projects.retryDelays = [.milliseconds(50)]
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+
+        lab.projects.create(named: "Nikon")
+        XCTAssertTrue(try XCTUnwrap(model.error).contains("One"))
+        model.error = nil
+        lab.projects.createBox(named: "Italy")
+        XCTAssertNil(model.error, "said once")
+        XCTAssertEqual(lab.projects.unwritten.count, 2)
+        XCTAssertEqual(lab.projects.projects.map(\.name), ["Leica", "Nikon"], "the lab keeps it")
+
+        // Leaving it asks first; Cancel stays.
+        lab.closeCatalog()
+        try await waitUntil("asked") { model.alerts.shown != nil }
+        XCTAssertTrue(lab.projects.isOpen)
+        let question = try XCTUnwrap(model.alerts.shown?.alert)
+        XCTAssertEqual(question.buttons[question.defaultIndex].role, .cancel, "Return is the safe answer")
+        model.confirmAlert()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertTrue(lab.projects.isOpen)
+
+        // Save Catalog As has everything.
+        lab.saveCatalog(as: catalogue("Copy"))
+        XCTAssertEqual(Set(names("Copy")), ["Leica", "Nikon", "Spain", "Italy"])
+        XCTAssertEqual(lab.projects.directory.lastPathComponent, "Copy.qlicklab")
+        XCTAssertEqual(names("One"), ["Leica", "Spain"])
+    }
+
+    func testAChangeIsWrittenOnceTheDiskTakesItAgain() async throws {
+        let (model, _) = try openCatalogue("One")
+        defer { model.shutdown() }
+        let projects = model.lab.projects, folder = catalogue("One")
+        projects.retryDelays = [.milliseconds(50)]
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        let leica = try XCTUnwrap(projects.projects.first)
+        projects.rename(leica.id, to: "M11")
+        projects.createBox(named: "Italy")
+        XCTAssertEqual(names("One"), ["Leica", "Spain"])
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        try await waitUntil("tried again by itself") { projects.unwritten.isEmpty }
+        XCTAssertEqual(names("One"), ["M11", "Spain", "Italy"])
+        // Closing asks nothing then.
+        model.lab.closeCatalog()
+        XCTAssertFalse(projects.isOpen)
+    }
+
+    func testChangesThatCantBeWrittenCanBeLetGo() async throws {
+        let store = ProjectStore(directory: catalogue("One"))
+        store.create(named: "Leica")
+        let folder = catalogue("One")
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        model.lab.openCatalog(folder)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        model.lab.projects.create(named: "Nikon")
+        model.lab.closeCatalog()
+        try await waitUntil("asked") { model.alerts.shown != nil }
+        model.alerts.answer(1)
+        try await waitUntil("closed") { !model.lab.projects.isOpen }
+        XCTAssertEqual(names("One"), ["Leica"])
+    }
+
+    func testAFileThatCantBeReadIsSaidAndNeverWrittenOver() throws {
+        let store = ProjectStore(directory: catalogue("One"))
+        store.create(named: "Leica")
+        store.createBox(named: "Spain")
+        let boxes = BoxesFile.url(inCatalog: catalogue("One")), damaged = Data("{ damaged".utf8)
+        try damaged.write(to: boxes)
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        model.lab.openCatalog(catalogue("One"))
+        XCTAssertTrue(try XCTUnwrap(model.error).contains("boxes.json"))
+        XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"])
+        model.lab.projects.createBox(named: "Italy")
+        model.lab.saveCatalog()
+        XCTAssertEqual(try Data(contentsOf: boxes), damaged)
+        model.lab.projects.forgetUnwritten()
     }
 
     func testOpeningACatalogueTakesOutOfItsBoxesWhatNoArchiveHolds() throws {
@@ -419,5 +604,26 @@ import XCTest
         // The catalogue's name goes with the session, and back.
         let data = try JSONEncoder().encode(session)
         XCTAssertEqual(try JSONDecoder().decode(EditorSession.self, from: data).catalog, session.catalog)
+    }
+
+    /// An import that's over, its account still on screen, doesn't hold the catalogue: another opens, and the account goes.
+    func testAFinishedImportLetsTheCatalogueChange() throws {
+        let model = EditorModel(sidecars: nil)
+        defer { model.shutdown() }
+        let lab = model.lab
+        lab.openCatalog(catalogue("One"))
+        let run = ImportRun(adding: [root.appendingPathComponent("a.dng")], sourceName: "Card")
+        lab.importer.run = run
+        XCTAssertTrue(lab.importer.isBusy)
+        XCTAssertFalse(lab.leaveCatalog(), "an import under way holds it")
+        model.error = nil
+
+        run.finish(stopped: false)
+        XCTAssertFalse(lab.importer.isBusy)
+        XCTAssertNotNil(lab.importer.run, "its account stays until Done")
+        lab.openCatalog(catalogue("Two"))
+        XCTAssertNil(model.error)
+        XCTAssertEqual(lab.projects.directory.labStandardized.path, catalogue("Two").labStandardized.path)
+        XCTAssertNil(lab.importer.run)
     }
 }

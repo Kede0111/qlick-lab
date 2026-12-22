@@ -12,6 +12,7 @@ import XCTest
 
     private func defaults(_ name: String) -> UserDefaults {
         let suite = TestDefaults.name(name)
+        addTeardownBlock { TestDefaults.remove(suite) }
         return UserDefaults(suiteName: suite)!
     }
 

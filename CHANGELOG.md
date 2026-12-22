@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **Highlights and Shadows** act by regions of the scene instead of pixel by pixel: the texture keeps its contrast
+  and no halo forms along an edge. Photographs already developed with these sliders change a little.
+- **Frontier Scan**, chosen in place of a paper, scans the negative as a minilab does: the operator's C, M, Y and
+  D keys, contrast, highlights, shadows and HyperTone. Slides are scanned as they are.
+- **Keep to Edges**: a brush stroke follows the tones it was painted over, at every zoom as in the export.
+- **Nothing is lost**: Save Catalog As and New Catalog never erase a catalogue; changes to a catalogue that can't
+  be written are said and tried again; edits over 1 MB are read back; imports bring their .qlick edits along; a
+  photograph whose edits can't be read isn't exported without them; Duplicate keeps the recipe, marks and words; a
+  photograph that couldn't be deleted keeps its place in its Boxes.
+- **Backups see the edits**: a DNG's modification date follows the edits written into it.
+
 ## 0.2.5 — dodge and burn, spotting
 
 - **Dodge & Burn**, first in the Emulsion tab, works as at the enlarger: brush, wand, gradient and card masks, each

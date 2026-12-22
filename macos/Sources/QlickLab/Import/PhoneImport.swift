@@ -72,7 +72,7 @@ import SwiftUI
     /// identifier (from its `.qsidecar` in the transit folder) and the SHA-256 of the file copied. Nil when none qualifies.
     nonisolated static func deleteRequest(_ journal: ImportJournal, mac: String, now: Date = Date()) -> Data? {
         var photos: [[String: Any]] = []
-        for item in journal.items where item.done {
+        for item in journal.items where item.whole {
             guard let file = item.files.first, let hash = file.hash, file.status == .done || file.status == .present else { continue }
             let source = file.planned.source.url
             let sidecar = URL(fileURLWithPath: source.path + "." + PhotoSidecar.fileExtension, isDirectory: false)
@@ -150,13 +150,12 @@ import SwiftUI
         devices[index] = device
     }
 
-    /// The files of QLab's folder an import takes: its photographs (not inside Recipes), each one's `.qsidecar`, or its
-    /// `.qlab.json` when it has none, and (for the Recipes room) the recipes.
+    /// The files of QLab's folder an import takes: its photographs (not inside Recipes), each one's development (the first
+    /// of `companionExtensions` it has), and (for the Recipes room) the recipes.
     /// `known`: whether the catalogue imported a photograph of that name and size already (its ledger); those aren't
     /// copied over again.
     nonisolated static func wanted(_ files: [PhoneFile], known: (String, Int) -> Bool = { _, _ in false })
         -> (photos: [PhoneFile], companions: [PhoneFile], recipes: [PhoneFile]) {
-        let paths = Set(files.map(\.path))
         let photos = files.filter { file in
             !file.path.hasPrefix("Recipes/") && PhotoFolder.extensions.contains((file.path as NSString).pathExtension.lowercased())
                 && !known((file.path as NSString).lastPathComponent, file.size)
@@ -164,9 +163,7 @@ import SwiftUI
         var companions: [PhoneFile] = []
         let byPath = Dictionary(files.map { ($0.path, $0) }) { a, _ in a }
         for photo in photos {
-            let sidecar = photo.path + "." + PhotoSidecar.fileExtension, former = photo.path + ".qlab.json"
-            if paths.contains(sidecar), let file = byPath[sidecar] { companions.append(file) }
-            else if paths.contains(former), let file = byPath[former] { companions.append(file) }
+            if let file = PhotoSidecar.companionExtensions.lazy.compactMap({ byPath[photo.path + "." + $0] }).first { companions.append(file) }
         }
         let recipes = files.filter { $0.path.hasPrefix("Recipes/") && ($0.path as NSString).pathExtension.lowercased() == QRecipe.fileExtension }
         return (photos, companions, recipes)

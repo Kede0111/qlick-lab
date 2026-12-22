@@ -82,7 +82,9 @@ struct SessionMatch: Codable, Equatable, Sendable {
     private static func identity(of file: URL) -> (Int, Double)? {
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: file.path),
               let size = (attributes[.size] as? NSNumber)?.intValue, let modified = attributes[.modificationDate] as? Date else { return nil }
-        return (size, modified.timeIntervalSince1970)
+        // As it was before the lab's XMP went in it: the last edits, saved at quit, don't solve it again.
+        let kept = WrittenSizes.shared.kept(path: file.labStandardized.path, size: size, modified: modified)
+        return (kept.size ?? size, (kept.modified ?? modified).timeIntervalSince1970)
     }
 }
 

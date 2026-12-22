@@ -171,7 +171,11 @@ import XCTest
         try Data(newer.utf8).write(to: RemovedFile.url(inCatalog: catalogue))
         let store = ProjectStore(directory: catalogue)
         XCTAssertTrue(store.removed.isEmpty)
+        var said: [String] = []
+        store.problem = { said.append($0) }
+        XCTAssertEqual(said.count, 1, "said as the catalogue opened")
         store.replaceRemoved(["/y.jpg"])
+        XCTAssertEqual(said.count, 2)
         XCTAssertEqual(try String(contentsOf: RemovedFile.url(inCatalog: catalogue), encoding: .utf8), newer)
         XCTAssertTrue(store.removed.isEmpty, "not written, so not taken")
     }

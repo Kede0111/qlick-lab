@@ -22,9 +22,17 @@ enum ScannerSettings {
 
 struct ScannerSection: View {
     let model: EditorModel
+    /// A slide: the scanner reads it as it is, and its settings wait.
+    var skipped = false
 
     var body: some View {
-        InkSection(title: "Frontier", edited: ScannerSettings.edited(model)) {
+        InkSection(title: "Frontier", edited: ScannerSettings.edited(model), skipped: skipped ? "skipped" : nil) {
+            rows.disabled(skipped).opacity(skipped ? 0.4 : 1)
+        }
+    }
+
+    @ViewBuilder private var rows: some View {
+        VStack(alignment: .leading, spacing: 0) {
             ChoiceRow(title: "Auto", items: [.option("Off", tag: "off"), .option("Density", tag: "density"), .option("Color", tag: "color")],
                       selection: model.value(ScannerSettings.auto).string, changed: model.isModified(ScannerSettings.auto),
                       help: "Off: the exposure as it is · Density: each frame's brightness · Color: its cast too") {
@@ -57,18 +65,13 @@ struct ScannerSection: View {
 struct ScannerKeys: View {
     let model: EditorModel
 
-    private static let channels: [(letter: String, help: String)] = [
-        ("C", "Cyan · ⇧-click: 3 · double-click: 0"),
-        ("M", "Magenta · ⇧-click: 3 · double-click: 0"),
-        ("Y", "Yellow · ⇧-click: 3 · double-click: 0"),
-        ("D", "Density · ⇧-click: 3 · double-click: 0")
-    ]
+    private static let channels: [(letter: String, name: String)] = [("C", "Cyan"), ("M", "Magenta"), ("Y", "Yellow"), ("D", "Density")]
 
     var body: some View {
         HStack(spacing: 10) {
             ForEach(Array(Self.channels.enumerated()), id: \.offset) { index, channel in
-                column(path: ScannerSettings.keys[index], letter: channel.letter)
-                    .help(channel.help)
+                column(path: ScannerSettings.keys[index], letter: channel.letter, name: channel.name)
+                    .help("\(channel.name) · ⇧-click: 3 · double-click: 0")
                 if index == 2 { Rectangle().fill(Theme.line).frame(width: 1).padding(.vertical, 6) }
             }
         }
@@ -76,10 +79,11 @@ struct ScannerKeys: View {
         .padding(.vertical, 8)
     }
 
-    private func column(path: String, letter: String) -> some View {
+    private func column(path: String, letter: String, name: String) -> some View {
         let clicks = model.value(path).scannerNumber ?? 0
         return VStack(spacing: 5) {
             ScannerKey(label: "+\(letter)") { press(path, $0 ? 3 : 1) }
+                .accessibilityLabel("More \(name.lowercased())")
             Text(Self.format(clicks))
                 .font(Theme.serif(14.5, weight: clicks == 0 ? 400 : 700))
                 .foregroundStyle(clicks == 0 ? Theme.dim : Theme.accent)
@@ -87,7 +91,10 @@ struct ScannerKeys: View {
                 .frame(maxWidth: .infinity)
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.set(path, .number(0)) }
+                .accessibilityLabel(name)
+                .accessibilityValue(Self.format(clicks))
             ScannerKey(label: "−\(letter)") { press(path, $0 ? -3 : -1) }
+                .accessibilityLabel("Less \(name.lowercased())")
         }
         .frame(maxWidth: .infinity)
     }

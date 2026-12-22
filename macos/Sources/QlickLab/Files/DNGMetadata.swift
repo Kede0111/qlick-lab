@@ -500,6 +500,13 @@ enum DNGMetadata {
         guard fcntl(fd, F_FULLFSYNC) == 0 || fsync(fd) == 0 else { throw EngineError(message: String(cString: strerror(errno))) }
     }
 
+    /// The modification date a write leaves: now, in whole seconds, which every disk keeps as they are (exFAT and a
+    /// share round finer ones), and always later than `before`, so a backup that compares sizes and dates sees the
+    /// photograph's edits changed.
+    static func written(after before: timespec, now: Date) -> timespec {
+        timespec(tv_sec: max(Int(now.timeIntervalSince1970.rounded(.down)), before.tv_sec + 1), tv_nsec: 0)
+    }
+
     /// Sets the open file's creation and modification dates.
     static func setDates(_ fd: Int32, created: timespec, modified: timespec) throws {
         var times = [created, modified]
@@ -518,7 +525,8 @@ enum DNGMetadata {
     /// On a disk that clones files (APFS), the change is made on a copy (a clone, sharing the image's blocks), which
     /// is checked byte for byte against the original outside the XMP before it replaces it with a rename. Elsewhere
     /// it is made in the file itself, its old bytes kept on the Mac first (`DNGJournal`) and put back if anything
-    /// goes wrong; only what changed is read back. Either way the file keeps its creation and modification dates.
+    /// goes wrong; only what changed is read back. Either way the file keeps its creation date, and its modification
+    /// date moves to now (`written`).
     @discardableResult static func write(_ raw: JSONValue?, to photo: URL, now: Date = Date()) throws -> Bool {
         // Another app changing the file meanwhile gets one more try.
         do { return try attempt(raw, photo, now) } catch is Changed { return try attempt(raw, photo, now) }
@@ -558,20 +566,26 @@ enum DNGMetadata {
         if current.sidecar == raw, (current.rating ?? 0, current.pick ?? 0) == wanted { return false }
         let plan = try self.plan(layout, body: try updated(old, raw: raw, now: now))
         let expected = Managed(sidecar: raw, rating: wanted.rating, pick: wanted.pick)
-        // A packet at the end makes the file longer, not its pixels different: what's kept of it stays named as it was.
-        if plan.size != Int(before.st_size) {
-            let modified = Date(timeIntervalSince1970: TimeInterval(before.st_mtimespec.tv_sec) + TimeInterval(before.st_mtimespec.tv_nsec) / 1e9)
-            WrittenSizes.shared.grow(path: photo.labStandardized.path, from: Int(before.st_size), to: plan.size, modified: modified)
-        }
+        let modified = written(after: before.st_mtimespec, now: now)
+        // Another date, and a longer file when the packet goes at its end, but the same pixels: what's kept of it stays
+        // named as it was. The date as Foundation reads it, which is how it names what's kept.
+        let was = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
+            ?? Date(timeIntervalSince1970: TimeInterval(before.st_mtimespec.tv_sec) + TimeInterval(before.st_mtimespec.tv_nsec) / 1e9)
+        let new = WrittenSizes.State(size: plan.size, modified: Date(timeIntervalSince1970: TimeInterval(modified.tv_sec)))
+        WrittenSizes.shared.note(path: photo.labStandardized.path, from: .init(size: Int(before.st_size), modified: was), to: new)
         if writesInPlace(file) {
-            try inPlace(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected)
+            try inPlace(file, photo: photo, before: before, modified: modified, layout: layout, plan: plan, expected: expected)
         } else {
-            try throughCopy(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected)
+            try throughCopy(file, photo: photo, before: before, modified: modified, layout: layout, plan: plan, expected: expected)
+        }
+        // A disk that keeps dates more coarsely (FAT: two seconds) says what it made of it.
+        if let kept = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date {
+            WrittenSizes.shared.note(path: photo.labStandardized.path, from: new, to: .init(size: plan.size, modified: kept))
         }
         return true
     }
 
-    private static func throughCopy(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
+    private static func throughCopy(_ file: URL, photo: URL, before: stat, modified: timespec, layout: Layout, plan: Plan, expected: Managed) throws {
         let temporary = temporaryURL(for: file)
         unlink(temporary.path)
         guard copyfile(file.path, temporary.path, nil, copyfile_flags_t(COPYFILE_ALL | COPYFILE_CLONE)) == 0 else {
@@ -594,8 +608,8 @@ enum DNGMetadata {
             guard managed(in: try packet(fd, written) ?? Data()) == expected else {
                 throw EngineError(message: "The XMP written into \(photo.lastPathComponent) didn’t read back the same, so the photograph was left as it was.")
             }
-            // The photograph's own dates, then the swap, unless it changed meanwhile.
-            try setDates(fd, created: before.st_birthtimespec, modified: before.st_mtimespec)
+            // Its dates, then the swap, unless it changed meanwhile.
+            try setDates(fd, created: before.st_birthtimespec, modified: modified)
         }
         var now = stat()
         guard lstat(file.path, &now) == 0, signature(now) == signature(before) else { throw Changed() }
@@ -606,13 +620,13 @@ enum DNGMetadata {
     }
 
     /// The write made in the file itself: its old bytes kept on the Mac, the new ones written and synced, read back
-    /// (only what changed, and the packet as the lab reads it), the dates put back. Anything wrong puts the old
+    /// (only what changed, and the packet as the lab reads it). Anything wrong puts the old
     /// bytes back; a disk gone meanwhile has them put back when it returns (`DNGJournal.recover`).
-    private static func inPlace(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
-        try DNGJournal.writing(file.path) { try journaled(file, photo: photo, before: before, layout: layout, plan: plan, expected: expected) }
+    private static func inPlace(_ file: URL, photo: URL, before: stat, modified: timespec, layout: Layout, plan: Plan, expected: Managed) throws {
+        try DNGJournal.writing(file.path) { try journaled(file, photo: photo, before: before, modified: modified, layout: layout, plan: plan, expected: expected) }
     }
 
-    private static func journaled(_ file: URL, photo: URL, before: stat, layout: Layout, plan: Plan, expected: Managed) throws {
+    private static func journaled(_ file: URL, photo: URL, before: stat, modified: timespec, layout: Layout, plan: Plan, expected: Managed) throws {
         let fd = open(file.path, O_RDWR)
         guard fd >= 0 else { throw EngineError(message: String(cString: strerror(errno))) }
         defer { close(fd) }
@@ -637,7 +651,7 @@ enum DNGMetadata {
                 try write(fd, piece.bytes, at: piece.at)
             }
             // The dates with the bytes, and one sync for both: on a share each is a wait for the server's disk.
-            try setDates(fd, created: before.st_birthtimespec, modified: before.st_mtimespec)
+            try setDates(fd, created: before.st_birthtimespec, modified: modified)
             try sync(fd)
             // Read back from the disk, not from what the Mac kept of it.
             _ = fcntl(fd, F_NOCACHE, 1)

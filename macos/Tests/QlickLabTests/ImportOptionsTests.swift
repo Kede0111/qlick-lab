@@ -81,7 +81,7 @@ final class ImportOptionsTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-saved-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         XCTAssertTrue(SavedImportSettings.write(["Street": options], inCatalog: folder))
-        let read = try XCTUnwrap(SavedImportSettings.read(inCatalog: folder, defaults: UserDefaults(suiteName: UUID().uuidString)!)["Street"])
+        let read = try XCTUnwrap(SavedImportSettings.read(inCatalog: folder, defaults: UserDefaults(suiteName: TestDefaults.name("qlick-saved"))!)["Street"])
         XCTAssertEqual(read, options)
         XCTAssertEqual(read.develop, ImportDevelop(film: "kodak_portra_400", autoExposure: true, autoWhiteBalance: true))
         XCTAssertTrue(read.develop.writesEdits)

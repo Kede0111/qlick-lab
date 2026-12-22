@@ -124,8 +124,11 @@ struct PhotoSidecar: Equatable, Sendable {
     /// Before it: `.qlick`, schema under the key `qlick`. Still read, never written; left as it is.
     static let legacyExtension = "qlick"
     static let extensions: Set<String> = [fileExtension, legacyExtension]
+    /// What a photograph's development may be kept in beside it, the one read first before the others: the lab's and
+    /// QLab's, the lab's former one, QLab's former one. An import takes the first there is.
+    static let companionExtensions = [fileExtension, legacyExtension, "qlab.json"]
     static let schemaKey = "qsidecar"
-    static let maximumSize = 1_048_576
+    static let maximumSize = 16 * 1_048_576
 
     /// A new file's top level.
     static func newTop(defaultsVersion: Int = SidecarDefaults.latest) -> [String: JSONValue] {
@@ -564,7 +567,7 @@ final class SidecarStore: Sendable {
         if DNGMetadata.isDNG(photo) {
             if storage == .insideDNG {
                 do {
-                    // The proxy is named after the file's size, which the first XMP written into it
+                    // The proxy is named after the file's size and date, which the XMP written into it
                     // changes; the pixels don't change (the write checks it), so the proxy follows.
                     let proxies = [false, true].map { PreviewStorage.proxyFile(for: photo, lensCorrection: $0) }
                     try DNGMetadata.write(raw, to: photo)
@@ -596,10 +599,20 @@ final class SidecarStore: Sendable {
         }
         let temporary = PhotoSidecar.temporaryURL(for: photo)
         do {
-            try PhotoSidecar.encode(raw).write(to: temporary)
+            let data = try PhotoSidecar.encode(raw)
+            // Never a file the lab would then refuse to read.
+            guard data.count <= PhotoSidecar.maximumSize else { throw EngineError(message: "the edits of \(photo.lastPathComponent) are too large.") }
+            // On the disk before it takes the place of the one there: a power cut leaves one or the other, whole.
+            try data.write(to: temporary)
+            let handle = try FileHandle(forWritingTo: temporary)
+            defer { try? handle.close() }
+            try DNGMetadata.sync(handle.fileDescriptor)
             guard rename(temporary.path, file.path) == 0 else {
                 throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
             }
+            // The rename too; a disk that can't say so has the file all the same.
+            let folder = open(file.deletingLastPathComponent().path, O_RDONLY)
+            if folder >= 0 { fsync(folder); close(folder) }
         } catch {
             try? FileManager.default.removeItem(at: temporary)
             throw error

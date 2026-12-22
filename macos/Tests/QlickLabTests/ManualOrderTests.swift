@@ -90,4 +90,18 @@ import XCTest
         store.restore(before)
         XCTAssertTrue(store.stacks.isEmpty)
     }
+
+    /// A Roll of thousands is reordered at once.
+    func testABigRollIsReorderedAtOnce() throws {
+        let store = ProjectStore(directory: catalogue)
+        let box = try XCTUnwrap(store.createBox(named: "Trip", frames: []))
+        let roll = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: (0..<5000).map { photo("f\($0)") }))
+        let paths = store.frames(of: .roll(roll.id, box: box.id))
+        XCTAssertEqual(paths.count, 5000)
+        // All but the first ten, backwards: those not ordered follow.
+        let start = Date()
+        store.setOrder(paths.dropFirst(10).reversed(), of: .roll(roll.id, box: box.id))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+        XCTAssertEqual(store.frames(of: .roll(roll.id, box: box.id)), paths.dropFirst(10).reversed() + paths.prefix(10))
+    }
 }

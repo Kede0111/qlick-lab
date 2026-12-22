@@ -52,7 +52,7 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         for item in journal.items where item.settled {
             done += 1
             states[item.id] = item.done ? .verified : .failed
-            if item.failed { failed += 1 }
+            if item.files.contains(where: { $0.failure != nil }) { failed += 1 }
             if let photo = item.photo { written[item.id] = photo; note(folder: photo.deletingLastPathComponent()) }
         }
         doneBytes = journal.doneBytes
@@ -100,10 +100,8 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
     func settled(_ item: ImportJournal.Item) {
         done += 1
         states[item.id] = item.done ? .verified : .failed
-        if item.failed {
-            failed += 1
-            failures += item.files.compactMap { $0.status == .failed ? ($0.planned.source.name, $0.error ?? "Failed") : nil }
-        }
+        let wrong = item.files.compactMap(\.failure)
+        if !wrong.isEmpty { failed += 1; failures += wrong }
         if let photo = item.photo, item.done { written[item.id] = photo; note(folder: photo.deletingLastPathComponent()) }
     }
     private func note(folder: URL) { if !folders.contains(folder) { folders.append(folder) } }
@@ -425,7 +423,7 @@ extension ImportSession {
         if journal.remaining > 0 { setUnfinished(journal) } else { ImportJournal.remove() }
         // An iPhone's transit folder goes once everything it held is imported and checked (what was left
         // out with it): the next time, only what the ledger doesn't know comes over again.
-        if !stopped, journal.remaining == 0, journal.items.allSatisfy(\.done), let source, source.kind == .phone {
+        if !stopped, journal.remaining == 0, journal.items.allSatisfy(\.whole), let source, source.kind == .phone {
             close()
             // The deletion asked for (only what was copied and checked), then the transit folder emptied.
             phones.finished(journal, udid: source.uuid, transit: source.root)

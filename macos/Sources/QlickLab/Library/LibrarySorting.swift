@@ -72,9 +72,10 @@ extension LabState {
             case .fileName: return a.name.localizedStandardCompare(b.name)
             case .fileType: return order(a.url.pathExtension.lowercased(), b.url.pathExtension.lowercased())
             case .fileSize: return order(a.size ?? 0, b.size ?? 0)
-            case .modified: return order(a.modified ?? .distantPast, b.modified ?? .distantPast)
+            // The lab's own writes aside: a rating doesn't move a photograph about the sheet (Edit Date is for them).
+            case .modified: return order(a.cacheModified ?? .distantPast, b.cacheModified ?? .distantPast)
             case .captureTime:
-                return order(facts.known(a.url)?.date ?? a.modified ?? .distantPast, facts.known(b.url)?.date ?? b.modified ?? .distantPast)
+                return order(facts.known(a.url)?.date ?? a.cacheModified ?? .distantPast, facts.known(b.url)?.date ?? b.cacheModified ?? .distantPast)
             case .rating: return order(library.summary(for: a.url).rating, library.summary(for: b.url).rating)
             case .pick:
                 func rank(_ flag: PhotoSidecar.Flag?) -> Int { flag == .pick ? 2 : flag == .reject ? 0 : 1 }

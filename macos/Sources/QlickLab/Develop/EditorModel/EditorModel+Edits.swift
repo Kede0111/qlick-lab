@@ -95,6 +95,7 @@ extension EditorModel {
         let asShot = restored.params[Self.asShotExposurePath]
         let headroom = restored.params[Self.headroomPath]
         restored.params = defaults.restoring(restored.params, nullable: Set(catalog["nullable_paths"].array.map(\.string)))
+        restored.params.mendRetouching()
         // Edits from before the exposure as shot keep the brightness they were made with.
         if asShot == .null { restored.params[Self.asShotExposurePath] = .bool(false) }
         // And those from before the film's headroom, the exposure their meter gave.
@@ -585,7 +586,7 @@ extension EditorModel {
     }
 
     /// Duplicate: a virtual copy of each item, a new variant in its sidecar
-    /// with the same edits, rating and flag, listed after the others.
+    /// with everything it has (edits, recipe, marks, words), listed after the others.
     /// The grid selects the copies; the edit view opens the first.
     func duplicate(_ items: [URL]? = nil) {
         let items = items ?? editTargets
@@ -614,9 +615,9 @@ extension EditorModel {
                 }
                 let original = item.variantID.flatMap { id in variants.firstIndex { $0["id"] == .string(id) } } ?? 0
                 let id = SidecarRestore.newVariantID()
-                var copy: [String: JSONValue] = ["id": .string(id)]
-                // Edits, rating and flag, as a print from the same negative; from here on its own.
-                for key in ["edits", "rating", "flag"] { if let value = variants[original].object?[key] { copy[key] = value } }
+                // Everything it has (edits, recipe, marks, words), as a print from the same negative; from here on its own.
+                var copy = variants[original].object ?? [:]
+                copy["id"] = .string(id)
                 variants.append(.object(copy))
                 top["variants"] = .array(variants)
                 top["app"] = .string(Self.appVersion)

@@ -39,4 +39,13 @@ import XCTest
         control.fit()
         XCTAssertEqual(canvas.viewport.zoom, 1, accuracy: 0.001)
     }
+
+    /// The zoom shows once the photograph is developed: the image standing in for it has another size.
+    func testTheZoomWaitsForTheDevelopedPicture() throws {
+        let canvas = CompareCanvas(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        canvas.panes = [.init(image: nil, standIn: try image(80, 60), busy: true)]
+        XCTAssertNil(canvas.magnification)
+        canvas.panes = [.init(image: try image(800, 600), standIn: try image(80, 60))]
+        XCTAssertEqual(try XCTUnwrap(canvas.magnification), CompareGeometry.fit(CGSize(width: 800, height: 600), in: canvas.bounds) * 2, accuracy: 0.2)
+    }
 }

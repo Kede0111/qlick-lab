@@ -116,10 +116,13 @@ enum CompareGeometry {
     private var rects: [CGRect] { CompareGeometry.panes(count, in: bounds) }
 
     private func picture(_ pane: Int) -> CGSize? {
-        // A split's two states are the same picture: the developed one gives its size.
-        let index = split ? min(1, panes.count - 1) : pane
-        guard panes.indices.contains(index), let image = panes[index].image ?? panes[index].standIn ?? (split ? panes.first?.image ?? panes.first?.standIn : nil) else { return nil }
+        guard let image = developed(pane) ?? (split ? panes.prefix(2).reversed().compactMap(\.standIn).first : panes.indices.contains(pane) ? panes[pane].standIn : nil) else { return nil }
         return CGSize(width: image.width, height: image.height)
+    }
+
+    /// The pane's own picture, once developed. A split's two states are the same picture: either gives its size.
+    private func developed(_ pane: Int) -> CGImage? {
+        split ? panes.prefix(2).reversed().compactMap(\.image).first : panes.indices.contains(pane) ? panes[pane].image : nil
     }
 
     var viewport: CompareViewport { viewports[min(focused, viewports.count - 1)] }
@@ -145,11 +148,12 @@ enum CompareGeometry {
         return max(1 / max(fit, 0.0001), 1)
     }
 
-    /// What share of its pixels the focused pane shows: 1 is one screen pixel for one of the picture's.
-    var magnification: CGFloat {
+    /// What share of its pixels the focused pane shows: 1 is one screen pixel for one of the picture's. Nil while the
+    /// picture develops: the lesser image standing in for it has another size.
+    var magnification: CGFloat? {
         let rects = rects
         let pane = min(focused, max(rects.count - 1, 0))
-        guard rects.indices.contains(pane), let picture = picture(pane) else { return 1 }
+        guard rects.indices.contains(pane), developed(pane) != nil, let picture = picture(pane) else { return nil }
         return CompareGeometry.fit(picture, in: rects[pane]) * viewports[pane].zoom * (window?.backingScaleFactor ?? 2)
     }
 

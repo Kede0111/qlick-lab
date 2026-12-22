@@ -51,12 +51,14 @@ extension EditorModel {
         // A folder opens on its first photograph, in the grid.
         if VolumeReach.isFolder(url) {
             if Self.listsOverNetwork(url) { return openLater(url, list: false) }
-            guard let first = Self.firstPhotograph(in: url) else {
+            // A disk that doesn't list it in a moment (asleep, busy) is waited for as a share is.
+            guard let found = Self.soon(url, { Self.firstPhotograph(in: url) }) else { return openLater(url, list: false) }
+            guard let first = found else {
                 error = "“\(url.lastPathComponent)” has no photographs Qlick Lab can open."
                 return
             }
             open(first)
-            if source == first { showGrid() }
+            whenOpened(first) { [weak self] in self?.showGrid() }
             return
         }
         explicitOpenRequested = true
@@ -71,7 +73,10 @@ extension EditorModel {
     /// opens too, no photograph open (a Box holding only Boxes and Rolls, shown on its shelf).
     func openList(_ list: URL, allowEmpty: Bool = false) {
         if Self.listsOverNetwork(list) { return openLater(list, list: true, allowEmpty: allowEmpty) }
-        guard let first = (try? PhotoFolder.listing(in: list))?.photos.first?.url else {
+        guard let found = Self.soon(list, { (try? PhotoFolder.listing(in: list))?.photos.first?.url }) else {
+            return openLater(list, list: true, allowEmpty: allowEmpty)
+        }
+        guard let first = found else {
             guard allowEmpty, !cropping else {
                 error = "None of these photographs can be found. Their disk may not be connected."
                 return
@@ -84,9 +89,24 @@ extension EditorModel {
             return
         }
         open(first)
-        guard source == first else { return }
-        libraryRoot = list
-        showGrid()
+        whenOpened(first) { [weak self] in
+            self?.libraryRoot = list
+            self?.showGrid()
+        }
+    }
+
+    /// `read` made on the disk of `directory` (a folder, or a list's), which holds the window up a moment at most: nil
+    /// when the disk hasn't answered by then.
+    private static func soon<T: Sendable>(_ directory: URL, _ read: @escaping @Sendable () -> T) -> T? {
+        let disk = PhotoFolder.folders(of: directory).first { VolumeReach.volume(of: $0.path) != nil && VolumeReach.answers($0.path) }
+        guard let disk else { return read() }
+        return VolumeReach.look(disk.path, read)
+    }
+
+    /// Does `then` once `photo`, just asked for with `open`, is open: now, or when its edits have been read from a slow
+    /// disk; never if it couldn't be, or another was opened meanwhile.
+    private func whenOpened(_ photo: URL, _ then: @escaping () -> Void) {
+        if opening?.item == photo { opening?.then = then } else if source == photo { then() }
     }
 
     #if DEBUG
@@ -127,9 +147,10 @@ extension EditorModel {
                 return
             }
             self.open(first)
-            guard self.source == first else { return }
-            self.libraryRoot = list ? directory : nil
-            self.showGrid()
+            self.whenOpened(first) { [weak self] in
+                self?.libraryRoot = list ? directory : nil
+                self?.showGrid()
+            }
         }
     }
 
@@ -149,11 +170,28 @@ extension EditorModel {
         return VolumeReach.volume(of: photo.path).map { !VolumeReach.isLocal($0) } ?? false
     }
 
-    /// Opens a library item: a photograph, or a duplicate of one.
-    func open(_ item: URL, restoring session: EditorSession?) {
+    /// Opens `item` once its edits are read from its disk, which is slow: read on the main thread, they held the window.
+    /// Until then the photograph open stays; never opened without them, which the next edit would write over.
+    private func openOnceRead(_ item: URL, restoring session: EditorSession?, lookup: SidecarLookup) {
+        let id = UUID()
+        opening = (item, id, nil)
+        status = "Opening…"
+        Task { [weak self] in
+            let restore = await Task.detached(priority: .userInitiated) {
+                SidecarRestore.read(photo: item.photoFile, variant: item.variantID, store: lookup.store, data: lookup.data)
+            }.value
+            guard let self, let opening = self.opening, opening.id == id else { return }
+            self.open(item, restoring: session, read: restore)
+            opening.then?()
+        }
+    }
+
+    /// Opens a library item: a photograph, or a duplicate of one. `read`: its edits, when they're read already.
+    func open(_ item: URL, restoring session: EditorSession?, read: SidecarRestore? = nil) {
         let item = session?.variant.map { item.photoFile.variant($0) } ?? item
         let url = item.photoFile
         guard !closing, url.isFileURL else { return }
+        opening = nil
         guard VolumeReach.readable(url.path) else {
             // A photograph on a disk that doesn't answer is away, not gone: it stays in Open Recent.
             if VolumeReach.isSilent(url.path) {
@@ -174,6 +212,11 @@ extension EditorModel {
         // The previous photograph's last edits go to its sidecar first, and
         // the preview on screen becomes its edited thumbnail.
         flushSidecar()
+        var restore = session?.sidecar ?? read
+        if restore == nil, let lookup = sidecarLookup {
+            restore = VolumeReach.look(url.path) { SidecarRestore.read(photo: url, variant: item.variantID, store: lookup.store, data: lookup.data) }
+            guard restore != nil else { return openOnceRead(item, restoring: session, lookup: lookup) }
+        }
         saveOpenThumbnail()
         saveOpenRender()
         // Paste from Previous: the last photograph left with edits.
@@ -202,7 +245,7 @@ extension EditorModel {
         }
         // A schema 2 session restores its edits as before; otherwise the
         // photograph's sidecar has them, read at launch with the session.
-        adoptEdits(for: url, restore: session?.sidecar ?? readSidecar(url, variant: item.variantID), legacy: session?.state, previous: previous,
+        adoptEdits(for: url, restore: restore, legacy: session?.state, previous: previous,
                    match: session?.match)
         if let session { inspectorVisible = session.inspectorVisible }
         isRaw = Self.rawExtensions.contains(url.pathExtension.lowercased())

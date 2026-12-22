@@ -812,8 +812,22 @@ final class LibraryFormatTests: XCTestCase {
 
         // A duplicate is a second variant with the same edits, rating and flag, listed and selected after its photograph.
         step { model.setFlag(.pick, targets: [c]) }
+        await model.flushSidecars()
+        var words = try XCTUnwrap(try store.read(photo: c)?.raw)
+        words["variants"] = .array(words["variants"].array.map { variant in
+            var variant = variant
+            variant["title"] = .string("Spain"); variant["keywords"] = .array([.string("street")]); variant["recipe"] = .string("Evening")
+            return variant
+        })
+        store.enqueue(SidecarPatch(variant: "", replacement: .some(words), defaultsVersion: SidecarDefaults.latest, app: "test"), for: c)
+        await store.flush()
         step { model.duplicate([c]) }
         await model.flushSidecars()
+        let both = try XCTUnwrap(try store.read(photo: c)?.raw["variants"].array)
+        for key in ["title", "keywords", "recipe"] {
+            XCTAssertNotNil(both[0].object?[key])
+            XCTAssertEqual(both[1].object?[key], both[0].object?[key], "its words and recipe too")
+        }
         let copy = try XCTUnwrap(model.selection.current)
         XCTAssertEqual(copy.photoFile, c)
         XCTAssertEqual(copy.variantID, try variants(c).last?.id)
@@ -1420,6 +1434,18 @@ final class LibraryFormatTests: XCTestCase {
             XCTAssertEqual(try Data(contentsOf: single), try Data(contentsOf: file), file.lastPathComponent)
         }
 
+        // Edits that are there but can't be read: it fails and says so, never exported without them.
+        let sound = try Data(contentsOf: PhotoSidecar.url(for: b))
+        try Data("{ damaged".utf8).write(to: PhotoSidecar.url(for: b))
+        let refusing = await model.exportBatch([b], to: alone, options: options)
+        let refused = try XCTUnwrap(refusing)
+        await refused.task?.value
+        XCTAssertEqual(refused.items.map(\.status), [.failed])
+        XCTAssertNotNil(refused.items.first?.reason)
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: alone.path).contains { $0.hasPrefix("b_") })
+        try sound.write(to: PhotoSidecar.url(for: b))
+        model.batch = nil
+
         // Again into the same folder: Add a Number, then Skip.
         model.showGrid()
         model.selectAll()
@@ -1478,4 +1504,36 @@ final class LibraryFormatTests: XCTestCase {
         XCTAssertNil(BatchJournal.read(from: url))
     }
 
+
+    /// Where a photograph of a batch goes, looked at off the main thread.
+    func testABatchPlacesEachFileAsTheDestinationIsNow() async throws {
+        let dir = try folder(), out = try folder()
+        defer { for url in [dir, out] { try? FileManager.default.removeItem(at: url) } }
+        let photo = try fixture(in: dir, "a.png"), missing = dir.appendingPathComponent("gone.png")
+        try Data().write(to: out.appendingPathComponent("a.jpg"))
+        let places = await Task.detached {
+            [EditorModel.batchPlace("b.jpg", for: photo, in: out, existing: .skip),
+             EditorModel.batchPlace("a.jpg", for: photo, in: out, existing: .skip),
+             EditorModel.batchPlace("a.jpg", for: photo, in: out, existing: .number),
+             EditorModel.batchPlace("a.jpg", for: photo, in: out, existing: .replace),
+             EditorModel.batchPlace("a.png", for: photo, in: dir, existing: .replace),
+             EditorModel.batchPlace("b.jpg", for: missing, in: out, existing: .skip),
+             EditorModel.batchPlace("b.jpg", for: photo, in: out.appendingPathComponent("none"), existing: .skip)]
+        }.value
+        XCTAssertEqual(places, [.write(out.appendingPathComponent("b.jpg")), .skip, .write(out.appendingPathComponent("a 2.jpg")),
+                                .write(out.appendingPathComponent("a.jpg")), .refuse("It would replace the photograph’s own file."),
+                                .refuse("The photograph is missing."), .refuse("The folder “none” is missing.")])
+    }
+
+    func testLockedFoldersAreAskedOnceEach() throws {
+        let open = try folder(), locked = try folder()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            for url in [open, locked] { try? FileManager.default.removeItem(at: url) }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        let photos = [open.appendingPathComponent("a.dng"), locked.appendingPathComponent("b.dng"), locked.appendingPathComponent("c.dng").variant("v2")]
+        XCTAssertEqual(PhotoLibrary.lockedFolders(of: photos), [photos[1].deletingLastPathComponent()])
+        XCTAssertEqual(PhotoLibrary.lockedFolders(of: [URL(fileURLWithPath: "/Volumes/QlickLabNoSuchDisk-\(UUID().uuidString)/a.dng")]).count, 1, "a disk that's away can't be written")
+    }
 }

@@ -88,18 +88,18 @@ final class ImportRunner: @unchecked Sendable {
                         break
                     }
                 }
-                journal.items[index].files[fileIndex] = file
                 if file.status == .done || file.status == .present, let written = file.written {
-                    Self.copyCompanion(of: planned.source.url, beside: written, verify: verify)
+                    do { try Self.copyCompanion(of: planned.source.url, beside: written, verify: verify) } catch { file.companionError = error.localizedDescription }
                 }
+                journal.items[index].files[fileIndex] = file
                 if file.status == .done || file.status == .present, let written = file.written {
                     ledger?.record(planned.source, captured: journal.items[index].captured, hash: file.hash, destination: written)
                 }
                 unsaved += 1
             }
             let item = journal.items[index]
-            // Move: the source goes to the Trash once every copy of it is checked. Never deleted outright.
-            if journal.options.mode == .move, item.done, item.files.allSatisfy({ $0.planned.backup == nil || $0.backupDone }) {
+            // Move: the source goes to the Trash once every copy of it is checked, and its edits with it. Never deleted outright.
+            if journal.options.mode == .move, item.whole, item.files.allSatisfy({ $0.planned.backup == nil || $0.backupDone }) {
                 for file in item.files { try? FileManager.default.trashItem(at: file.planned.source.url, resultingItemURL: nil) }
             }
             events(.settled(item: index, item))
@@ -110,15 +110,18 @@ final class ImportRunner: @unchecked Sendable {
         return journal
     }
 
-    /// A photograph's development from QLab travels with it: its `.qsidecar` beside it in the source, or its
-    /// former `.qlab.json` when it has none, is copied beside the copy (never over a sidecar there already).
-    static func copyCompanion(of source: URL, beside written: URL, verify: Bool) {
+    /// A photograph's development travels with it, from the lab or QLab: the first of `companionExtensions` beside it
+    /// in the source is copied beside the copy (never over one there already). Read twice before it's given up.
+    static func copyCompanion(of source: URL, beside written: URL, verify: Bool) throws {
         let fm = FileManager.default
-        for suffix in [PhotoSidecar.fileExtension, "qlab.json"] {
+        for suffix in PhotoSidecar.companionExtensions {
             let companion = URL(fileURLWithPath: source.path + "." + suffix, isDirectory: false)
             guard fm.fileExists(atPath: companion.path) else { continue }
             let target = URL(fileURLWithPath: written.path + "." + suffix, isDirectory: false)
-            if !fm.fileExists(atPath: target.path) { _ = try? ImportCopier.copy(companion, to: target, verify: verify) }
+            guard !fm.fileExists(atPath: target.path) else { return }
+            do { _ = try ImportCopier.copy(companion, to: target, verify: verify) } catch {
+                _ = try ImportCopier.copy(companion, to: target, verify: verify)
+            }
             return
         }
     }

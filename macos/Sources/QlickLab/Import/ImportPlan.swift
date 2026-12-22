@@ -499,7 +499,7 @@ struct PlannedFrame: Codable, Equatable, Identifiable, Sendable {
         case new
         /// The ledger says this catalog already imported it.
         case duplicate
-        /// A file of the same name and size already lies at the destination.
+        /// The same photograph already lies at the destination, under the same name.
         case present
     }
     var id: URL
@@ -512,6 +512,35 @@ struct PlannedFrame: Codable, Equatable, Identifiable, Sendable {
     /// Where the ledger says a duplicate went.
     var earlier: String?
     var bytes: Int { files.reduce(0) { $0 + $1.source.size } }
+}
+
+/// Tells whether two files of the same name and size are one photograph: by when they were taken, or by their bytes
+/// when neither says. Not by the bytes of every one: the lab writes marks and edits inside a DNG, which keeps its size,
+/// and a card of RAWs would be read whole. Remembers its answers, as the plan is made again at every change.
+final class ImportTwins: @unchecked Sendable {
+    static let shared = ImportTwins()
+    private let lock = NSLock()
+    private var known: [String: Bool] = [:]
+
+    func same(_ source: URL, _ there: URL) -> Bool {
+        func stamp(_ url: URL) -> String {
+            var info = stat()
+            guard lstat(url.path, &info) == 0 else { return "" }
+            return "\(url.path)|\(info.st_size)|\(info.st_mtimespec.tv_sec).\(info.st_mtimespec.tv_nsec)"
+        }
+        let key = stamp(source) + "\n" + stamp(there)
+        if let answer = lock.withLock({ known[key] }) { return answer }
+        let answer = Self.compare(source, there)
+        lock.withLock { known[key] = answer }
+        return answer
+    }
+
+    private static func compare(_ source: URL, _ there: URL) -> Bool {
+        let taken = ImportScan.facts(of: source).captured, takenThere = ImportScan.facts(of: there).captured
+        if taken != nil || takenThere != nil { return taken == takenThere }
+        guard let hash = try? ImportCopier.hash(of: source) else { return false }
+        return (try? ImportCopier.hash(of: there)) == hash
+    }
 }
 
 /// Where everything will go, before anything is written.
@@ -540,6 +569,8 @@ struct ImportPlan: Equatable, Sendable {
         /// The size of the file there, or nil if there's none.
         var size: (URL) -> Int? = { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
         var folderExists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.path) }
+        /// Whether a file of the source and one of the same name and size at the destination are one photograph.
+        var same: (URL, URL) -> Bool = { ImportTwins.shared.same($0, $1) }
         /// Where the ledger says the file went, if it was imported before.
         var imported: (ImportFile, CaptureTime?) -> String? = { _, _ in nil }
     }
@@ -593,8 +624,9 @@ struct ImportPlan: Equatable, Sendable {
                 let clash = targets.contains { taken.contains($0.path.lowercased()) }
                 let sizes = zip(sources, targets).map { (source: $0.size, there: world.size($1)) }
                 if !clash, sizes.allSatisfy({ $0.there == nil }) { break }
-                // The same names with the same sizes: these very files, copied before.
-                if !clash, sizes.allSatisfy({ $0.there == $0.source }) { present = true; break }
+                // The same names with the same sizes: these very files, copied before, unless a camera whose count
+                // started again gave the name to another photograph (uncompressed RAWs all have one size).
+                if !clash, sizes.allSatisfy({ $0.there == $0.source }), zip(sources, targets).allSatisfy({ world.same($0.url, $1) }) { present = true; break }
                 number += 1
                 stem = "\(wanted)-\(number)"
             }

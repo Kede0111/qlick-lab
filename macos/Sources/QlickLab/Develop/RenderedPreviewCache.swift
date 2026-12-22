@@ -66,8 +66,18 @@ final class RenderedPreviewCache: @unchecked Sendable {
             }
             return "\(url.labStandardized.path)|\(a[.systemNumber] ?? "")|\(a[.systemFileNumber] ?? "")|\(a[.size] ?? "")|\(modified.timeIntervalSince1970)|\(created.timeIntervalSince1970)"
         }
+        /// The photograph as it was before the lab's XMP went in it (`WrittenSizes`), and not by its file number, which
+        /// a write through a copy changes: the edits saved at quit don't lose the frame saved with them.
+        func photograph(_ url: URL) throws -> String {
+            let a = try FileManager.default.attributesOfItem(atPath: url.path)
+            guard let size = (a[.size] as? NSNumber)?.intValue, let modified = a[.modificationDate] as? Date, let created = a[.creationDate] as? Date else {
+                throw EngineError(message: "File identity unavailable")
+            }
+            let kept = WrittenSizes.shared.kept(path: url.labStandardized.path, size: size, modified: modified)
+            return "\(url.labStandardized.path)|\(a[.systemNumber] ?? "")|\(kept.size ?? size)|\((kept.modified ?? modified).timeIntervalSince1970)|\(created.timeIntervalSince1970)"
+        }
         do {
-            var files = try [stamp(source), stamp(paths.helper), stamp(paths.data)]
+            var files = try [photograph(source), stamp(paths.helper), stamp(paths.data)]
             guard let items = FileManager.default.enumerator(at: paths.data, includingPropertiesForKeys: [.isRegularFileKey]) else { return nil }
             for case let url as URL in items {
                 if try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true { files.append(try stamp(url)) }

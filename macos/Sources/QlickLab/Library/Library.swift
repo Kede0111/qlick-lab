@@ -548,7 +548,14 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         var changed: [URL: PhotoFile?] = [:]
         for photo in photos {
             let sidecar = listing.sidecars[PhotoFolder.sidecarKey(photo.url)]
-            if sidecarFiles[photo.url] != .some(sidecar) { changed[photo.url] = sidecar }
+            guard sidecarFiles[photo.url] != .some(sidecar) else { continue }
+            // A DNG the lab has just written into: what it holds is on screen already, nothing is read again.
+            if sidecarFiles[photo.url] != nil, let sidecar, sidecar.url == photo.url,
+               WrittenSizes.shared.wrote(path: photo.url.labStandardized.path, size: photo.size, modified: photo.modified) {
+                sidecarFiles[photo.url] = .some(sidecar)
+                continue
+            }
+            changed[photo.url] = sidecar
         }
         let present = Set(photos.map(\.url))
         for gone in sidecarFiles.keys where !present.contains(gone) { sidecarFiles[gone] = nil }
@@ -634,5 +641,17 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     /// Whether sidecars can be written beside `photo`.
     nonisolated static func canWrite(beside photo: URL) -> Bool { canWrite(in: photo.deletingLastPathComponent()) }
     nonisolated static func canWrite(in folder: URL) -> Bool { Darwin.access(folder.path, W_OK) == 0 }
+
+    /// The folders of `photos` that can't be written in, each asked once, for the main thread: a slow disk holds it up a
+    /// moment at most, and its folders are then taken as writable (the write, off the main thread, finds out).
+    nonisolated static func lockedFolders(of photos: [URL]) -> Set<URL> {
+        let folders = Set(photos.map { $0.photoFile.deletingLastPathComponent() })
+        var locked: Set<URL> = []
+        for (volume, folders) in Dictionary(grouping: folders, by: { VolumeReach.volume(of: $0.path) }) {
+            guard VolumeReach.answers(folders[0].path) else { locked.formUnion(folders); continue }
+            locked.formUnion(VolumeReach.look(volume ?? "/") { folders.filter { !canWrite(in: $0) } } ?? [])
+        }
+        return locked
+    }
 }
 

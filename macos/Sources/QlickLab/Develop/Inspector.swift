@@ -1221,7 +1221,7 @@ struct AdjustmentInspector: View {
         }
         // The film on the lab's scanner: its settings in place of the print's.
         if model.paperIsScanner && !scanning {
-            ScannerSection(model: model)
+            ScannerSection(model: model, skipped: !model.labScans)
         } else {
             printSection(scanning: scanning)
         }

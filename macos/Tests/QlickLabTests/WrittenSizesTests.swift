@@ -78,7 +78,9 @@ final class WrittenSizesTests: XCTestCase {
 
             let after = listed(photo), variantAfter = after.duplicate("v2", number: 2)
             XCTAssertNotEqual(after.size, before.size, "the packet went at the end")
-            XCTAssertEqual(after.modified, before.modified, "the date was put back")
+            XCTAssertGreaterThan(try XCTUnwrap(after.modified), try XCTUnwrap(before.modified), "a backup sees it changed")
+            XCTAssertEqual(try photo.resourceValues(forKeys: [.creationDateKey]).creationDate, Date(timeIntervalSince1970: 1_700_000_000), "taken when it was")
+            XCTAssertTrue(WrittenSizes.shared.wrote(path: photo.labStandardized.path, size: after.size, modified: after.modified))
             XCTAssertEqual(try sidecars.read(photo: photo)?.summary.rating, 3)
             XCTAssertEqual(store.key(for: after, look: "look"), key)
             XCTAssertTrue(store.contains(key))
@@ -91,10 +93,14 @@ final class WrittenSizesTests: XCTestCase {
             XCTAssertEqual(BrightnessMatchCache.key(file: photo, request: EditState(), engine: "engine"), match)
             XCTAssertTrue(after.keepsSame(as: before), "the thumbnails in memory are kept")
 
-            // The next rating fits in the room the first left: nothing more to note.
+            // The next rating fits in the room the first left: the same size, another date.
             sidecars.enqueue(SidecarPatch(variant: "v1", rating: 5, defaultsVersion: 1, app: "test"), for: photo)
             _ = await sidecars.flush()
             XCTAssertEqual(listed(photo).size, after.size)
+            XCTAssertGreaterThan(try XCTUnwrap(listed(photo).modified), try XCTUnwrap(after.modified), "written in the same second, still later")
+            XCTAssertTrue(listed(photo).keepsSame(as: after))
+            XCTAssertTrue(listed(photo).keepsSame(as: before))
+            XCTAssertEqual(after.cacheModified, before.modified, "a listing one write behind still finds what's kept")
             store.engineStamp = "engine"
             XCTAssertEqual(store.key(for: listed(photo), look: "look"), key)
         }
@@ -111,35 +117,51 @@ final class WrittenSizesTests: XCTestCase {
         let sidecars = SidecarStore(storage: { .insideDNG })
         sidecars.enqueue(SidecarPatch(variant: "v1", rating: 2, defaultsVersion: 1, app: "test"), for: photo)
         _ = await sidecars.flush()
+        let written = try XCTUnwrap(listed(photo).modified)
         XCTAssertEqual(store.key(for: listed(photo), look: "look"), key)
 
         // Same length, another date.
         try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_700_000_500)], ofItemAtPath: photo.path)
         XCTAssertNotEqual(store.key(for: listed(photo), look: "look"), key)
         // Another length, the lab's date.
-        try FileManager.default.setAttributes([.modificationDate: before.modified!], ofItemAtPath: photo.path)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: photo.path)
         XCTAssertEqual(store.key(for: listed(photo), look: "look"), key)
         let handle = try FileHandle(forWritingTo: photo)
         try handle.seekToEnd(); try handle.write(contentsOf: Data([1, 2, 3, 4])); try handle.close()
-        try FileManager.default.setAttributes([.modificationDate: before.modified!], ofItemAtPath: photo.path)
+        try FileManager.default.setAttributes([.modificationDate: written], ofItemAtPath: photo.path)
         XCTAssertNotEqual(store.key(for: listed(photo), look: "look"), key)
         XCTAssertFalse(listed(photo).keepsSame(as: before))
     }
 
-    /// Grown twice, a file is still named by its first size; the sizes noted outlive the app.
-    func testTheFirstSizeStaysAndIsKept() {
+    /// Written twice, a file is still named by its first size and date; they outlive the app, and entries from when a
+    /// write kept the date are still read.
+    func testTheFirstSizeAndDateStayAndAreKept() throws {
         let file = folder.appendingPathComponent("sizes.json")
-        let sizes = WrittenSizes(file: file), date = Date(timeIntervalSince1970: 1_700_000_100.123456)
-        sizes.grow(path: "/a.dng", from: 100, to: 200, modified: date)
-        sizes.grow(path: "/a.dng", from: 200, to: 300, modified: date)
-        XCTAssertEqual(sizes.cacheSize(path: "/a.dng", size: 300, modified: date), 100)
-        XCTAssertEqual(sizes.cacheSize(path: "/a.dng", size: 300, modified: date.addingTimeInterval(0.0004)), 100, "to the millisecond")
-        XCTAssertEqual(sizes.cacheSize(path: "/a.dng", size: 300, modified: date.addingTimeInterval(1)), 300)
-        XCTAssertEqual(sizes.cacheSize(path: "/a.dng", size: 250, modified: date), 250)
-        XCTAssertEqual(sizes.cacheSize(path: "/b.dng", size: 300, modified: date), 300)
-        XCTAssertEqual(WrittenSizes(file: file).cacheSize(path: "/a.dng", size: 300, modified: date), 100)
-        // Back to its first size: nothing left to note.
-        sizes.grow(path: "/a.dng", from: 300, to: 100, modified: date)
-        XCTAssertEqual(WrittenSizes(file: file).cacheSize(path: "/a.dng", size: 100, modified: date), 100)
+        let sizes = WrittenSizes(file: file), first = Date(timeIntervalSince1970: 1_700_000_100.123456)
+        func state(_ size: Int, _ after: TimeInterval) -> WrittenSizes.State { .init(size: size, modified: first.addingTimeInterval(after)) }
+        func kept(_ sizes: WrittenSizes, _ size: Int, _ after: TimeInterval, path: String = "/a.dng") -> WrittenSizes.State {
+            let kept = sizes.kept(path: path, size: size, modified: first.addingTimeInterval(after))
+            return .init(size: kept.size!, modified: kept.modified!)
+        }
+        sizes.note(path: "/a.dng", from: state(100, 0), to: state(200, 60))
+        sizes.note(path: "/a.dng", from: state(200, 60), to: state(200, 120))
+        XCTAssertEqual(kept(sizes, 200, 120), state(100, 0))
+        XCTAssertEqual(kept(sizes, 200, 120.0004), state(100, 0), "to the millisecond")
+        XCTAssertEqual(kept(sizes, 200, 60), state(100, 0), "a listing one write behind")
+        XCTAssertEqual(kept(sizes, 200, 121), state(200, 121))
+        XCTAssertEqual(kept(sizes, 250, 120), state(250, 120))
+        XCTAssertEqual(kept(sizes, 200, 120, path: "/b.dng"), state(200, 120))
+        sizes.flush()
+        XCTAssertEqual(kept(WrittenSizes(file: file), 200, 120), state(100, 0))
+        XCTAssertFalse(WrittenSizes(file: file).wrote(path: "/a.dng", size: 200, modified: first.addingTimeInterval(120)), "written by the lab as it was open before")
+
+        // Changed elsewhere, then written by the lab: named from there.
+        sizes.note(path: "/a.dng", from: state(200, 500), to: state(200, 560))
+        XCTAssertEqual(kept(sizes, 200, 560), state(200, 500))
+        XCTAssertEqual(kept(sizes, 200, 120), state(200, 120))
+
+        let old = folder.appendingPathComponent("old.json")
+        try Data(#"{"/c.dng": {"size": 300, "modified": \#(first.timeIntervalSince1970), "original": 100, "noted": 1}}"#.utf8).write(to: old)
+        XCTAssertEqual(kept(WrittenSizes(file: old), 300, 0, path: "/c.dng"), state(100, 0))
     }
 }

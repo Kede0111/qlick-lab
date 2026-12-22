@@ -624,6 +624,13 @@ pub struct EdgeGuide {
 impl EdgeGuide {
     /// The guide of a whole frame `image` (linear RGB), on the map's grid.
     pub fn of(image: &spektrafilm_math::image::ImageBuf) -> Option<Self> {
+        Self::of_balanced(image, None)
+    }
+
+    /// [`Self::of`] for `image` taken through `matrix` first (a white balance), pixel by pixel as the frame
+    /// developed would be: a part of the frame then follows the same edges as the whole.
+    pub fn of_balanced(image: &spektrafilm_math::image::ImageBuf, matrix: Option<[[f64; 3]; 3]>) -> Option<Self> {
+        use rayon::prelude::*;
         use spektrafilm_math::precision::to_f64;
         let (iw, ih) = (image.width as usize, image.height as usize);
         if iw == 0 || ih == 0 {
@@ -637,22 +644,26 @@ impl EdgeGuide {
             (from, ((g + 1) * of / n).clamp(from + 1, of))
         };
         let mut sums = vec![[0.0f64; 4]; w * h];
-        for gy in 0..h {
+        sums.par_chunks_mut(w).enumerate().for_each(|(gy, row)| {
             let (y0, y1) = span(gy, h, ih);
-            for gx in 0..w {
+            for (gx, cell) in row.iter_mut().enumerate() {
                 let (x0, x1) = span(gx, w, iw);
-                let cell = &mut sums[gy * w + gx];
                 for y in y0..y1 {
                     for x in x0..x1 {
                         let p = image.get(x as u32, y as u32);
+                        let v = [0, 1, 2].map(|c| to_f64(p[c]));
+                        let v = match matrix {
+                            Some(m) => [0, 1, 2].map(|c| m[c][0] * v[0] + m[c][1] * v[1] + m[c][2] * v[2]),
+                            None => v,
+                        };
                         for c in 0..3 {
-                            cell[c] += to_f64(p[c]).max(0.0);
+                            cell[c] += v[c].max(0.0);
                         }
                         cell[3] += 1.0;
                     }
                 }
             }
-        }
+        });
         let features = sums
             .iter()
             .map(|s| {

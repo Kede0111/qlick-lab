@@ -246,4 +246,40 @@ import XCTest
             print("Round \(round): \(library.files.count) photographs, \(opened) sidecar files opened, \(String(format: "%.0f ms", Date().timeIntervalSince(start) * 1000))")
         }
     }
+
+    /// A catalogue's cache too long to read in a moment is taken in when it's read: the window doesn't wait for it, and
+    /// what was asked meanwhile follows.
+    func testALongCacheIsTakenInOnceRead() async throws {
+        let dir = try folder(), catalog = try folder()
+        let cache = CatalogIndex.cacheFile(forCatalog: catalog)
+        defer { try? FileManager.default.removeItem(at: cache) }
+        for name in ["a.jpg", "b.jpg"] { try Data("x".utf8).write(to: dir.appendingPathComponent(name)) }
+        let first = CatalogIndex()
+        first.inputs = { CatalogIndex.Inputs(folders: [dir], store: nil, imported: [:]) }
+        first.open(catalog: catalog)
+        XCTAssertFalse(first.ready, "no cache yet")
+        first.refreshNow()
+        try await waitUntil { FileManager.default.fileExists(atPath: cache.path) }
+
+        let atOnce = CatalogIndex()
+        atOnce.open(catalog: catalog, patience: 10)
+        XCTAssertEqual(atOnce.order.count, 2, "read in time: there at once")
+
+        let later = CatalogIndex()
+        var told = 0
+        later.changed = { told += 1 }
+        later.open(catalog: catalog, patience: 0)
+        let generation = later.generation
+        if !later.ready {
+            try await waitUntil { later.ready }
+            XCTAssertGreaterThan(later.generation, generation)
+            XCTAssertEqual(told, 1)
+        }
+        XCTAssertEqual(later.order, atOnce.order)
+        // Another catalogue opened before the cache is read: it's never taken in.
+        later.open(catalog: catalog, patience: 0)
+        later.open(catalog: catalog, cache: false)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(later.order.isEmpty)
+    }
 }

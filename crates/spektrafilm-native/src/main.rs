@@ -337,6 +337,9 @@ struct Session {
     /// Counts the sources decoded: with a slot and a size it names a working
     /// frame's pixels for the backend's film-side cache (ticket 41).
     source_loads: u64,
+    /// Qlick Lab: the whole frame's guide for strokes that keep to edges, for the parts of it the canvas shows,
+    /// by the frame's size and its pixels' name.
+    edge_guide: Option<(((u32, u32), u64), std::sync::Arc<spektrafilm_core::dodge_burn::EdgeGuide>)>,
 }
 
 /// The source decoded with another RAW white balance, reduced to the largest
@@ -1877,7 +1880,7 @@ impl Session {
                 if let Some((window, grown)) = asked.filter(|_| !prep_whole) {
                     let base = working_source(source, &mut self.scaled, dimensions, rescale_preview_input_fast);
                     let mut cut = grown.cut(base);
-                    let name = match balance {
+                    let pixels = match balance {
                         Some(matrix) => {
                             apply_matrix(&mut cut, matrix);
                             let effective = asked_wb.effective();
@@ -1885,11 +1888,23 @@ impl Session {
                         }
                         None => self.source_loads,
                     };
+                    // Strokes that keep to edges follow the whole frame's, as the whole frame's develop does.
+                    let guide = if params.dodge_burn.follows_edges() {
+                        let key = (dimensions, pixels);
+                        if self.edge_guide.as_ref().is_none_or(|(kept, _)| *kept != key) {
+                            self.edge_guide = spektrafilm_core::dodge_burn::EdgeGuide::of_balanced(base, balance)
+                                .map(|guide| (key, std::sync::Arc::new(guide)));
+                        }
+                        self.edge_guide.as_ref().map(|(_, guide)| guide.clone())
+                    } else {
+                        None
+                    };
                     // A slot of its own: the screen's frame under it keeps its film side too.
                     part = pipeline
                         .clone()
-                        .with_film_cache(3, name)
+                        .with_film_cache(3, pixels)
                         .with_cut_window(grown, dimensions)
+                        .with_edge_guide(guide)
                         .process_resident_borrowed(&cut, backend.as_ref())
                         .map(|developed| kept(developed, window, grown));
                 }
@@ -2643,12 +2658,23 @@ mod tests {
             paper: "kodak_portra_endura".into(), params: Box::new(params.clone()), limit_preview: false,
             preview_path: preview.clone(), interactive_scale: None, crop: None, read_long_side: None, region, print_meter: false,
         };
-        for (name, grain, prep) in [("no grain", false, false), ("grain", true, false), ("grain and Prep", true, true)] {
+        let cases = [("no grain", false, false, false), ("grain", true, false, false), ("grain and Prep", true, true, false),
+            ("a stroke that keeps to edges", false, false, true)];
+        for (name, grain, prep, edges) in cases {
             let mut params = (*params).clone();
             params.film_render.grain.active = grain;
             if prep {
                 params.prep.contrast = 25.0;
                 params.prep.shadows = 30.0;
+            }
+            if edges {
+                // Across the squares, so the stroke stops at their borders.
+                params.dodge_burn.masks.push(spektrafilm_core::dodge_burn::Mask {
+                    kind: spektrafilm_core::dodge_burn::MaskKind::Hand,
+                    strokes: vec![vec![[0.05, 0.45], [0.95, 0.5]], vec![[0.1, 0.1], [0.3, 0.15]]],
+                    radius: 0.12, stops: 1.0, height: 0.002, keep_to_edges: true, enabled: true,
+                    ..Default::default()
+                });
             }
             let mut session = Session::default();
             let response = session.handle(Request { id: 1, command: command(&params, None) }, &data).unwrap();

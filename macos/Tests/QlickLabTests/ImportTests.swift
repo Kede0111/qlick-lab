@@ -8,7 +8,7 @@ final class ImportPlanTests: XCTestCase {
     private func frame(_ path: String, _ exif: String?, size: Int = 100) -> ImportFrame {
         ImportFrame(file: file(path, size: size), captured: exif.flatMap(CaptureTime.init(exif:)))
     }
-    private let empty = ImportPlan.World(size: { _ in nil }, folderExists: { _ in false }, imported: { _, _ in nil })
+    private let empty = ImportPlan.World(size: { _ in nil }, folderExists: { _ in false }, same: { _, _ in true }, imported: { _, _ in nil })
     private var options: ImportOptions {
         var options = ImportOptions()
         options.destination = URL(fileURLWithPath: "/dest", isDirectory: true)
@@ -145,6 +145,45 @@ final class ImportPlanTests: XCTestCase {
 
     func testWithoutADestinationThePlanSaysSo() {
         XCTAssertFalse(ImportPlan.make([frame("/card/L1.DNG", nil)], options: ImportOptions(), world: empty).problems.isEmpty)
+    }
+
+    /// A camera whose count started again gives an old name to a new photograph, and uncompressed RAWs all have one
+    /// size: it's another photograph, numbered beside the first.
+    func testAnotherPhotographOfTheSameNameAndSizeIsCopied() {
+        var world = empty
+        world.size = { $0.path == "/dest/2026/2026-09-19/L1.DNG" ? 10 : nil }
+        world.same = { _, _ in false }
+        let plan = ImportPlan.make([frame("/a/L1.DNG", "2026:09:19 10:00:00", size: 10)], options: options, world: world)
+        XCTAssertEqual(plan.frames.map(\.status), [.new])
+        XCTAssertEqual(plan.frames[0].files[0].destination.lastPathComponent, "L1-2.DNG")
+    }
+
+    func testTwinsAreToldByTheirTimeOrElseTheirBytes() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-twins-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        func jpeg(_ name: String, taken: String?, grey: CGFloat) throws -> URL {
+            let url = dir.appendingPathComponent(name)
+            let context = try XCTUnwrap(CGContext(data: nil, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                                  bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+            context.setFillColor(CGColor(gray: grey, alpha: 1)); context.fill(CGRect(x: 0, y: 0, width: 16, height: 16))
+            let out = try XCTUnwrap(CGImageDestinationCreateWithURL(url as CFURL, "public.jpeg" as CFString, 1, nil))
+            let exif = taken.map { [kCGImagePropertyExifDictionary: [kCGImagePropertyExifDateTimeOriginal: $0]] as CFDictionary }
+            CGImageDestinationAddImage(out, try XCTUnwrap(context.makeImage()), exif)
+            XCTAssertTrue(CGImageDestinationFinalize(out))
+            return url
+        }
+        let twins = ImportTwins()
+        let first = try jpeg("a.jpg", taken: "2026:09:19 10:00:00", grey: 0.2)
+        XCTAssertTrue(twins.same(first, try jpeg("b.jpg", taken: "2026:09:19 10:00:00", grey: 0.3)), "the lab's marks inside it don't make it another")
+        XCTAssertFalse(twins.same(first, try jpeg("c.jpg", taken: "2026:09:20 10:00:00", grey: 0.2)))
+        XCTAssertFalse(twins.same(first, try jpeg("d.jpg", taken: nil, grey: 0.2)))
+        // No time in either: their bytes. Asked again once one has changed, it's compared again.
+        let plain = dir.appendingPathComponent("e.bin"), other = dir.appendingPathComponent("f.bin")
+        try Data("one".utf8).write(to: plain); try Data("one".utf8).write(to: other)
+        XCTAssertTrue(twins.same(plain, other))
+        try Data("other".utf8).write(to: other)
+        XCTAssertFalse(twins.same(plain, other))
     }
 }
 
@@ -341,6 +380,23 @@ final class ImportCopyTests: XCTestCase {
         XCTAssertTrue(end.items.allSatisfy(\.done))
         XCTAssertEqual(visible(root.appendingPathComponent("card")), [])
         XCTAssertEqual(visible(root.appendingPathComponent("dest/2026-09-19")).count, 2)
+    }
+
+    /// Edits that can't be copied are said, and Move leaves their photograph where it was.
+    func testMoveKeepsAPhotographWhoseEditsCouldntBeCopied() throws {
+        var start = try journal(1) { $0.mode = .move }
+        start.sourceRoot = nil
+        let source = start.items[0].files[0].planned.source.url
+        let edits = URL(fileURLWithPath: source.path + ".qlick")
+        try Data("edits".utf8).write(to: edits)
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: edits.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: edits.path) }
+        let end = ImportRunner().run(start, journalURL: nil, ledger: nil) { _ in }
+        XCTAssertTrue(end.items[0].done, "the photograph itself is copied")
+        XCTAssertFalse(end.items[0].whole)
+        XCTAssertEqual(end.failures.map(\.name), ["L000.DNG"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: source.path), "the original stays with its edits")
+        XCTAssertTrue(end.report(folder: "2026-09-19").contains("EDITS NOT COPIED"))
     }
 
     func testMoveIsNeverRememberedAndAlwaysAskedWithCancelFirst() {

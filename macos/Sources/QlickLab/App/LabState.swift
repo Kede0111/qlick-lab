@@ -370,6 +370,9 @@ struct SheetOptions: Codable, Equatable, Sendable {
         if NSClassFromString("XCTestCase") == nil { projects.folders.start(); followReach() }
         model.canvasScale.contextMenu = { [weak self] point in self?.developCommands.menu(at: point) }
         projects.removedChanged = { [weak self] in self?.followRemoved($0) }
+        // What the catalogue opened at launch had to say waits for the window.
+        if NSClassFromString("XCTestCase") == nil { projects.problem = { [weak self] in self?.tellOnWindow(.error($0)) } }
+        projects.problem = { [weak self] in self?.model.error = $0 }
         projects.forgetFramesNoArchiveHolds()
         setUpFinding()
     }

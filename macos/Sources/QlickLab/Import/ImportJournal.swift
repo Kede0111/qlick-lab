@@ -29,6 +29,14 @@ struct ImportJournal: Codable, Equatable, Sendable {
         var hash: String?
         var backupDone = false
         var error: String?
+        /// Why its development (`PhotoSidecar.companionExtensions`) couldn't be copied with it.
+        var companionError: String?
+
+        /// What the import says went wrong with it: the file, or the development beside it.
+        var failure: (name: String, reason: String)? {
+            if status == .failed { return (planned.source.name, error ?? "Failed") }
+            return companionError.map { (planned.source.name, "Its edits couldn’t be copied. \($0)") }
+        }
     }
 
     struct Item: Codable, Equatable, Identifiable, Sendable {
@@ -40,6 +48,8 @@ struct ImportJournal: Codable, Equatable, Sendable {
         /// Its marks, recipe and metadata are written.
         var finished = false
         var done: Bool { files.allSatisfy { $0.status == .done || $0.status == .present } }
+        /// Everything of it is copied, its development included: its source can go.
+        var whole: Bool { done && files.allSatisfy { $0.companionError == nil } }
         var failed: Bool { files.contains { $0.status == .failed } }
         var settled: Bool { files.allSatisfy { $0.status != .waiting } }
         /// The photograph itself (not its JPEG companion), where it now lies.
@@ -62,7 +72,7 @@ struct ImportJournal: Codable, Equatable, Sendable {
 
     var remaining: Int { items.filter { !$0.settled }.count }
     var failures: [(name: String, reason: String)] {
-        items.flatMap { item in item.files.compactMap { file in file.status == .failed ? (file.planned.source.name, file.error ?? "Failed") : nil } }
+        items.flatMap { $0.files.compactMap(\.failure) }
     }
     var totalBytes: Int { items.reduce(0) { $0 + $1.files.reduce(0) { $0 + $1.planned.source.size } } }
     var doneBytes: Int { items.reduce(0) { $0 + $1.files.reduce(0) { $0 + ($1.status == .waiting ? 0 : $1.planned.source.size) } } }
@@ -110,6 +120,7 @@ struct ImportJournal: Codable, Equatable, Sendable {
                 case .skipped: lines.append("SKIPPED  \(file.planned.source.name)")
                 case .waiting: lines.append("NOT COPIED  \(file.planned.source.name)")
                 }
+                if let reason = file.companionError { lines.append("EDITS NOT COPIED  \(file.planned.source.name): \(reason)") }
             }
         }
         return lines.joined(separator: "\n") + "\n"

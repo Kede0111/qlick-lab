@@ -107,6 +107,7 @@ extension EditorModel {
         guard !targets.isEmpty, !closing else { return }
         let order = shownPhotos.map(\.url), view = libraryView
         var unsaved: String?, last = LibrarySummary(), queued = false, befores: [URL: LibrarySummary] = [:]
+        let locked = PhotoLibrary.lockedFolders(of: targets)
         for photo in targets {
             let before = library.summary(for: photo)
             var after = before
@@ -114,7 +115,7 @@ extension EditorModel {
             last = after
             guard after != before else { continue }
             befores[photo] = before
-            let reason = saveLibraryChange(from: before, to: after, photo: photo)
+            let reason = saveLibraryChange(from: before, to: after, photo: photo, locked: locked)
             if reason == nil { queued = true } else if unsaved == nil { unsaved = reason }
             library.set(after, for: photo)
         }
@@ -198,13 +199,14 @@ extension EditorModel {
         guard !closing else { return }
         let view = libraryView, items = Set(library.items.map(\.url))
         var befores: [URL: LibrarySummary] = [:], queued = false
+        let locked = PhotoLibrary.lockedFolders(of: summaries.keys.filter(items.contains))
         for (photo, summary) in summaries where items.contains(photo) {
             let before = library.summary(for: photo)
             var after = before
             after.rating = summary.rating; after.flag = summary.flag; after.words = summary.words
             guard after != before else { continue }
             befores[photo] = before
-            if saveLibraryChange(from: before, to: after, photo: photo) == nil { queued = true }
+            if saveLibraryChange(from: before, to: after, photo: photo, locked: locked) == nil { queued = true }
             library.set(after, for: photo)
         }
         if queued { flushLibraryChanges() }
@@ -225,8 +227,9 @@ extension EditorModel {
 
     /// Queues a rating or flag change to `photo`'s sidecar; why it can't, if
     /// it can't. The open photograph's goes to its variant; another's to its
-    /// file's first variant, or a new one if it has no file.
-    func saveLibraryChange(from before: LibrarySummary, to after: LibrarySummary, photo: URL) -> String? {
+    /// file's first variant, or a new one if it has no file. `locked`: the folders that can't be written in
+    /// (`PhotoLibrary.lockedFolders`).
+    func saveLibraryChange(from before: LibrarySummary, to after: LibrarySummary, photo: URL, locked: Set<URL>) -> String? {
         guard sidecarsEnabled else { return "Not saved: Settings › Save ratings and edits is off" }
         guard let sidecars else { return "Not saved" }
         // Benchmarks keep ratings for the session without a note.
@@ -240,7 +243,7 @@ extension EditorModel {
         if photo == sourceItem {
             guard var context = photoSidecar, context.photo == source else { return "Not saved" }
             guard context.blocked == nil else { return "Not saved: its .qlick file can’t be changed" }
-            guard PhotoLibrary.canWrite(beside: photo) else { return "Not saved: the folder is read-only" }
+            guard !locked.contains(photo.photoFile.deletingLastPathComponent()) else { return "Not saved: the folder is read-only" }
             sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, rating: rating, flag: flag,
                                           label: label, keywords: keywords, title: title, caption: caption,
                                           defaultsVersion: context.defaultsVersion, app: Self.appVersion), for: context.photo)
@@ -248,7 +251,7 @@ extension EditorModel {
             photoSidecar = context
         } else {
             guard before.problem == nil else { return "Not saved: its .qlick file can’t be changed" }
-            guard PhotoLibrary.canWrite(beside: photo.photoFile) else { return "Not saved: the folder is read-only" }
+            guard !locked.contains(photo.photoFile.deletingLastPathComponent()) else { return "Not saved: the folder is read-only" }
             // A duplicate's own variant; a photograph's first, or a new one if it has no file.
             sidecars.enqueue(SidecarPatch(variant: photo.variantID ?? SidecarRestore.newVariantID(), primary: photo.variantID == nil,
                                           rating: rating, flag: flag, label: label, keywords: keywords, title: title, caption: caption,
@@ -261,7 +264,7 @@ extension EditorModel {
     /// Opens the photograph `offset` places on in the film strip, as it's
     /// filtered.
     func step(by offset: Int) {
-        guard !cropping, let source = sourceItem else { return }
+        guard !cropping, let source = opening?.item ?? sourceItem else { return }
         let shown = shownPhotos
         guard let index = shown.firstIndex(where: { $0.url == source }), shown.indices.contains(index + offset) else { return }
         open(shown[index + offset].url)

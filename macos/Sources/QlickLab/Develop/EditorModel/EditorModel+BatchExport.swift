@@ -197,7 +197,11 @@ extension EditorModel {
                 // As on screen, its match settled.
                 let size = image != nil ? imageSize : placeholderSize
                 item.size = size == .zero ? nil : size
-            } else if let restore = restores[target], let saved = restore.edits, restore.problem == nil {
+            } else if restores[target]?.problem != nil {
+                // Its edits are there but can't be read: never exported as if it had none.
+                item.status = .failed
+                item.reason = "Its saved edits couldn’t be read, so it wasn’t exported."
+            } else if let restore = restores[target], let saved = restore.edits {
                 item.state = restoredState(saved.state, legacy: false, matchSolved: saved.matchSolved)
                 item.needsMatch = !saved.matchSolved && matchable(item.state)
                 item.storesMatch = true
@@ -263,32 +267,52 @@ extension EditorModel {
         pumpThumbnails()
     }
 
+    /// Where a photograph of a batch goes, as the destination is now.
+    enum BatchPlace: Equatable, Sendable {
+        case write(URL)
+        /// A file has its name already, and the batch leaves those.
+        case skip
+        case refuse(String)
+    }
+
+    /// Looks at the photograph's disk and the destination's: off the main thread.
+    nonisolated static func batchPlace(_ name: String, for photo: URL, in folder: URL, existing: BatchExisting) -> BatchPlace {
+        let fm = FileManager.default
+        var isFolder: ObjCBool = false
+        guard fm.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
+            return .refuse("The folder “\(folder.lastPathComponent)” is missing.")
+        }
+        guard fm.fileExists(atPath: photo.path) else { return .refuse("The photograph is missing.") }
+        var name = name
+        func taken(_ name: String) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(name).path) }
+        if taken(name) {
+            switch existing {
+            case .skip: return .skip
+            case .number: name = BatchNames.numbered(name, taken: taken)
+            case .replace: break
+            }
+        }
+        let destination = folder.appendingPathComponent(name)
+        return sameFile(destination, photo) ? .refuse("It would replace the photograph’s own file.") : .write(destination)
+    }
+
     /// One photograph: its match solved if it needs one, then today's
     /// exporter. Still waiting if it was cancelled.
     func exportBatchItem(_ item: BatchItem, of run: BatchRun) async -> BatchItem {
         var item = item
         func failed(_ reason: String) -> BatchItem { item.status = .failed; item.reason = reason; return item }
         let photo = item.item.photoFile, folder = run.journal.destination, options = run.journal.options
-        let fm = FileManager.default
-        var isFolder: ObjCBool = false
-        guard fm.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else {
-            return failed("The folder “\(folder.lastPathComponent)” is missing.")
-        }
-        guard fm.fileExists(atPath: photo.path) else { return failed("The photograph is missing.") }
         guard let paths = engine?.paths, let scratch = engine?.scratch else { return failed("The engine isn’t running.") }
-        var name = item.fileName
-        func taken(_ name: String) -> Bool { fm.fileExists(atPath: folder.appendingPathComponent(name).path) }
-        if taken(name) {
-            switch options.existing {
-            case .skip:
-                item.status = .skipped; item.reason = "\(name) already exists."
-                return item
-            case .number: name = BatchNames.numbered(name, taken: taken)
-            case .replace: break
-            }
+        // Both disks are asked off the main thread, at their speed.
+        let name = item.fileName, existing = options.existing
+        let place = await Task.detached(priority: .userInitiated) { Self.batchPlace(name, for: photo, in: folder, existing: existing) }.value
+        if run.cancelled || closing { return item }
+        let destination: URL
+        switch place {
+        case .write(let url): destination = url
+        case .skip: item.status = .skipped; item.reason = "\(name) already exists."; return item
+        case .refuse(let reason): return failed(reason)
         }
-        let destination = folder.appendingPathComponent(name)
-        guard !Self.sameFile(destination, photo) else { return failed("It would replace the photograph’s own file.") }
         var state = item.state, size = item.size
         let border = state.border
         let needsSize = size == nil && border.enabled && border.export && border.style == .film35

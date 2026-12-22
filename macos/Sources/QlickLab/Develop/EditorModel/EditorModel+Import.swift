@@ -132,6 +132,7 @@ extension EditorModel {
     func shutdown() {
         cancelBrightnessMatch()
         matchCache.flush()
+        WrittenSizes.shared.flush()
 
         closing = true; pendingRender?.cancel(); activityTimer?.cancel()
         powerStateObservers.forEach(NotificationCenter.default.removeObserver); powerStateObservers = []

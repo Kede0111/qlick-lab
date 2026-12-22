@@ -7,6 +7,7 @@ import Observation
 /// size) and what its sidecar says (marks, words, developments, recipe), each read again only when its file changes.
 struct IndexedPhoto: Codable, Equatable, Sendable {
     var path: String
+    /// The file's size and date, those from before the lab wrote into it (`WrittenSizes`): its facts are the same.
     var size: Int?
     var modified: Date?
     /// The sidecar as last read: its date and size, empty without one.
@@ -129,6 +130,8 @@ struct IndexedVariant: Codable, Equatable, Sendable {
     @ObservationIgnored private var cacheURL: URL?
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var waiting: Task<Void, Never>?
+    /// The cache still being read, past the moment the window waited for it.
+    @ObservationIgnored private var reading: Task<Void, Never>?
     @ObservationIgnored private var again = false
     /// What the next reading lists: every folder, or only these (the open folder's, after marks given on screen).
     @ObservationIgnored private var wantsAll = false
@@ -141,7 +144,11 @@ struct IndexedVariant: Codable, Equatable, Sendable {
         return AppDataLocations.cachesDirectory.appendingPathComponent("Catalog Index", isDirectory: true).appendingPathComponent(name + ".json")
     }
 
-    private struct CacheFile: Codable {
+    /// How long opening a catalogue waits for its cache: what it held shows in the same frame, but a very large one
+    /// never holds the window up.
+    nonisolated static let patience: TimeInterval = 0.25
+
+    private struct CacheFile: Codable, Sendable {
         var version: Int
         var photos: [IndexedPhoto]
         /// The folders listed; missing in a cache written before them.
@@ -149,17 +156,55 @@ struct IndexedVariant: Codable, Equatable, Sendable {
     }
 
     /// Another catalogue: its cache is read now (what it held shows at once), the disk after.
-    func open(catalog directory: URL, cache: Bool = true) {
-        task?.cancel(); task = nil; waiting?.cancel(); waiting = nil
+    func open(catalog directory: URL, cache: Bool = true, patience: TimeInterval = patience) {
+        task?.cancel(); task = nil; waiting?.cancel(); waiting = nil; reading?.cancel(); reading = nil; again = false
         cacheURL = cache ? Self.cacheFile(forCatalog: directory) : nil
         photos = [:]; order = []; listed = []; ready = false; wantsAll = false; wanted = []
-        if let cacheURL, let data = try? Data(contentsOf: cacheURL), let file = try? JSONDecoder().decode(CacheFile.self, from: data), file.version == Self.version {
-            for photo in file.photos { photos[photo.path] = photo }
-            order = file.photos.map(\.path)
-            listed = Set(file.folders ?? [])
-            ready = true
+        if let cacheURL {
+            let read = CacheRead(cacheURL)
+            if read.wait(patience) { adopt(read.file) } else {
+                reading = Task { [weak self] in
+                    let file = await read.finished()
+                    guard let self, !Task.isCancelled else { return }
+                    self.reading = nil
+                    self.adopt(file)
+                    self.generation += 1
+                    self.changed?()
+                    // What was asked meanwhile, now that it knows which files haven't changed.
+                    if self.again { self.again = false; self.refreshNow() }
+                }
+            }
         }
         generation += 1
+    }
+
+    private func adopt(_ file: CacheFile?) {
+        guard let file else { return }
+        for photo in file.photos { photos[photo.path] = photo }
+        order = file.photos.map(\.path)
+        listed = Set(file.folders ?? [])
+        ready = true
+    }
+
+    /// A cache read off the main thread, which may wait for it a moment.
+    private final class CacheRead: @unchecked Sendable {
+        private let group = DispatchGroup()
+        /// Read once `group` is done; nil without a cache of this version.
+        private(set) var file: CacheFile?
+
+        init(_ url: URL) {
+            DispatchQueue.global(qos: .userInitiated).async(group: group) {
+                guard let data = try? Data(contentsOf: url), let file = try? JSONDecoder().decode(CacheFile.self, from: data),
+                      file.version == CatalogIndex.version else { return }
+                self.file = file
+            }
+        }
+
+        func wait(_ patience: TimeInterval) -> Bool { group.wait(timeout: .now() + patience) == .success }
+        func finished() async -> CacheFile? {
+            await withCheckedContinuation { done in group.notify(queue: .global(qos: .userInitiated)) { done.resume() } }
+            return file
+        }
     }
 
     /// Reads the folders again in a moment; asked again meanwhile, it waits a little more.
@@ -187,7 +232,7 @@ struct IndexedVariant: Codable, Equatable, Sendable {
 
     /// Reads the folders again now (only what changed is read); a reading under way is followed by another.
     func refreshNow() {
-        guard task == nil else { again = true; return }
+        guard task == nil, reading == nil else { again = true; return }
         guard let inputs = inputs?() else { return }
         // Asked for every folder, or none in particular (the first reading): all of them.
         let all = wantsAll || wanted.isEmpty || !ready
@@ -262,7 +307,7 @@ struct IndexedVariant: Codable, Equatable, Sendable {
 
     /// The shape of `file` (width ÷ height, upright) when the index read the file as it is now.
     func ratio(of file: PhotoFile) -> CGFloat? {
-        guard ready, let known = photos[file.url.photoFile.labStandardized.path], known.size == file.size, known.modified == file.modified,
+        guard ready, let known = photos[file.url.photoFile.labStandardized.path], known.size == file.cacheSize, known.modified == file.cacheModified,
               let width = known.width, let height = known.height, width > 0, height > 0 else { return nil }
         return CGFloat(width / height)
     }
@@ -338,7 +383,7 @@ struct IndexedVariant: Codable, Equatable, Sendable {
     /// others read (their facts, their sidecars), several at once. Nil when cancelled.
     nonisolated static func build(folders: [URL], old: [String: IndexedPhoto], store: SidecarStore?) -> Built? {
         var photos: [String: IndexedPhoto] = [:], order: [String] = [], listed: Set<String> = []
-        struct Work { var path: String; var url: URL; var facts: Bool; var sidecar: Bool; var inside: Bool }
+        struct Work { var path: String; var url: URL; var facts: Bool; var sidecar: Bool; var inside: Bool; var written: Date? }
         var work: [Work] = []
         for folder in folders {
             if Task.isCancelled { return nil }
@@ -351,10 +396,11 @@ struct IndexedVariant: Codable, Equatable, Sendable {
                 let stamp = Self.stamp(of: sidecar)
                 var photo = old[path] ?? IndexedPhoto(path: path)
                 let known = old[path] != nil
-                let facts = !known || photo.size != file.size || photo.modified != file.modified
+                let size = file.cacheSize, modified = file.cacheModified
+                let facts = !known || photo.size != size || photo.modified != modified
                 // An entry from before the versions were kept reads its sidecar once more.
                 var marks = !known || photo.sidecarStamp != stamp || photo.variants == nil
-                photo.size = file.size; photo.modified = file.modified; photo.sidecarStamp = stamp
+                photo.size = size; photo.modified = modified; photo.sidecarStamp = stamp
                 // No sidecar and nothing waiting to be written: nothing to read.
                 if marks, sidecar == nil, store?.isPending(file.url) != true { photo.adopt(sidecar: nil); marks = false }
                 // A DNG keeping its sidecar inside it: its date is known once it's read (below).
@@ -362,7 +408,7 @@ struct IndexedVariant: Codable, Equatable, Sendable {
                 if !inside { photo.editedAt = sidecar?.modified }
                 photos[path] = photo
                 order.append(path)
-                if facts || marks { work.append(Work(path: path, url: file.url, facts: facts, sidecar: marks, inside: inside)) }
+                if facts || marks { work.append(Work(path: path, url: file.url, facts: facts, sidecar: marks, inside: inside, written: file.modified)) }
             }
         }
         guard !work.isEmpty else { return (photos, order, listed) }
@@ -386,7 +432,7 @@ struct IndexedVariant: Codable, Equatable, Sendable {
                     // Not known: the film strip reads it itself, and says what's wrong with it.
                     if !readable { photo.variants = nil }
                     // A DNG keeping its sidecar inside: its file's date is when it was last written, if it holds one.
-                    if item.inside { photo.editedAt = sidecar == nil ? nil : photo.modified }
+                    if item.inside { photo.editedAt = sidecar == nil ? nil : item.written }
                 }
                 results.set(index, photo)
                 index += lanes

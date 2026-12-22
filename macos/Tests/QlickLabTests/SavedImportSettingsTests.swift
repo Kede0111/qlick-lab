@@ -7,9 +7,9 @@ import XCTest
         let catalogue = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-saved-\(UUID().uuidString).qlicklab")
         let other = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-saved-\(UUID().uuidString).qlicklab")
         defer { try? FileManager.default.removeItem(at: catalogue); try? FileManager.default.removeItem(at: other) }
-        let suite = "qlick-saved-\(UUID().uuidString)"
+        let suite = TestDefaults.name("qlick-saved")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaults.remove(suite) }
 
         var card = ImportOptions()
         card.rename = "{job}-{seq}"

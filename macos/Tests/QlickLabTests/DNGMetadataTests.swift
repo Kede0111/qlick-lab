@@ -57,7 +57,8 @@ private func foreignPacket(rating: String? = nil, padding: Int = 4096) -> Data {
 }
 
 private func dates(_ url: URL) throws -> (Date, Date) {
-    let values = try url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
+    // A new URL: one keeps what it read of its file.
+    let values = try URL(fileURLWithPath: url.path).resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
     return (values.creationDate!, values.contentModificationDate!)
 }
 
@@ -86,8 +87,8 @@ final class DNGMetadataTests: XCTestCase {
         XCTAssertEqual(after.prefix(4), before.prefix(4))
         XCTAssertEqual(after[8..<before.count], before[8...], "nothing before the end moved but the header's pointer")
         XCTAssertEqual(try DNGMetadata.sidecar(of: photo), raw)
-        XCTAssertEqual(try dates(photo).0, Date(timeIntervalSince1970: 1_700_000_000))
-        XCTAssertEqual(try dates(photo).1, Date(timeIntervalSince1970: 1_700_000_100))
+        XCTAssertEqual(try dates(photo).0, Date(timeIntervalSince1970: 1_700_000_000), "created when it was")
+        XCTAssertEqual(try dates(photo).1.timeIntervalSinceNow, 0, accuracy: 30, "changed now, so a backup copies it")
         XCTAssertFalse(FileManager.default.fileExists(atPath: DNGMetadata.temporaryURL(for: photo).path))
 
         // The second write fits in the room the first left: same size, same image.
@@ -274,14 +275,15 @@ final class DNGInPlaceTests: XCTestCase {
         var second = try json(sidecar)
         second["variants"] = .array([try json(#"{"id":"v1","rating":2,"flag":"reject"}"#)])
         let now = Date(timeIntervalSince1970: 1_750_000_000)
-        for raw in [try json(sidecar), second, nil] {
+        for (index, raw) in [try json(sidecar), second, nil].enumerated() {
             DNGMetadata.forceInPlace = false
             XCTAssertTrue(try DNGMetadata.write(raw, to: cloned, now: now))
             DNGMetadata.forceInPlace = true
             XCTAssertTrue(try DNGMetadata.write(raw, to: placed, now: now))
             XCTAssertEqual(try Data(contentsOf: placed), try Data(contentsOf: cloned))
             XCTAssertEqual(try dates(placed).0, Date(timeIntervalSince1970: 1_700_000_000))
-            XCTAssertEqual(try dates(placed).1, Date(timeIntervalSince1970: 1_700_000_100))
+            XCTAssertEqual(try dates(placed).1, now.addingTimeInterval(Double(index)), "each write in the same second is later than the one before")
+            XCTAssertEqual(try dates(cloned).1, now.addingTimeInterval(Double(index)))
             XCTAssertEqual(try DNGMetadata.sidecar(of: placed), raw)
         }
         XCTAssertFalse(FileManager.default.fileExists(atPath: DNGMetadata.temporaryURL(for: placed).path), "no copy made")

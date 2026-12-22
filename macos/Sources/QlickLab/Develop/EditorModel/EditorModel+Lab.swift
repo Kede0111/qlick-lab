@@ -198,11 +198,14 @@ extension EditorModel {
         let name = films.first { $0.id == film }?.name ?? film
         Task { [weak self] in
             guard let self else { return }
+            // Those it reached: one that couldn't be written, or left by a stop, isn't counted.
+            var loaded = 0
             let before = await self.changeEditsInBatches(items, title: "Loading “\(name)”") { _, base in
+                loaded += 1
                 var next = base; next.film = film; return next
             }
             if !before.isEmpty { self.registerSidecarUndo(before, action: "Load “\(name)”") }
-            self.libraryNote = LibraryNote(text: "Loaded “\(name)”", detail: nil, count: items.count, serial: (self.libraryNote?.serial ?? 0) + 1)
+            self.libraryNote = LibraryNote(text: "Loaded “\(name)”", detail: nil, count: loaded, serial: (self.libraryNote?.serial ?? 0) + 1)
         }
     }
 
@@ -230,13 +233,15 @@ extension EditorModel {
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
+            var applied = 0
             let before = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { _, base in
+                applied += 1
                 var next = base
                 for (path, value) in settings { next.params[path] = value }
                 return next
             }
             if !before.isEmpty { self.registerSidecarUndo(before, action: "Apply \(section.title) “\(preset.name)”") }
-            self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”", detail: nil, count: items.count,
+            self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”", detail: nil, count: applied,
                                            serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
@@ -364,9 +369,12 @@ extension EditorModel {
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var before: [URL: JSONValue?] = [:]
+            var before: [URL: JSONValue?] = [:], exposed: Set<URL> = []
             if let exposure {
-                before = await self.changeEditsInBatches(ordered, title: exposure.batchTitle) { _, base in adjusted(base, balance: nil) }
+                before = await self.changeEditsInBatches(ordered, title: exposure.batchTitle) { item, base in
+                    exposed.insert(item)
+                    return adjusted(base, balance: nil)
+                }
             }
             // Then each RAW's own white balance, a few at a time; undo takes back both together.
             if whiteBalance {
@@ -377,7 +385,8 @@ extension EditorModel {
             if !before.isEmpty { self.registerSidecarUndo(before, action: action) }
             let skipped = whiteBalance ? items.count - raws.count : 0
             self.libraryNote = LibraryNote(text: action, detail: skipped > 0 ? "\(skipped) not RAW: white balance kept" : nil,
-                                           count: items.count, serial: (self.libraryNote?.serial ?? 0) + 1)
+                                           count: items.filter { exposed.contains($0) || before.keys.contains($0.photoFile) }.count,
+                                           serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
             let stale = self.lab.previewBuilder.automatic ? items.filter(self.lab.previewBuilder.needs) : []

@@ -199,6 +199,9 @@ pub struct Pipeline {
     /// The frame's size when the image given is the window's pixels already;
     /// see [`Self::with_cut_window`].
     window_frame: Option<(u32, u32)>,
+    /// Qlick Lab: the whole frame's guide for the strokes that keep to edges, given with a part of the frame
+    /// ([`Self::with_edge_guide`]).
+    given_edge_guide: Option<std::sync::Arc<crate::dodge_burn::EdgeGuide>>,
 }
 
 /// Qlick Lab: a part of a frame, in its pixels ([`Pipeline::with_window`]).
@@ -599,6 +602,7 @@ impl Pipeline {
             film_cache: None,
             window: None,
             window_frame: None,
+            given_edge_guide: None,
         };
         pipeline.apply_film_curves_morph();
         pipeline
@@ -796,6 +800,7 @@ impl Pipeline {
             film_cache: None,
             window: None,
             window_frame: None,
+            given_edge_guide: None,
         };
         // The enlarger illuminant with its dichroic filters, and the preflash.
         pipeline.filter_enlarger();
@@ -1059,7 +1064,7 @@ impl Pipeline {
         let result = if let Some(meter) = lab_meter {
             let t = Instant::now();
             // The dodges and burns: the scan's light, as the lab scanner takes it (`crate::lab_scan::process_cpu`).
-            let light = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_ref())
+            let light = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_deref())
                 .map(|map| map.light(filmed.width, filmed.height));
             let result = crate::lab_scan::process_cpu(filmed, self, &meter, backend, &self.output_gamut, None, light.as_deref());
             print_stage_timing(stage_timings, "lab_scan", t);
@@ -1079,7 +1084,7 @@ impl Pipeline {
             result
         } else {
             let t = Instant::now();
-            let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_ref());
+            let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_deref());
             let printed = stages::printing::process_with_calibration(
                 filmed,
                 &self.film,
@@ -1128,7 +1133,7 @@ impl Pipeline {
         }
         let density = stages::no_film::negative_density(linear, &self.film, &self.params);
         let density = stages::no_film::grain(density, &self.film, &self.params);
-        let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, density.width, density.height, edge_guide.as_ref());
+        let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, density.width, density.height, edge_guide.as_deref());
         let printed = stages::printing::process_with_calibration(
             density,
             &self.film,
@@ -1528,13 +1533,24 @@ impl Pipeline {
         std::sync::Arc::new(self.meter_lab_scan(&preview, autoexposure_ev))
     }
 
+    /// Qlick Lab: the whole frame's guide for a part of it given alone ([`Self::with_cut_window`]), so its
+    /// strokes keep to the same edges as the whole frame's.
+    pub fn with_edge_guide(mut self, guide: Option<std::sync::Arc<crate::dodge_burn::EdgeGuide>>) -> Self {
+        self.given_edge_guide = guide;
+        self
+    }
+
     /// Qlick Lab: the photograph the dodges and burns that keep to edges follow, from the whole frame as it comes
-    /// in; none when no mask keeps to edges, or for a part of the frame alone (the strokes are then drawn as painted).
-    fn edge_guide(&self, image: &ImageBuf) -> Option<crate::dodge_burn::EdgeGuide> {
-        if !self.params.dodge_burn.follows_edges() || self.window_frame.is_some() {
+    /// in; none when no mask keeps to edges. A part of the frame given alone takes the whole frame's
+    /// ([`Self::with_edge_guide`]); without it, the strokes are drawn as painted.
+    fn edge_guide(&self, image: &ImageBuf) -> Option<std::sync::Arc<crate::dodge_burn::EdgeGuide>> {
+        if !self.params.dodge_burn.follows_edges() {
             return None;
         }
-        crate::dodge_burn::EdgeGuide::of(image)
+        if self.window_frame.is_some() {
+            return self.given_edge_guide.clone();
+        }
+        crate::dodge_burn::EdgeGuide::of(image).map(std::sync::Arc::new)
     }
 
     /// Resize the working image to the requested size, mirroring Python's
@@ -2019,7 +2035,7 @@ impl Pipeline {
             };
 
         // Qlick Lab: the dodges and burns over the frame, this image's part of it.
-        let local_map = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, frame_size.0, frame_size.1, edge_guide.as_ref());
+        let local_map = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, frame_size.0, frame_size.1, edge_guide.as_deref());
         let print_local = local_map.as_ref().map(|map| spektrafilm_gpu::PrintLocalGpu {
             gain: &map.gain,
             contrast: &map.contrast,

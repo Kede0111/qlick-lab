@@ -98,15 +98,17 @@ struct LabMask: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = (try? c.decodeIfPresent(MaskShape.self, forKey: .kind)) ?? .card
-        points = (try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []
-        strokes = (try? c.decodeIfPresent([[[Double]]].self, forKey: .strokes)) ?? []
-        erase = (try? c.decodeIfPresent([[[Double]]].self, forKey: .erase)) ?? []
+        // A point cut short (a damaged file, or one changed by hand) is left out. A stroke with none left stays,
+        // empty: `strokeRadii` and `eraseAt` count the strokes.
+        points = ((try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []).wholePoints
+        strokes = ((try? c.decodeIfPresent([[[Double]]].self, forKey: .strokes)) ?? []).map(\.wholePoints)
+        erase = ((try? c.decodeIfPresent([[[Double]]].self, forKey: .erase)) ?? []).map(\.wholePoints)
         eraseAt = (try? c.decodeIfPresent([Int].self, forKey: .eraseAt)) ?? []
         eraseRadius = (try? c.decodeIfPresent(Double.self, forKey: .eraseRadius)) ?? 0
         strokeRadii = (try? c.decodeIfPresent([Double].self, forKey: .strokeRadii)) ?? []
         eraseRadii = (try? c.decodeIfPresent([Double].self, forKey: .eraseRadii)) ?? []
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.02
-        radii = (try? c.decodeIfPresent([Double].self, forKey: .radii)) ?? [0.1, 0.1]
+        radii = (try? c.decodeIfPresent([Double].self, forKey: .radii)).flatMap { $0.count == 2 ? $0 : nil } ?? [0.1, 0.1]
         angle = (try? c.decodeIfPresent(Double.self, forKey: .angle)) ?? 0
         stops = (try? c.decodeIfPresent(Double.self, forKey: .stops)) ?? 0
         grade = (try? c.decodeIfPresent(Double.self, forKey: .grade)) ?? 0
@@ -182,8 +184,8 @@ struct LabSpot: Codable, Equatable, Sendable {
         x = (try? c.decodeIfPresent(Double.self, forKey: .x)) ?? 0.5
         y = (try? c.decodeIfPresent(Double.self, forKey: .y)) ?? 0.5
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.01
-        source = try? c.decodeIfPresent([Double].self, forKey: .source)
-        end = try? c.decodeIfPresent([Double].self, forKey: .end)
+        source = (try? c.decodeIfPresent([Double].self, forKey: .source)).flatMap { $0.count == 2 ? $0 : nil }
+        end = (try? c.decodeIfPresent([Double].self, forKey: .end)).flatMap { $0.count == 2 ? $0 : nil }
         found = (try? c.decodeIfPresent(Bool.self, forKey: .found)) ?? false
     }
     func encode(to encoder: Encoder) throws {
@@ -220,11 +222,39 @@ struct LabHeal: Codable, Equatable, Sendable {
     enum CodingKeys: String, CodingKey { case points, radius, sourceOffset = "source_offset" }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        points = (try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []
+        points = ((try? c.decodeIfPresent([[Double]].self, forKey: .points)) ?? []).wholePoints
         radius = (try? c.decodeIfPresent(Double.self, forKey: .radius)) ?? 0.01
         sourceOffset = (try? c.decodeIfPresent([Double].self, forKey: .sourceOffset)).flatMap { $0.count == 2 ? $0 : nil }
     }
     var point: [CGPoint] { points.compactMap { $0.count == 2 ? CGPoint(x: $0[0], y: $0[1]) : nil } }
+}
+
+private extension [[Double]] {
+    /// The points that have both their coordinates.
+    var wholePoints: [[Double]] { filter { $0.count == 2 } }
+}
+
+extension JSONValue {
+    /// Whether every point of these masks, spots or heals has both its coordinates.
+    fileprivate var pointsAreWhole: Bool {
+        func whole(_ value: JSONValue, _ depth: Int) -> Bool {
+            guard case .array(let items) = value else { return false }
+            return depth == 0 ? items.count == 2 && items.allSatisfy { if case .number = $0 { true } else { false } } : items.allSatisfy { whole($0, depth - 1) }
+        }
+        let depths = ["radii": 0, "source": 0, "end": 0, "source_offset": 0, "points": 1, "strokes": 2, "erase": 2]
+        return array.allSatisfy { item in depths.allSatisfy { item[$0.key] == .null || whole(item[$0.key], $0.value) } }
+    }
+
+    /// Settings read from a file whose retouching holds a point cut short, without it: the engine refuses them whole.
+    mutating func mendRetouching() {
+        func mended<T: Codable>(_ path: String, _ type: [T].Type) -> JSONValue? {
+            let value = self[path]
+            return value.pointsAreWhole ? nil : .encoding(value.decoded(type) ?? [])
+        }
+        if let masks = mended(EditorModel.masksPath, [LabMask].self) { self[EditorModel.masksPath] = masks }
+        if let spots = mended(EditorModel.spotsPath, [LabSpot].self) { self[EditorModel.spotsPath] = spots }
+        if let heals = mended(EditorModel.healsPath, [LabHeal].self) { self[EditorModel.healsPath] = heals }
+    }
 }
 
 extension JSONValue {
@@ -240,7 +270,7 @@ extension JSONValue {
 }
 
 extension EditorModel {
-    static let masksPath = "dodge_burn.masks", spotsPath = "spotting.spots", healsPath = "spotting.heals"
+    nonisolated static let masksPath = "dodge_burn.masks", spotsPath = "spotting.spots", healsPath = "spotting.heals"
 
     var masks: [LabMask] { value(Self.masksPath).decoded([LabMask].self) ?? [] }
     var spots: [LabSpot] { value(Self.spotsPath).decoded([LabSpot].self) ?? [] }

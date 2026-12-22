@@ -34,7 +34,7 @@ struct FrameCanvas: NSViewRepresentable {
         canvas.onKey = { coordinator.parent.onKey($0) }
         canvas.onViewport = { [weak control, weak canvas] viewport in
             control?.zoom = viewport.zoom
-            control?.magnification = canvas?.magnification ?? 1
+            control?.magnification = canvas?.magnification
         }
         update(canvas, coordinator)
         return canvas
@@ -60,7 +60,7 @@ struct FrameCanvas: NSViewRepresentable {
 @MainActor @Observable final class FrameCanvasControl {
     @ObservationIgnored weak var canvas: CompareCanvas?
     fileprivate(set) var zoom: CGFloat = 1
-    fileprivate(set) var magnification: CGFloat = 1
+    fileprivate(set) var magnification: CGFloat?
 
     var fitted: Bool { abs(zoom - 1) < 0.001 }
     func fit() { canvas?.zoomToFit() }
@@ -77,12 +77,12 @@ struct FrameZoomControls: View {
         HStack(spacing: 8) {
             Button("Fit") { control.fit() }.buttonStyle(QPillButtonStyle(active: control.fitted))
                 .help("The whole frame")
-            Button("100 %") { control.actual() }.buttonStyle(QPillButtonStyle(active: abs(control.magnification - 1) < 0.01))
+            Button("100 %") { control.actual() }.buttonStyle(QPillButtonStyle(active: control.magnification.map { abs($0 - 1) < 0.01 } ?? false))
                 .help("Actual size")
             Slider(value: Binding(get: { log2(Double(control.zoom)) }, set: { control.canvas?.setZoom(CGFloat(pow(2, $0))) }), in: -2...5)
                 .controlSize(.mini).tint(Color(white: 0.75)).frame(width: 110)
                 .help("Zoom")
-            Text("\(Int((control.magnification * 100).rounded())) %").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 44, alignment: .trailing)
+            Text(control.magnification.map { "\(Int(($0 * 100).rounded())) %" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 44, alignment: .trailing)
         }
     }
 }

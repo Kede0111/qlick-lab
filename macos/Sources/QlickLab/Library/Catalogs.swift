@@ -67,7 +67,7 @@ extension LabState {
             model.error = "The catalog “\(CatalogList.name(of: directory))” can’t be opened: its disk, “\(VolumeReach.volumeName(of: directory.path))”, isn’t answering."
             return
         }
-        guard leaveCatalog() else { return }
+        guard changesWritten(otherwise: { [weak self] in self?.openCatalog(url) }), leaveCatalog() else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         directory = directory.labStandardized
         projects.open(directory: directory)
@@ -82,10 +82,33 @@ extension LabState {
     /// File › Close Catalog: the catalogue closes whole and the lab stays open, holding nothing, until another is
     /// opened (`NoCatalogView`). The next launch opens the last catalogue open, as before.
     func closeCatalog() {
-        guard projects.isOpen, leaveCatalog() else { return }
+        guard projects.isOpen, changesWritten(otherwise: { [weak self] in self?.closeCatalog() }), leaveCatalog() else { return }
         projects.close()
         followNewCatalog()
         show(.library)
+    }
+
+    /// Whether the open catalogue can be left with everything in it written. Changes that still can't be are asked
+    /// about, and `leave` is called again if they're let go.
+    private func changesWritten(otherwise leave: @escaping @MainActor () -> Void) -> Bool {
+        if !projects.isOpen || projects.writeUnwritten() { return true }
+        let model = model, projects = projects
+        Task {
+            guard await model.ask(unwrittenQuestion(button: "Close Without Saving")).button == 1 else { return }
+            projects.forgetUnwritten()
+            leave()
+        }
+        return false
+    }
+
+    /// Asked before the lab closes a catalogue, or quits, with changes it couldn't write. Return cancels; `button`,
+    /// the second, lets the changes go.
+    func unwrittenQuestion(button: String) -> AppAlert {
+        let path = projects.directory.path
+        let disk = VolumeReach.volume(of: path) == nil ? "" : " on “\(VolumeReach.volumeName(of: path))”"
+        return AppAlert(title: "The last changes to “\(catalogName)” aren’t saved.",
+                        detail: "Its files\(disk) can’t be written. File › Save Catalog As keeps everything in a copy elsewhere.",
+                        buttons: [.init(title: "Cancel", role: .cancel), .init(title: button, role: .destructive)])
     }
 
     /// Closes everything the open catalogue showed or was doing, before another takes its place: the photograph
@@ -135,11 +158,32 @@ extension LabState {
         panel.allowedContentTypes = [CatalogList.type]
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated {
-                try? FileManager.default.removeItem(at: url)
-                self?.openCatalog(url)
+            MainActor.assumeIsolated { self?.newCatalog(at: url) }
+        }
+    }
+
+    /// A new, empty catalogue at `url`. One already there (the panel asked) goes to the Trash whole; if it can't, it
+    /// stays as it was and nothing is made.
+    func newCatalog(at url: URL) {
+        let fm = FileManager.default, name = CatalogList.name(of: url)
+        if fm.fileExists(atPath: url.path) {
+            // The open one closes first, so nothing is written into the new one in its place.
+            if projects.isOpen, EditorModel.sameFile(url, projects.directory) {
+                guard changesWritten(otherwise: { [weak self] in self?.newCatalog(at: url) }), leaveCatalog() else { return }
+                projects.close()
+                followNewCatalog()
+            }
+            do { _ = try model.trash.trash(url) } catch {
+                model.error = "The catalog “\(name)” couldn’t be replaced. \(error.localizedDescription)"
+                if !projects.isOpen { openCatalog(url) }
+                return
             }
         }
+        do { try fm.createDirectory(at: url, withIntermediateDirectories: true) } catch {
+            model.error = "The catalog “\(name)” couldn’t be made. \(error.localizedDescription)"
+            return
+        }
+        openCatalog(url)
     }
 
     func openCatalogPanel() {
@@ -177,19 +221,45 @@ extension LabState {
         }
     }
 
+    /// The copy is made whole beside its place before anything there is touched; a catalogue it replaces (the panel
+    /// asked) goes to the Trash, and comes back if the copy can't take its place.
     func saveCatalog(as url: URL) {
         guard projects.isOpen else { return }
+        let open = projects.directory
+        // Over itself: it's saved where it is.
+        if EditorModel.sameFile(url, open) {
+            projects.saveAll()
+            return catalogs.remember(open)
+        }
         let fm = FileManager.default
         do {
-            if fm.fileExists(atPath: url.path) { try fm.removeItem(at: url) }
-            try fm.createDirectory(at: url, withIntermediateDirectories: true)
-            // The projects, and the Saved Settings with them.
-            for file in (try? fm.contentsOfDirectory(at: projects.directory, includingPropertiesForKeys: nil)) ?? [] where file.pathExtension == "json" {
-                try fm.copyItem(at: file, to: url.appendingPathComponent(file.lastPathComponent))
+            let here = open.resolvingSymlinksInPath().labStandardized.path, there = url.resolvingSymlinksInPath().labStandardized.path
+            guard !here.hasPrefix(there + "/"), !there.hasPrefix(here + "/") else {
+                throw EngineError(message: "A catalog can’t be saved inside itself, nor over the folder that holds it.")
             }
+            let beside = try fm.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+            defer { try? fm.removeItem(at: beside) }
+            let copy = beside.appendingPathComponent(url.lastPathComponent, isDirectory: true)
+            try fm.createDirectory(at: copy, withIntermediateDirectories: true)
+            // The projects, and the Saved Settings with them.
+            for file in try fm.contentsOfDirectory(at: open, includingPropertiesForKeys: nil) where file.pathExtension == "json" {
+                try fm.copyItem(at: file, to: copy.appendingPathComponent(file.lastPathComponent))
+            }
+            try projects.writeUnwritten(into: copy)
+            if fm.fileExists(atPath: url.path) {
+                let trashed = try model.trash.trash(url)
+                do { try fm.moveItem(at: copy, to: url) } catch {
+                    try? fm.moveItem(at: trashed, to: url)
+                    throw error
+                }
+            } else {
+                try fm.moveItem(at: copy, to: url)
+            }
+            // The copy has the changes the one open couldn't write.
+            projects.forgetUnwritten()
             openCatalog(url)
         } catch {
-            model.error = "The catalog couldn’t be saved: \(error.localizedDescription)"
+            model.error = "The catalog couldn’t be saved. \(error.localizedDescription)"
         }
     }
 }

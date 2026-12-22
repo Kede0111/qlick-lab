@@ -256,6 +256,33 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertNil(try store.read(photo: photo))
     }
 
+    /// A photograph retouched at length keeps its edits: a sidecar of several megabytes is written and read back; one
+    /// the lab couldn't read again is never written, and the one there stays.
+    func testLongEditsAreReadBackAndNoneIsWrittenThatCouldntBe() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = dir.appendingPathComponent("IMG_0001.JPG")
+        try Data("jpeg".utf8).write(to: photo)
+        let store = SidecarStore()
+        func patch(points: Int) -> SidecarPatch {
+            let strokes = JSONValue.array((0..<points).map { .array([.number(Double($0) / 1_000_003), .number(Double($0) / 999_983)]) })
+            return SidecarPatch(variant: "v1", replacement: .some(.object(["qsidecar": .number(1), "defaultsVersion": .number(1), "app": .string("test"), "variants": .array([
+                .object(["id": .string("v1"), "rating": .number(3), "strokes": strokes])])])), defaultsVersion: 1, app: "test")
+        }
+        store.enqueue(patch(points: 60_000), for: photo)
+        var failures = await store.flush()
+        XCTAssertEqual(failures, [:])
+        let written = try Data(contentsOf: PhotoSidecar.url(for: photo))
+        XCTAssertGreaterThan(written.count, 1_048_576)
+        XCTAssertEqual(try store.read(photo: photo)?.summary.rating, 3)
+
+        store.enqueue(patch(points: 600_000), for: photo)
+        failures = await store.flush()
+        XCTAssertEqual(failures.count, 1)
+        XCTAssertEqual(try Data(contentsOf: PhotoSidecar.url(for: photo)), written, "the one there stays")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).sorted(), ["IMG_0001.JPG", "IMG_0001.JPG.qsidecar"])
+    }
+
     func testOnlyPassingErrorsAreTriedAgain() {
         let tooMany = NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue,
                               userInfo: [NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: Int(EMFILE))])
@@ -351,7 +378,9 @@ final class SidecarFormatTests: XCTestCase {
         // Nor are the film's headroom for Auto Exposure (stored with every new edit, false for those before) and Tone
         // on the print (its defaults are the scene's tone, as before it).
         // Nor are the spots and the dodges and burns: empty lists, kept with the edit as stored values.
-        for path in ["spotting", "dodge_burn", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
+        // Nor is the lab scanner (`lab_scan`): it acts only with its paper, which no earlier edit names, and its
+        // settings are kept with the edit as stored values.
+        for path in ["spotting", "dodge_burn", "lab_scan", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "camera.auto_exposure_headroom", "print_render.tone",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
                      "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] {
@@ -529,6 +558,84 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertNil(try store.read(photo: kept), "its folder can't be written")
         XCTAssertNil(model.appliedPresets[kept], "the film card names no recipe the photograph doesn't have")
         XCTAssertEqual(model.libraryNote?.count, 2)
+    }
+
+    /// The note counts the photographs a film or a grain changed, not those asked for: one in a folder the lab can't
+    /// write keeps its edits.
+    func testAFilmOrAGrainOnSeveralCountsThePhotographsItChanged() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder(), locked = try folder()
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+            for folder in [dir, locked] { try? FileManager.default.removeItem(at: folder) }
+        }
+        let open = try fixture(in: dir, "open.png"), other = try fixture(in: dir, "other.png"), kept = try fixture(in: locked, "kept.png")
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        let film = try XCTUnwrap(model.films.first { $0.id != model.film })
+        model.labApplyFilm(film.id, to: [open, other, kept])
+        try await waitUntil { model.libraryNote?.text == "Loaded “\(film.name)”" }
+        XCTAssertEqual(model.libraryNote?.count, 2)
+
+        let path = try XCTUnwrap(PresetSection.grain.paths.first)
+        let grain = SectionPreset(name: "Mine", values: [path: model.value(path)])
+        model.labApplySection(grain, .grain, to: [open, other, kept])
+        try await waitUntil { model.libraryNote?.text == "Applied “Mine”" }
+        XCTAssertEqual(model.libraryNote?.count, 2)
+
+        model.labAuto(whiteBalance: false, exposure: .auto, to: [open, other, kept])
+        try await waitUntil { model.libraryNote?.text == LabExposure.auto.action }
+        XCTAssertEqual(model.libraryNote?.count, 2)
+        await store.flush()
+        XCTAssertNil(try store.read(photo: kept))
+    }
+
+    /// Edits whose Dodge & Burn holds a point cut short open and develop, without it.
+    func testAPhotographWithADamagedStrokeOpensAndDevelops() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let photo = try fixture(in: dir, "a.png")
+        try Data("""
+        {"qlick": 1, "defaultsVersion": 1, "variants": [{"id": "v1", "edits": {"film": "kodak_gold_200", "paper": "kodak_portra_endura", "params": {"dodge_burn": {"masks": [
+        {"kind": "hand", "stops": 1, "radius": 0.05, "strokes": [[[0.2, 0.2], [0.6], [0.7, 0.7]]]}]}}}}]}
+        """.utf8).write(to: PhotoSidecar.url(for: photo))
+        let model = await model(store: SidecarStore())
+        model.open(photo)
+        XCTAssertEqual(model.masks.first?.strokes, [[[0.2, 0.2], [0.7, 0.7]]])
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        XCTAssertNil(model.error)
+    }
+
+    /// A photograph on a disk slow to answer: the window never waits for its edits, and it opens with them once
+    /// they're read. The disk this copy of the lab is on plays the slow one.
+    func testAPhotographOnASlowDiskOpensWithItsEditsWithoutHoldingTheWindow() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        guard let volume = VolumeReach.volume(of: root.path) else { throw XCTSkip("Not on a disk under /Volumes") }
+        preferences(match: false)
+        let dir = root.appendingPathComponent("target/slow-disk-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let fast = try folder()
+        defer { for folder in [dir, fast] { try? FileManager.default.removeItem(at: folder) } }
+        let first = try fixture(in: fast, "first.png"), photo = try fixture(in: dir, "a.png")
+        try Data(#"{"qlick": 1, "defaultsVersion": 1, "variants": [{"id": "v1", "edits": {"film": "kodak_portra_400", "paper": "kodak_portra_endura"}}]}"#.utf8)
+            .write(to: PhotoSidecar.url(for: photo))
+        let model = await model(store: SidecarStore())
+        model.open(first)
+        setenv("QLICK_SLOW_VOLUME", volume, 1); setenv("QLICK_SLOW_SECONDS", "2", 1)
+        defer { unsetenv("QLICK_SLOW_VOLUME"); unsetenv("QLICK_SLOW_SECONDS") }
+        let start = Date()
+        model.open(photo)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 1.9, "the window waits a moment at most")
+        XCTAssertEqual(model.sourceItem, first, "the one open stays meanwhile")
+        XCTAssertEqual(model.opening?.item, photo)
+        try await waitUntil { model.sourceItem == photo }
+        XCTAssertEqual(model.film, "kodak_portra_400", "never opened without its edits")
+        XCTAssertNil(model.opening)
     }
 
     func testEachPhotographKeepsItsOwnEdits() async throws {

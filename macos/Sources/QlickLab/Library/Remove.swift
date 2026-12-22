@@ -29,22 +29,16 @@ enum RemovedFile {
         FileManager.default.fileExists(atPath: url(inCatalog: directory).path) && read(inCatalog: directory) == nil
     }
 
-    @discardableResult static func write(_ photos: Set<String>, inCatalog directory: URL) -> Bool {
-        guard !isForeign(inCatalog: directory) else { return false }
+    static func write(_ photos: Set<String>, inCatalog directory: URL) throws {
+        guard !isForeign(inCatalog: directory) else { throw CatalogPart.Unreadable(name: fileName) }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        do {
-            if photos.isEmpty {
-                if FileManager.default.fileExists(atPath: url(inCatalog: directory).path) { try FileManager.default.removeItem(at: url(inCatalog: directory)) }
-                return true
-            }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            try encoder.encode(File(qlick: Content(schema: schema, photos: photos.sorted()))).write(to: url(inCatalog: directory), options: .atomic)
-            return true
-        } catch {
-            FileHandle.standardError.write(Data("removed: \(error.localizedDescription)\n".utf8))
-            return false
+        if photos.isEmpty {
+            if FileManager.default.fileExists(atPath: url(inCatalog: directory).path) { try FileManager.default.removeItem(at: url(inCatalog: directory)) }
+            return
         }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try encoder.encode(File(qlick: Content(schema: schema, photos: photos.sorted()))).write(to: url(inCatalog: directory), options: .atomic)
     }
 }
 

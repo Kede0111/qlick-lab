@@ -457,14 +457,14 @@ final class LabWordsTests: XCTestCase {
     /// The pointer is the first tool. Options saved before, with the pencil (the old first tool), move to the pointer
     /// once; the pencil chosen afterwards stays.
     func testThePointerIsTheFirstTool() throws {
-        let suite = "qlick.tests.pointer-\(UUID().uuidString)"
+        let suite = TestDefaults.name("qlick-pointer")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        defer { TestDefaults.remove(suite) }
         XCTAssertEqual(SheetOptions().tool, .pointer)
         XCTAssertEqual(SheetOptions.load(defaults).tool, .pointer)
 
         let old = try XCTUnwrap(UserDefaults(suiteName: suite + ".old"))
-        defer { old.removePersistentDomain(forName: suite + ".old") }
+        defer { TestDefaults.remove(suite + ".old") }
         var saved = SheetOptions(); saved.tool = .pencil; saved.style = .compact
         saved.save(old)
         let moved = SheetOptions.load(old)
@@ -475,7 +475,7 @@ final class LabWordsTests: XCTestCase {
         XCTAssertEqual(SheetOptions.load(old).tool, .pencil)
         // A loupe saved before stays too.
         let loupe = try XCTUnwrap(UserDefaults(suiteName: suite + ".loupe"))
-        defer { loupe.removePersistentDomain(forName: suite + ".loupe") }
+        defer { TestDefaults.remove(suite + ".loupe") }
         var looking = SheetOptions(); looking.tool = .loupe
         looking.save(loupe)
         XCTAssertEqual(SheetOptions.load(loupe).tool, .loupe)

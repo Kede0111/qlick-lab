@@ -67,7 +67,7 @@ struct ComparePane: Identifiable, Equatable {
     var focused = 0
     var linked = true
     var split: CGFloat = 0.5
-    var magnification: CGFloat = 1
+    var magnification: CGFloat?
     /// The focused pane's zoom, as a multiple of its fitted size.
     var zoom: CGFloat = 1
     @ObservationIgnored weak var canvas: CompareCanvas?
@@ -413,7 +413,7 @@ private struct CompareToolbar: View {
             }
             Button("Fit") { compare.canvas?.zoomToFit() }.buttonStyle(QPillButtonStyle(active: abs((compare.canvas?.viewport.zoom ?? 1) - 1) < 0.001))
                 .help("Fit (double-click a photograph for Develop)")
-            Button("100 %") { compare.canvas?.zoomToActual() }.buttonStyle(QPillButtonStyle(active: abs(compare.magnification - 1) < 0.01))
+            Button("100 %") { compare.canvas?.zoomToActual() }.buttonStyle(QPillButtonStyle(active: compare.magnification.map { abs($0 - 1) < 0.01 } ?? false))
                 .help("Actual size")
             // Zoom out below fitting, or in, from the middle; the wheel and a pinch zoom about the pointer.
             HStack(spacing: 6) {
@@ -423,7 +423,7 @@ private struct CompareToolbar: View {
                 Image(systemName: "plus.magnifyingglass").font(.system(size: 10)).foregroundStyle(Theme.dim)
             }
             .help("Zoom")
-            Text("\(Int((compare.magnification * 100).rounded())) %").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
+            Text(compare.magnification.map { "\(Int(($0 * 100).rounded())) %" } ?? "–").font(Theme.value(11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .trailing)
             if compare.canAddPane {
                 QIconButton(symbol: "plus.rectangle.on.rectangle", help: lab.compare.kind == .versions ? "New version of this photograph" : "Add a pane") { compare.addPane() }
             }
@@ -566,7 +566,7 @@ struct CompareCanvasHost: NSViewRepresentable {
             if model.sourceItem != item { model.open(item) }
             model.lab.show(.develop)
         }
-        canvas.onViewport = { [weak compare, weak canvas] viewport in compare?.magnification = canvas?.magnification ?? 1; compare?.zoom = viewport.zoom }
+        canvas.onViewport = { [weak compare, weak canvas] viewport in compare?.magnification = canvas?.magnification; compare?.zoom = viewport.zoom }
         canvas.onSplit = { [weak compare] in compare?.split = $0 }
         canvas.onKey = { [weak compare, weak model] event in
             guard let compare, let model else { return false }
