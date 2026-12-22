@@ -68,6 +68,8 @@ struct DevelopToolbar: View {
                     .disabled(!photo || model.cropping)
                 tool("circle.lefthalf.filled", "Dodge & Burn", on: model.retouch.tool == .dodgeBurn) { model.retouch.take(.dodgeBurn) }
                     .disabled(!photo || model.cropping)
+                ToolButton(on: lab.testStrip.shown, help: "Test Strip: click the band with the right exposure", action: lab.testStrip.toggle) { TestStripGlyph() }
+                    .disabled(!photo || !lab.testStrip.available)
             }
             // The zoom and the loupe are under the photograph, in the status line; before and after are Y (and the
             // status line's word), side by side is Compare's.

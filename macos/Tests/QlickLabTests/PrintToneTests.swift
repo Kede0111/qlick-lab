@@ -33,6 +33,20 @@ final class PrintToneTests: XCTestCase {
         XCTAssertEqual(PrintTone.multiplier(ofStops: -5), 0.125, accuracy: 1e-9)
     }
 
+    /// Every control of the print's exposure writes the same value, in the same stops.
+    @MainActor func testPrintStopsAreTheOnePrintExposure() {
+        let model = EditorModel()
+        model.set(PrintTone.printExposure, .number(1))
+        model.setPrintStops(0.52)
+        XCTAssertEqual(model.printStops, 0.5, accuracy: 0.001)
+        XCTAssertEqual(model.value(PrintTone.printExposure).double, 1.414, accuracy: 0.0005)
+        model.setPrintStops(-9)
+        XCTAssertEqual(model.printStops, -3, accuracy: 0.001)
+        XCTAssertEqual(PrintTone.words(ofMultiplier: 1.414), "+0.5")
+        XCTAssertEqual(PrintTone.words(ofMultiplier: 1), "0")
+        XCTAssertEqual(PrintTone.words(ofMultiplier: 0.5), "-1")
+    }
+
     /// Whites and Blacks, Tone's Post settings, are kept when a photograph is reopened; the rest of Post is not.
     @MainActor func testReopeningKeepsWhitesAndBlacks() {
         let model = EditorModel()

@@ -19,6 +19,10 @@
   moves around; the Lab and Photo menus are gone. **⌘S exports** (⇧⌘E still does), ⇧⌘S makes a new recipe, and Save
   Preview has no key. The other keys, and those you changed, stay the same. One word for each thing: a Version, Reset
   Edits, Remove (out of the catalogue), Delete (off the disk).
+- **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
+  same value, in the same stops.
+- **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
+  the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
 ## 0.2.5 — dodge and burn, spotting
 

@@ -343,6 +343,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
 
     /// Comparaison's panes, and the helper that develops for it and for the loupe.
     @ObservationIgnored private(set) lazy var compareModel = CompareModel(model: model)
+    /// Develop's test strip: the print in bands of growing exposure.
+    @ObservationIgnored private(set) lazy var testStrip = TestStrip(model: model)
     /// Set by the menu, which owns the Settings window.
     @ObservationIgnored var openSettings: () -> Void = {}
     /// The stocks' own data, read from their profiles.

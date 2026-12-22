@@ -606,6 +606,17 @@ import AppKit
             case "dump": try? JSONEncoder().encode(["masks": model.masks.count, "spots": model.spots.count, "draft": retouch.draft.count, "can": model.canChangeEdits ? 1 : 0]).write(to: URL(fileURLWithPath: words.dropFirst().joined(separator: " ")))
             default: retouch.tool = nil
             }
+        // teststrip open|close | step <stops> | mark <band> | choose <band> | key <code> — the test strip.
+        case "teststrip":
+            let strip = lab.testStrip, number = words.dropFirst().first.flatMap(Double.init)
+            switch words.first ?? "" {
+            case "open": strip.open()
+            case "step": if let step = number.flatMap(TestStrip.Step.init) { strip.step = step }
+            case "mark": strip.marked = number.map(Int.init)
+            case "choose": if let number { strip.choose(Int(number)) }
+            case "key": if let number { _ = strip.key(UInt16(number)) }
+            default: strip.close()
+            }
         // mark u v [u v…] [shift|alt]: a press on the photograph at the first place (fractions from its
         // top left), dragged through the others, as real mouse events on the canvas.
         case "mark":
