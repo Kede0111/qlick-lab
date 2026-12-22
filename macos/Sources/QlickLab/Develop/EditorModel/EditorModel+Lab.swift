@@ -198,11 +198,14 @@ extension EditorModel {
         let name = films.first { $0.id == film }?.name ?? film
         Task { [weak self] in
             guard let self else { return }
+            defer { self.backgroundWork = nil }
+            // As choosing it from the menu: a slide is scanned, and a film brings its own paper.
+            let keepPaper = self.previews.keepPaper, stocks = self.stocks
             // Those it reached: one that couldn't be written, or left by a stop, isn't counted.
             var loaded = 0
             let before = await self.changeEditsInBatches(items, title: "Loading “\(name)”") { _, base in
                 loaded += 1
-                var next = base; next.film = film; return next
+                return PreviewRules.choosing(film, paper: false, keepPaper: keepPaper, in: base, stocks: stocks)
             }
             if !before.isEmpty { self.registerSidecarUndo(before, action: "Load “\(name)”") }
             self.libraryNote = LibraryNote(text: "Loaded “\(name)”", detail: nil, count: loaded, serial: (self.libraryNote?.serial ?? 0) + 1)
