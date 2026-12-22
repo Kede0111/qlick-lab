@@ -1057,6 +1057,9 @@ struct AdjustmentInspector: View {
     @AppStorage(Self.allControlsKey) private var allControls = false
     /// The modules and sections whose "N more" were opened.
     @AppStorage(Self.moreKey) private var moreShown = ""
+    /// The column is too short for the scope over the settings, which come first.
+    @State private var short = false
+    static let shortHeight: CGFloat = 470
     static let allControlsKey = "labAllControls", moreKey = "moreAdjustments"
 
     var body: some View {
@@ -1065,7 +1068,7 @@ struct AdjustmentInspector: View {
         // The histogram and the tabs stay put; the film card, with the paper and the preset, scrolls
         // with the tab's settings, so a long tab has the whole column.
         VStack(spacing: 0) {
-            ScopePanelView(histogram: model.histogram, waveform: model.waveform)
+            ScopePanelView(histogram: model.histogram, waveform: model.waveform, folded: short)
                 .padding(.horizontal, Theme.Size.gutter)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
@@ -1098,6 +1101,7 @@ struct AdjustmentInspector: View {
             }
             ResetEditsBar(model: model)
         }
+        .onGeometryChange(for: Bool.self) { $0.size.height < Self.shortHeight } action: { short = $0 }
         .disabled(!model.hasCatalog)
     }
 

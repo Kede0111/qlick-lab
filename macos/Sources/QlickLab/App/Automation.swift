@@ -147,7 +147,7 @@ import AppKit
                                                  context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { events.append(drag) }
             }
             for event in events { window.sendEvent(event) }
-        case "strip": if (rest == "off") == model.filmstripVisible { model.toggleFilmstrip() }
+        case "strip": if (rest == "off") == model.filmstripOpen { model.toggleFilmstrip() }
         // gamut on|off, outspace <name>, proof on|off: Print's colour.
         case "gamut": lab.showGamut = rest != "off"
         case "outspace": model.choosePreviewSpace(rest)

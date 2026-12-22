@@ -807,7 +807,7 @@ struct StripLeader: View {
                     LeaderArrow()
                         .stroke(hovered ? Theme.paper : Theme.label, style: StrokeStyle(lineWidth: 2, lineCap: .square, lineJoin: .miter))
                         .frame(width: 12.7, height: 6.4)
-                        .rotationEffect(.degrees(model.filmstripVisible ? 180 : 0))
+                        .rotationEffect(.degrees(model.filmstripOpen ? 180 : 0))
                         // The arrow's box: 9 pt square, 22 pt from the right, 10 from the top.
                         .padding(.trailing, 22 + 4.5 - 6.35)
                         .padding(.top, 10 + 4.5 - 6.36 - (hovered ? 1 : 0))
@@ -819,8 +819,8 @@ struct StripLeader: View {
         .onHover { over in
             withAnimation(reduceMotion ? nil : .timingCurve(0.3, 1.5, 0.5, 1, duration: 0.28)) { hovered = over }
         }
-        .help(model.filmstripVisible ? "Hide the film strip (⌥⌘F)" : "Show the film strip (⌥⌘F)")
-        .accessibilityLabel(model.filmstripVisible ? "Hide the film strip" : "Show the film strip")
+        .help(model.filmstripOpen ? "Hide the film strip (⌥⌘F)" : "Show the film strip (⌥⌘F)")
+        .accessibilityLabel(model.filmstripOpen ? "Hide the film strip" : "Show the film strip")
     }
 }
 

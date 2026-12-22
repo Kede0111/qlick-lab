@@ -196,6 +196,9 @@ enum ScopeMode: String, CaseIterable {
 struct ScopePanelView: View {
     let histogram: Histogram?
     let waveform: Waveform?
+    /// The column is too short for the scope and the settings: only its words show, and a click on one opens it.
+    var folded = false
+    @State private var opened = false
     @AppStorage("scopeMode") private var mode = ScopeMode.histogram
     /// Dragged with the handle below the scope; remembered.
     @AppStorage("scopeHeight") private var height = ScopePanelView.defaultHeight
@@ -209,18 +212,33 @@ struct ScopePanelView: View {
             // The two views as words, like the pane header's.
             HStack(alignment: .firstTextBaseline, spacing: 14) {
                 ForEach(ScopeMode.allCases, id: \.self) { item in
-                    Button { mode = item } label: {
-                        Text(item.rawValue).font(Theme.ui(11, weight: .medium)).foregroundStyle(mode == item ? Theme.paper : Theme.dim)
+                    Button { choose(item) } label: {
+                        Text(item.rawValue).font(Theme.ui(11, weight: .medium)).foregroundStyle(mode == item && shown ? Theme.paper : Theme.dim)
                     }
                     .buttonStyle(InkPressStyle())
-                    .inkFocus { mode = item }
-                    .accessibilityAddTraits(mode == item ? [.isButton, .isSelected] : .isButton)
+                    .inkFocus { choose(item) }
+                    .accessibilityAddTraits(mode == item && shown ? [.isButton, .isSelected] : .isButton)
                 }
                 Spacer()
-                Text("RGB").font(Theme.ui(10)).foregroundStyle(Theme.dim)
+                if shown { Text("RGB").font(Theme.ui(10)).foregroundStyle(Theme.dim) }
             }
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Scope view")
+            if shown { scope }
+        }
+        .onChange(of: folded) { opened = false }
+    }
+
+    private var shown: Bool { !folded || opened }
+
+    /// In a short column, the word of the scope showing folds it again.
+    private func choose(_ item: ScopeMode) {
+        if folded { opened = !(opened && mode == item) }
+        mode = item
+    }
+
+    private var scope: some View {
+        VStack(spacing: 6) {
             Group {
                 switch mode {
                 case .histogram: HistogramView(histogram: histogram)

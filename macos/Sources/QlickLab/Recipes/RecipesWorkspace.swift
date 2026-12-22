@@ -23,39 +23,48 @@ struct RecipesWorkspace: View {
 
     private var lab: LabState { model.lab }
 
+    private func bar(_ presets: [PresetFile], compact: Bool) -> some View {
+        HStack(spacing: compact ? 6 : 10) {
+            QChoice(options: [(ShelfFilter.all, "All", "The recipes the lab lists"),
+                                 (.favourites, "Favourites", "Recipes marked with a star"),
+                                 (.hidden, "Hidden \(model.presets.filter(lab.isHidden(recipe:)).count)", "Recipes kept off the lists, to show them again")],
+                       selection: $filter, menu: compact)
+            ShelfSearch(prompt: "Search recipes…", query: $query, width: compact ? 160 : 220)
+            Menu {
+                Picker("Sort", selection: $sort) { ForEach(RecipeSort.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            } label: { Text("Sort  \(sort.title)").font(Theme.caps(11)) }
+            .menuStyle(.borderlessButton).fixedSize().help("The order of the recipes")
+            Spacer()
+            if !compact, let item = model.sourceItem {
+                Text("Previews developed on \(model.library.name(of: item))").font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1)
+            }
+            Button { model.importPresetsPanel() } label: { Label("Import…", systemImage: "square.and.arrow.down") }.buttonStyle(QPillButtonStyle())
+                .help("Import recipes, or drop them here")
+            let exporting = chosen.count > 1 ? presets.filter { chosen.contains($0.url) } : presets
+            Button { model.exportRecipesPanel(exporting) } label: { Label(exporting.count > 1 ? "Export \(exporting.count)…" : "Export…", systemImage: "square.and.arrow.up") }
+                .buttonStyle(QPillButtonStyle()).disabled(exporting.isEmpty)
+                .help(chosen.count > 1 ? "The recipes chosen, as one bundle" : "The recipes shown, as one bundle (⌘-click to choose)")
+                .help("Recipes from Qlick Lab or spektrafilm")
+            Button { model.newPreset() } label: { Label(compact ? "Save" : "Save the Development", systemImage: "plus") }
+                .buttonStyle(QPrimaryButtonStyle()).disabled(model.source == nil || !model.canChangePresets)
+                .help("Save the open photograph’s development as a recipe")
+        }
+        .padding(.horizontal, compact ? 10 : 16)
+    }
+
     var body: some View {
         let presets = ShelfRules.recipes(model.presets, filter: filter, query: query, sort: sort,
                                          favourite: lab.isFavourite(recipe:), hidden: lab.isHidden(recipe:)) { RecipeFacts.film(model, $0) }
         // The one chosen, else the one applied if it's shown, else the first shown.
         let current = selected.flatMap { url in model.presets.first { $0.url == url } } ?? model.appliedPreset.flatMap { url in presets.first { $0.url == url } } ?? presets.first
         VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                QSegmented(options: [(ShelfFilter.all, "All", "The recipes the lab lists"),
-                                     (.favourites, "Favourites", "Recipes marked with a star"),
-                                     (.hidden, "Hidden \(model.presets.filter(lab.isHidden(recipe:)).count)", "Recipes kept off the lists, to show them again")],
-                           selection: $filter)
-                ShelfSearch(prompt: "Search recipes…", query: $query)
-                Menu {
-                    Picker("Sort", selection: $sort) { ForEach(RecipeSort.allCases, id: \.self) { Text($0.title).tag($0) } }
-                        .pickerStyle(.inline).labelsHidden()
-                } label: { Text("Sort  \(sort.title)").font(Theme.caps(11)) }
-                .menuStyle(.borderlessButton).fixedSize().help("The order of the recipes")
-                Spacer()
-                if let item = model.sourceItem {
-                    Text("Previews developed on \(model.library.name(of: item))").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                }
-                Button { model.importPresetsPanel() } label: { Label("Import…", systemImage: "square.and.arrow.down") }.buttonStyle(QPillButtonStyle())
-                    .help("Import recipes, or drop them here")
-                let exporting = chosen.count > 1 ? presets.filter { chosen.contains($0.url) } : presets
-                Button { model.exportRecipesPanel(exporting) } label: { Label(exporting.count > 1 ? "Export \(exporting.count)…" : "Export…", systemImage: "square.and.arrow.up") }
-                    .buttonStyle(QPillButtonStyle()).disabled(exporting.isEmpty)
-                    .help(chosen.count > 1 ? "The recipes chosen, as one bundle" : "The recipes shown, as one bundle (⌘-click to choose)")
-                    .help("Recipes from Qlick Lab or spektrafilm")
-                Button { model.newPreset() } label: { Label("Save the Development", systemImage: "plus") }
-                    .buttonStyle(QPrimaryButtonStyle()).disabled(model.source == nil || !model.canChangePresets)
-                    .help("Save the open photograph’s development as a recipe")
+            // A narrow window closes the bar up, so that none of it is cut.
+            ViewThatFits(in: .horizontal) {
+                bar(presets, compact: false)
+                bar(presets, compact: true)
             }
-            .padding(.horizontal, 16).frame(height: 44)
+            .frame(maxWidth: .infinity).frame(height: 44)
             .background(Color(white: 0.04))
             .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
 

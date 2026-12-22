@@ -57,16 +57,31 @@ struct SheetToolbar: View {
     let model: EditorModel
     private var lab: LabState { model.lab }
 
+    /// How far a narrow window closes the bar up: the words into menus, then the rarer tools into one.
+    private enum Fit { case full, close, tight }
+
     var body: some View {
+        ViewThatFits(in: .horizontal) {
+            tools(.full)
+            tools(.close)
+            tools(.tight)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 44)
+        .background(Color(white: 0.04))
+        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+    }
+
+    private func tools(_ fit: Fit) -> some View {
         @Bindable var lab = model.lab
-        HStack(spacing: 10) {
+        return HStack(spacing: fit == .full ? 10 : 6) {
             // In the Lab, back to Develop in one click (or G).
             if lab.part == .lab { LabSheetToggle(lab: lab) }
             // The pointer selects, the pencil marks at a click, the loupe looks closer.
-            QSegmented(options: [(SheetOptions.Tool.pointer, "Pointer", "Select (\(ShortcutStore.display(lab.keys.key(.pencil))) for the pencil)"),
+            QChoice(options: [(SheetOptions.Tool.pointer, "Pointer", "Select (\(ShortcutStore.display(lab.keys.key(.pencil))) for the pencil)"),
                                  (SheetOptions.Tool.pencil, "Pencil", "Click marks, ⌥-click the other mark, drag to mark a run"),
                                  (SheetOptions.Tool.loupe, "Loupe", "Magnifier (\(ShortcutStore.display(lab.keys.key(.loupeTool))))")],
-                       selection: $lab.sheet.tool)
+                       selection: $lab.sheet.tool, menu: fit != .full)
             if lab.sheet.tool == .pencil {
                 HStack(spacing: 2) {
                     markButton(.ring, flag: .pick, help: "The pencil rings: picks")
@@ -77,36 +92,46 @@ struct SheetToolbar: View {
             }
             Spacer(minLength: 8)
             BackgroundActivity(model: model)
-            SheetStylePicker(lab: lab)
+            SheetStylePicker(lab: lab, menu: fit != .full)
             // Always in its place, so the view switcher never moves; only the strips have film to hide.
             let strips = lab.sheet.style == .classic || lab.sheet.style == .compact
-            QIconButton(symbol: "film", help: lab.sheet.showFilm ? "Hide the film: the photographs alone" : "Show the film under the photographs", active: strips && lab.sheet.showFilm) { lab.sheet.showFilm.toggle() }
-                .disabled(!strips).opacity(strips ? 1 : 0.35)
+            if fit != .tight { QIconButton(symbol: "film", help: lab.sheet.showFilm ? "Hide the film: the photographs alone" : "Show the film under the photographs", active: strips && lab.sheet.showFilm) { lab.sheet.showFilm.toggle() }
+                .disabled(!strips).opacity(strips ? 1 : 0.35) }
             HStack(spacing: 6) {
                 Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(Theme.dim)
                 Slider(value: $lab.sheet.frameWidth, in: SheetOptions.widths)
-                    .controlSize(.mini).tint(Color(white: 0.75)).frame(width: 110)
+                    .controlSize(.mini).tint(Color(white: 0.75)).frame(width: fit == .full ? 110 : 64)
                     .help("Frame size (pinch on the trackpad)")
                 Image(systemName: "photo").font(.system(size: 13)).foregroundStyle(Theme.dim)
             }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
+            if fit == .tight {
+                Menu {
+                    Toggle("Film", isOn: $lab.sheet.showFilm).disabled(!strips)
+                    Toggle("Light Table", isOn: $lab.sheet.lightTable)
+                    Toggle("Upright Frames on Their Side", isOn: $lab.sheet.sidewaysVerticals)
+                } label: {
+                    Image(systemName: "ellipsis.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(white: 0.72)).frame(width: 28, height: 26)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More")
+            } else {
             QIconButton(symbol: lab.sheet.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: lab.sheet.lightTable) { lab.sheet.lightTable.toggle() }
             QIconButton(symbol: "rectangle.portrait.rotate", help: "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
+            }
             FileNamesMenu(lab: lab)
             QIconButton(symbol: "info.circle", help: "Information (⌘K)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
             QIconButton(symbol: "line.3.horizontal.decrease.circle", help: "Filters and sorting (\\)", active: lab.filterBarVisible) { lab.filterBarVisible.toggle() }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             Button { lab.printing = true } label: {
-                Label("Print…", systemImage: "printer").labelStyle(.titleAndIcon)
+                if fit == .full { Label("Print…", systemImage: "printer").labelStyle(.titleAndIcon) }
+                else { Image(systemName: "printer") }
             }
+            .accessibilityLabel("Print")
             .buttonStyle(QPillButtonStyle())
             .disabled(model.library.files.isEmpty)
             .help("Print the contact sheet (⌘P)")
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
-        .background(Color(white: 0.04))
-        .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
+        .padding(.horizontal, fit == .full ? 16 : 10)
     }
 }
 
@@ -128,13 +153,14 @@ extension SheetToolbar {
 /// The sheet's four views: strips of film, tight strips, large frames with their facts, and the editor's grid.
 struct SheetStylePicker: View {
     let lab: LabState
+    var menu = false
     var body: some View {
         @Bindable var lab = lab
-        QSegmented(options: [(SheetOptions.Style.classic, "Classic", "Strips of film, with perforations, numbers and names"),
+        QChoice(options: [(SheetOptions.Style.classic, "Classic", "Strips of film, with perforations, numbers and names"),
                              (SheetOptions.Style.compact, "Compact", "Tight strips, no names"),
                              (SheetOptions.Style.detail, "Detail", "Large frames with date and exposure"),
                              (SheetOptions.Style.grid, "Grid", "Every photograph side by side at its own proportions")],
-                   selection: $lab.sheet.style)
+                   selection: $lab.sheet.style, menu: menu)
     }
 }
 

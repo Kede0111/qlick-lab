@@ -13,12 +13,16 @@ struct StatusBar: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            StatusWords(model: model)
+            // Whole or not at all: a narrow window has no room for the preview's size.
+            let quiet = width > 0 && width < Self.wordsRoom && model.source != nil && model.mode == .photo && model.libraryNote == nil
+                && !model.exporting && model.batch == nil && model.cropSession == nil && !model.renderFailed
+            if !quiet { StatusWords(model: model) }
             Spacer(minLength: 12)
             // In the Lab, the filter the strip follows, in sight (the Library says it over its sheet): a
             // photograph a rating or flag takes out of it isn't lost, and × shows them all again.
             if model.mode == .photo, model.library.filter.active {
-                StatusLink(title: StatusText.filtered(shown: model.shownPhotos.count, of: model.library.items.count),
+                StatusLink(title: quiet ? StatusText.filteredShort(shown: model.shownPhotos.count, of: model.library.items.count)
+                                : StatusText.filtered(shown: model.shownPhotos.count, of: model.library.items.count),
                            help: "Filtered. Click to show every photograph (⌥⌘L)") {
                     model.library.filter = LibraryFilter()
                 }
@@ -45,6 +49,8 @@ struct StatusBar: View {
     }
 
     static let sliderRoom: CGFloat = 1000
+    /// Narrower than this, the photograph's size and preview leave their place to the tools.
+    static let wordsRoom: CGFloat = 920
 }
 
 /// The left-hand words, whichever applies first.
@@ -89,6 +95,9 @@ enum StatusText {
 
     /// "Filtered · 4 of 12 ×", in the Lab while a filter is on.
     static func filtered(shown: Int, of total: Int) -> String { "Filtered · \(shown) of \(total) ×" }
+
+    /// "2 / 12 ×", in a narrow window.
+    static func filteredShort(shown: Int, of total: Int) -> String { "\(shown) / \(total) ×" }
 
     /// "Cropping · 3:2 · 3936 × 2624 px", then what Auto found.
     static func cropping(_ ratio: String, size: CGSize, note: String? = nil) -> String {

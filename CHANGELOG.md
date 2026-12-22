@@ -18,6 +18,8 @@
 - **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
   same value, in the same stops.
 - **Small crosses** mark the corners of the photograph, in place of the dashes.
+- **In a small window**: the film strip and the histogram fold by themselves and leave the room to the settings (⌥⌘F, or a
+  click on Histogram, opens them), and the bars close up instead of being cut, in every room.
 
 ## 0.2.5 — dodge and burn, spotting
 
