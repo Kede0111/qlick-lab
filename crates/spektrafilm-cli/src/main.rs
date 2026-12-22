@@ -341,7 +341,9 @@ fn cmd_process(
     let film = profile::load_profile_by_name(data_dir, film_name)
         .with_context(|| format!("loading film profile: {film_name}"))?;
 
-    let print_stock = if scan_film {
+    // Qlick Lab: the Frontier scan reads the film itself, with no print.
+    let frontier = paper_name == Some(spektrafilm_core::lab_scan::PAPER_ID) && !scan_film;
+    let print_stock = if scan_film || frontier {
         film_name.to_string()
     } else if let Some(p) = paper_name {
         p.to_string()
@@ -362,6 +364,9 @@ fn cmd_process(
         RuntimeParams::default()
     };
     params.io.scan_film = scan_film;
+    if frontier {
+        spektrafilm_core::lab_scan::choose(spektrafilm_core::lab_scan::PAPER_ID, &mut params);
+    }
     if let Some(interpretation) = input_interpretation {
         params.io.input_interpretation = interpretation;
     }

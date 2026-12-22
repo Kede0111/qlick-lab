@@ -120,12 +120,16 @@ struct DodgeBurnSection: View {
                               reset: { retouch.setBrushFeather(0.02) },
                               editing: { $0 ? model.beginInteraction() : model.endInteraction(action: "Softness") },
                               help: "⇧[ ⇧] · ⇧-wheel")
+                TickRow(title: "Keep to Edges", isOn: Binding(get: { retouch.brushKeepsToEdges }, set: { retouch.setBrushKeepsToEdges($0) }),
+                        changed: retouch.brushKeepsToEdges, help: "The strokes stay on the tones they were painted over")
             }
             OverlayRow(retouch: retouch, held: held)
             ForEach(Array(masks.enumerated()), id: \.offset) { index, mask in
                 MaskRow(mask: mask, chosen: index == chosen,
                         choose: { retouch.selectedMask = index; if !held { retouch.take(.dodgeBurn) } },
                         toggle: { retouch.change(index) { $0.enabled.toggle() } },
+                        duplicate: { retouch.duplicateMask(index); if !held { retouch.take(.dodgeBurn) } },
+                        invert: { retouch.selectedMask = index; retouch.change(index, action: "Invert") { $0.invert.toggle() } },
                         remove: { retouch.selectedMask = index; retouch.removeSelectedMask() })
             }
             if let i = chosen {
@@ -181,6 +185,10 @@ struct DodgeBurnSection: View {
                                   help: "Softness of the edge")
                     }
                 }
+                if mask.kind == .hand && !brushing {
+                    TickRow(title: "Keep to Edges", isOn: Binding(get: { mask.keepsToEdges }, set: { on in retouch.change(i, action: "Keep to Edges") { $0.keepsToEdges = on } }),
+                            changed: mask.keepsToEdges, help: "The strokes stay on the tones they were painted over")
+                }
                 TickRow(title: "Invert", isOn: Binding(get: { mask.invert }, set: { on in retouch.change(i) { $0.invert = on } }),
                         changed: mask.invert, help: nil)
             }
@@ -229,6 +237,8 @@ private struct MaskRow: View {
     let chosen: Bool
     let choose: () -> Void
     let toggle: () -> Void
+    let duplicate: () -> Void
+    let invert: () -> Void
     let remove: () -> Void
     @State private var hovered = false
 
@@ -256,6 +266,14 @@ private struct MaskRow: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .onTapGesture(perform: choose)
+        // The same as the mask's pin on the photograph.
+        .contextMenu {
+            Button("Duplicate", action: duplicate).disabled(mask.kind == .edges)
+            Toggle("Invert", isOn: Binding(get: { mask.invert }, set: { _ in invert() }))
+            Toggle("On", isOn: Binding(get: { mask.enabled }, set: { _ in toggle() }))
+            Divider()
+            Button("Delete", action: remove)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }

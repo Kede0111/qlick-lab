@@ -33,6 +33,9 @@ pub fn per_pixel_params(mut params: RuntimeParams) -> RuntimeParams {
     // Qlick Lab: what mends or dodges one place of one photograph.
     params.spotting = Default::default();
     params.dodge_burn = Default::default();
+    // The lab scanner's meter and HyperTone read the whole frame: none in a LUT. Its keys and tone are kept.
+    params.lab_scan.auto = crate::params::LabAutoBalance::Off;
+    params.lab_scan.hypertone = Some(0.0);
     params.scanner.white_correction = false;
     params.scanner.black_correction = false;
     // Per-image trims: representable in a LUT, but corrections for one
@@ -91,7 +94,8 @@ pub fn cube(
     for value in &mut input.data {
         *value = spektrafilm_math::precision::srgb_decode(*value);
     }
-    let params = per_pixel_params(params);
+    let mut params = per_pixel_params(params);
+    crate::lab_scan::choose(paper, &mut params);
     let scan_film = params.io.scan_film;
     let print = if scan_film { film } else { paper };
     let pipeline = Pipeline::new_with_spectral(

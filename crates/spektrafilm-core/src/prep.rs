@@ -13,6 +13,7 @@ use spektrafilm_math::{
     precision::{from_f32, from_f64, to_f64},
 };
 mod guided;
+mod regions;
 
 /// The largest scene placement, in stops either way: the camera match (up to
 /// 3) plus the photographer's own exposure (up to 5).
@@ -364,63 +365,9 @@ fn core(
     out.map(|v| ((2. * v - 0.5) * contrast + 0.5) * affine.0 + affine.1)
 }
 
-// ---- Highlights and Shadows: zones about mid-grey ---------------------------
-//
-// Each pixel gets an exposure change from its local (guided) base luminance, so
-// texture is kept and the colour ratios are untouched: the saturation follows
-// the brightness. Mid-grey never moves. Highlights reach full strength at the
-// frame's own brightest tones, Shadows at its darkest, so either control works
-// where the photograph has those tones.
-
-/// Scene mid-grey, the pivot neither control moves.
-const MID_GREY_LOG2: f32 = -2.473_931_2; // log2(0.18)
-/// Stops of change at ±100.
-const ZONE_EV: f32 = 2.0;
-/// The narrowest and widest zones, in stops from mid-grey.
-const ZONE_MIN: f32 = 2.0;
-const ZONE_MAX: f32 = 5.0;
-
 fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0., 1.);
     t * t * (3. - 2. * t)
-}
-
-/// The zone controls prepared for a frame: the change in stops at each base
-/// luminance (log2), non-decreasing in the result whatever the settings.
-#[derive(Clone, Copy, Debug)]
-struct Zones {
-    highlights: f32,
-    highlight_span: f32,
-    shadows: f32,
-    shadow_span: f32,
-}
-
-impl Zones {
-    /// `logs` are base luminances, log2, of the frame or a sample of it.
-    fn new(highlights: f32, shadows: f32, mut logs: Vec<f32>) -> Self {
-        let highlights = ZONE_EV * highlights / 100.;
-        let shadows = ZONE_EV * shadows / 100.;
-        let (mut white, mut black) = (MID_GREY_LOG2 + ZONE_MIN, MID_GREY_LOG2 - ZONE_MIN);
-        if !logs.is_empty() {
-            logs.sort_by(f32::total_cmp);
-            let at = |q: f32| logs[((logs.len() - 1) as f32 * q).round() as usize];
-            white = at(0.995);
-            black = at(0.005);
-        }
-        // A smoothstep's steepest slope is 1.5 / span: keep 1 + change·slope ≥ 0.2.
-        let span = |reach: f32, change: f32| reach.clamp(ZONE_MIN, ZONE_MAX).max(1.875 * change.abs());
-        Self {
-            highlights,
-            highlight_span: span(white - MID_GREY_LOG2, highlights),
-            shadows,
-            shadow_span: span(MID_GREY_LOG2 - black, shadows),
-        }
-    }
-    fn stops(&self, log: f32) -> f32 {
-        let up = smoothstep((log - MID_GREY_LOG2) / self.highlight_span);
-        let down = smoothstep((MID_GREY_LOG2 - log) / self.shadow_span);
-        self.highlights * up + self.shadows * down
-    }
 }
 
 // ---- Colour mixer ------------------------------------------------------------
@@ -542,7 +489,7 @@ impl Mixer {
 /// Call after decoding the input transfer and exposure, before the film model.
 /// Neutral settings do not allocate, convert, quantize, or change a single bit.
 ///
-/// Order: exposure, Highlights and Shadows (linear, local), the colour mixer,
+/// Order: exposure, Highlights and Shadows (linear, by regions), the colour mixer,
 /// then the recovered Resolve controls (Contrast, Lift, Gain, Color Boost,
 /// Saturation, Midtone Detail).
 pub fn apply_linear(
@@ -596,7 +543,7 @@ pub fn apply_linear(
             rgb.map(|v| v as f32)
         })
         .collect();
-    let zones_on = params.highlights != 0. || params.shadows != 0.;
+    let regions = regions::Curve::new(params.highlights, params.shadows);
     let mixer = Mixer::new(params);
     // The recovered controls, without their own Highlights and Shadows.
     let s = Settings {
@@ -607,29 +554,23 @@ pub fn apply_linear(
     let core_on = [s.boost, s.saturation, s.lift, s.gain, s.contrast, s.detail]
         .iter()
         .any(|v| *v != 0.);
-    let mut base = if zones_on || core_on {
+    if let Some(curve) = regions {
+        let readings: Vec<f32> = linear.par_iter().map(|&p| regions::reading(p)).collect();
+        let guide = regions::Guide::new(&readings, w, h, curve)?;
+        linear.par_chunks_mut(w).zip(readings.par_chunks(w)).enumerate().for_each(|(y, (row, own))| {
+            for (x, (p, &r)) in row.iter_mut().zip(own).enumerate() {
+                let gain = guide.at(x, y, r).exp2();
+                *p = p.map(|v| v * gain);
+            }
+        });
+    }
+    // The recovered controls' base, of the new tones.
+    let base = if core_on {
         let luminance: Vec<f32> = linear.par_iter().map(|&p| luma(p.map(encode709))).collect();
         Some(guided::base_luma(&luminance, w, h, None)?)
     } else {
         None
     };
-    if zones_on {
-        let encoded_base = base.as_mut().expect("zones use the base");
-        let log = |e: f32| decode709(e).max(1e-6).log2();
-        let step = (encoded_base.len() / 65_536).max(1);
-        let sample: Vec<f32> = encoded_base.iter().step_by(step).map(|&e| log(e)).collect();
-        let zones = Zones::new(params.highlights, params.shadows, sample);
-        linear
-            .par_iter_mut()
-            .zip(encoded_base.par_iter_mut())
-            .for_each(|(p, e)| {
-                let base_log = log(*e);
-                let gain = zones.stops(base_log).exp2();
-                *p = p.map(|v| v * gain);
-                // The recovered Midtone Detail reads the base of the new tones.
-                *e = encode709(decode709(*e) * gain);
-            });
-    }
     if let Some(mixer) = mixer {
         linear.par_iter_mut().for_each(|p| *p = mixer.apply(*p));
     }

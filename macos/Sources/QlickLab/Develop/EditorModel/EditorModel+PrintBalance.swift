@@ -13,7 +13,7 @@ import UserNotifications
 extension EditorModel {
     // MARK: Print balance
 
-    var canBalancePrint: Bool { hasCatalog && engine != nil && !balancingPrint && !cropping && !state.params["io.scan_film"].bool }
+    var canBalancePrint: Bool { hasCatalog && engine != nil && !balancingPrint && !cropping && !state.params["io.scan_film"].bool && !paperIsScanner }
 
     /// Solves the enlarger's magenta and yellow shifts so a mid-grey prints
     /// neutral with the current settings (upstream's print balance), and

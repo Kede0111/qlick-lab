@@ -10,6 +10,7 @@ pub mod dodge_burn;
 pub mod enlarger;
 pub mod exposure_placement;
 pub mod film_light;
+pub mod lab_scan;
 pub mod illuminants;
 pub mod gamut_compression;
 pub mod grain;

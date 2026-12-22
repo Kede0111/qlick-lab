@@ -94,6 +94,10 @@ pub struct Mask {
     /// The mask works everywhere but where it is drawn.
     pub invert: bool,
     pub enabled: bool,
+    /// Hand: the strokes keep to the tones they were painted over, as a printer's hand follows a roofline
+    /// ([`EdgeGuide`]).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub keep_to_edges: bool,
 }
 
 impl Default for Mask {
@@ -115,6 +119,7 @@ impl Default for Mask {
             height: 0.01,
             invert: false,
             enabled: true,
+            keep_to_edges: false,
         }
     }
 }
@@ -131,9 +136,18 @@ impl DodgeBurnParams {
     pub fn is_identity(&self) -> bool {
         !self.masks.iter().any(Mask::acts)
     }
+
+    /// A mask in use keeps to the photograph's edges, so the map needs the photograph ([`EdgeGuide`]).
+    pub fn follows_edges(&self) -> bool {
+        self.masks.iter().any(|m| m.acts() && m.follows_edges())
+    }
 }
 
 impl Mask {
+    fn follows_edges(&self) -> bool {
+        self.keep_to_edges && self.kind == MaskKind::Hand
+    }
+
     /// The mask changes the print.
     fn acts(&self) -> bool {
         let stops = self.stops.is_finite() && self.stops != 0.0;
@@ -184,6 +198,11 @@ impl ExposureMap {
     /// The map for a frame of `frame_width` × `frame_height` pixels, or
     /// none when no mask changes the print.
     pub fn build(params: &DodgeBurnParams, frame_width: u32, frame_height: u32) -> Option<Self> {
+        Self::build_guided(params, frame_width, frame_height, None)
+    }
+
+    /// [`Self::build`], the masks that keep to edges following `guide`'s; without it they are drawn as painted.
+    pub fn build_guided(params: &DodgeBurnParams, frame_width: u32, frame_height: u32, guide: Option<&EdgeGuide>) -> Option<Self> {
         if params.is_identity() || frame_width == 0 || frame_height == 0 {
             return None;
         }
@@ -196,7 +215,7 @@ impl ExposureMap {
         let grid = Grid { width: width as usize, height: height as usize };
         for mask in params.masks.iter().filter(|m| m.acts()) {
             coverage.iter_mut().for_each(|v| *v = 0.0);
-            grid.rasterise(mask, &mut coverage);
+            grid.rasterise(mask, &mut coverage, guide);
             let invert = mask.invert;
             coverage.iter_mut().for_each(|c| *c = (if invert { 1.0 - *c } else { *c }).clamp(0.0, 1.0));
             let stops = if mask.stops.is_finite() { mask.stops.clamp(-MAX_STOPS, MAX_STOPS) as f32 } else { 0.0 };
@@ -263,6 +282,19 @@ impl ExposureMap {
         top + (bottom - top) * fy
     }
 
+    /// The light a scan with no paper takes at every pixel of a `width` × `height` frame, row by row: a burn
+    /// gives a print more exposure, so the scan less light; a grade has nothing to grade.
+    pub fn light(&self, width: u32, height: u32) -> Vec<f32> {
+        let sampler = self.sampler(0, 0, width, (width, height));
+        let mut light = Vec::with_capacity(width as usize * height as usize);
+        for y in 0..height as usize {
+            for x in 0..width as usize {
+                light.push((1.0 / sampler.gain(x, y).max(1e-6)) as f32);
+            }
+        }
+        light
+    }
+
     /// The multiplier at every pixel of a `width` × `height` image lying at
     /// (`left`, `top`) in a frame of `frame` pixels, row by row.
     pub fn sampler(&self, left: u32, top: u32, width: u32, frame: (u32, u32)) -> MapSampler<'_> {
@@ -299,6 +331,11 @@ impl MapSampler<'_> {
 /// or not) or all those in use, each with its softness and turned inside out as it is, the
 /// greatest where they meet. A `long_side` grid, the frame's shape, row by row from the top left.
 pub fn coverage(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_height: u32, long_side: u32) -> (u32, u32, Vec<f32>) {
+    coverage_guided(masks, only, frame_width, frame_height, long_side, None)
+}
+
+/// [`coverage`], the masks that keep to edges following `guide`'s.
+pub fn coverage_guided(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_height: u32, long_side: u32, guide: Option<&EdgeGuide>) -> (u32, u32, Vec<f32>) {
     let long = frame_width.max(frame_height).max(1) as f64;
     let side = |v: u32| ((v as f64 * long_side as f64 / long).round() as u32).max(2);
     let (width, height) = (side(frame_width), side(frame_height));
@@ -315,7 +352,7 @@ pub fn coverage(masks: &[Mask], only: Option<usize>, frame_width: u32, frame_hei
             continue;
         }
         one.iter_mut().for_each(|v| *v = 0.0);
-        grid.rasterise(mask, &mut one);
+        grid.rasterise(mask, &mut one, guide);
         for (o, &c) in out.iter_mut().zip(&one) {
             let c = (if mask.invert { 1.0 - c } else { c }).clamp(0.0, 1.0);
             *o = o.max(c);
@@ -350,8 +387,11 @@ impl Grid {
         [p[0] * self.width as f64, p[1] * self.height as f64]
     }
 
-    fn rasterise(&self, mask: &Mask, out: &mut [f32]) {
+    fn rasterise(&self, mask: &Mask, out: &mut [f32], guide: Option<&EdgeGuide>) {
         self.shape(mask, out);
+        if mask.follows_edges() && let Some(guide) = guide {
+            self.keep_to_edges(mask, out, guide);
+        }
         // A shape rubbed out by hand where the brush passed, its edge as soft as the shape's.
         if matches!(mask.kind, MaskKind::Card | MaskKind::Wand | MaskKind::Gradient) && mask.erase.iter().any(|s| !s.is_empty()) {
             let mut rubbed = vec![0.0f32; out.len()];
@@ -419,6 +459,59 @@ impl Grid {
         let sigma = mask.height.clamp(0.0, MAX_HEIGHT) * self.long();
         // Never quite hard: a card is never on the paper.
         blur(out, self.width, self.height, sigma.max(0.6));
+    }
+
+    /// Keeps the hand's strokes to the tones they were painted over. Along every stroke the photograph is read
+    /// under the brush's middle (its tone, and a little of its colour); each cell the brush covers then keeps its
+    /// cover by how near its own reading is to the reading of the stroke beside it. A roofline or a horizon the
+    /// brush spilled over is a stop or more away from the sky it was painted on, and drops out; the sky's own
+    /// clouds and texture are near it and stay.
+    fn keep_to_edges(&self, mask: &Mask, out: &mut [f32], guide: &EdgeGuide) {
+        let (w, h) = (self.width, self.height);
+        let features = guide.resampled(w, h);
+        let integral = Integral::new(&features, w, h);
+        // The stroke's reading, spread over the brush's reach: a weighted sum and its weight per cell.
+        let mut reference = vec![[0.0f32; 4]; w * h];
+        for (j, stroke) in mask.strokes.iter().enumerate() {
+            let r = self.stroke_width(mask, j).max(1.0);
+            let points: Vec<[f64; 2]> = stroke.iter().map(|&p| self.cell(p)).collect();
+            for p in along(&points, (r * 0.25).max(1.0)) {
+                let Some(reading) = integral.mean(p, (r * 0.3).max(1.0)) else { continue };
+                let reach = r * 1.25;
+                let spread = 2.0 * (0.6 * r) * (0.6 * r);
+                let (x0, x1) = (((p[0] - reach).floor().max(0.0)) as usize, ((p[0] + reach).ceil().max(0.0) as usize).min(w));
+                let (y0, y1) = (((p[1] - reach).floor().max(0.0)) as usize, ((p[1] + reach).ceil().max(0.0) as usize).min(h));
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let (dx, dy) = (x as f64 + 0.5 - p[0], y as f64 + 0.5 - p[1]);
+                        let d2 = dx * dx + dy * dy;
+                        if d2 > reach * reach {
+                            continue;
+                        }
+                        let weight = (-d2 / spread).exp() as f32;
+                        let cell = &mut reference[y * w + x];
+                        for c in 0..3 {
+                            cell[c] += weight * reading[c];
+                        }
+                        cell[3] += weight;
+                    }
+                }
+            }
+        }
+        for (i, cover) in out.iter_mut().enumerate() {
+            let cell = reference[i];
+            if *cover <= 0.0 || cell[3] <= 1e-6 {
+                continue;
+            }
+            let mut d2 = 0.0f32;
+            for c in 0..3 {
+                let d = features[i][c] - cell[c] / cell[3];
+                d2 += d * d;
+            }
+            *cover *= (-d2 / (2.0 * EDGE_TOLERANCE * EDGE_TOLERANCE)).exp();
+        }
+        // A cell's width of softness, so the edge the tones make isn't stepped.
+        blur(out, w, h, 0.8);
     }
 
     /// Stroke `j`'s half width in cells: its own, else the hand's.
@@ -511,6 +604,138 @@ impl Grid {
             }
         }
     }
+}
+
+/// How far from the stroke's tone a cell may be and keep most of its cover, in stops.
+const EDGE_TOLERANCE: f32 = 0.45;
+/// How much a stop of colour difference counts against a stop of tone.
+const EDGE_COLOUR: f32 = 0.6;
+
+/// The photograph a mask that keeps to edges follows: its tone (log₂ luminance) and colour (log ratios of red
+/// and blue to green), on a small grid of the whole frame, so a preview, a part of the frame and the export read
+/// the same edges. Made from the photograph as it comes in, before Prep, so Prep and the film don't move them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EdgeGuide {
+    pub width: usize,
+    pub height: usize,
+    features: Vec<[f32; 3]>,
+}
+
+impl EdgeGuide {
+    /// The guide of a whole frame `image` (linear RGB), on the map's grid.
+    pub fn of(image: &spektrafilm_math::image::ImageBuf) -> Option<Self> {
+        use spektrafilm_math::precision::to_f64;
+        let (iw, ih) = (image.width as usize, image.height as usize);
+        if iw == 0 || ih == 0 {
+            return None;
+        }
+        let (w, h) = map_size(image.width, image.height);
+        let (w, h) = (w as usize, h as usize);
+        // Each cell the mean of the pixels it lies over; at least one, for a frame smaller than the grid.
+        let span = |g: usize, n: usize, of: usize| {
+            let from = (g * of / n).min(of - 1);
+            (from, ((g + 1) * of / n).clamp(from + 1, of))
+        };
+        let mut sums = vec![[0.0f64; 4]; w * h];
+        for gy in 0..h {
+            let (y0, y1) = span(gy, h, ih);
+            for gx in 0..w {
+                let (x0, x1) = span(gx, w, iw);
+                let cell = &mut sums[gy * w + gx];
+                for y in y0..y1 {
+                    for x in x0..x1 {
+                        let p = image.get(x as u32, y as u32);
+                        for c in 0..3 {
+                            cell[c] += to_f64(p[c]).max(0.0);
+                        }
+                        cell[3] += 1.0;
+                    }
+                }
+            }
+        }
+        let features = sums
+            .iter()
+            .map(|s| {
+                let n = s[3].max(1.0);
+                let (r, g, b) = (s[0] / n, s[1] / n, s[2] / n);
+                let y = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+                let e = 1e-4 + 0.02 * y;
+                [
+                    y.max(1e-5).log2() as f32,
+                    (EDGE_COLOUR as f64 * ((r + e) / (g + e)).log2()) as f32,
+                    (EDGE_COLOUR as f64 * ((b + e) / (g + e)).log2()) as f32,
+                ]
+            })
+            .collect();
+        Some(Self { width: w, height: h, features })
+    }
+
+    /// The guide on a `w × h` grid of the same frame, nearest cell.
+    fn resampled(&self, w: usize, h: usize) -> Vec<[f32; 3]> {
+        let mut out = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let gy = ((y as f64 + 0.5) * self.height as f64 / h as f64) as usize;
+            for x in 0..w {
+                let gx = ((x as f64 + 0.5) * self.width as f64 / w as f64) as usize;
+                out.push(self.features[gy.min(self.height - 1) * self.width + gx.min(self.width - 1)]);
+            }
+        }
+        out
+    }
+}
+
+/// Sums of the guide over rectangles, in constant time.
+struct Integral {
+    w: usize,
+    h: usize,
+    sums: Vec<[f64; 3]>,
+}
+
+impl Integral {
+    fn new(features: &[[f32; 3]], w: usize, h: usize) -> Self {
+        let mut sums = vec![[0.0f64; 3]; (w + 1) * (h + 1)];
+        for y in 0..h {
+            let mut row = [0.0f64; 3];
+            for x in 0..w {
+                for c in 0..3 {
+                    row[c] += features[y * w + x][c] as f64;
+                    sums[(y + 1) * (w + 1) + x + 1][c] = sums[y * (w + 1) + x + 1][c] + row[c];
+                }
+            }
+        }
+        Self { w, h, sums }
+    }
+
+    /// The mean over the square `r` cells either side of `p`, within the grid.
+    fn mean(&self, p: [f64; 2], r: f64) -> Option<[f32; 3]> {
+        let clamp = |v: f64, n: usize| (v.round().max(0.0) as usize).min(n);
+        let (x0, x1) = (clamp(p[0] - r, self.w), clamp(p[0] + r, self.w));
+        let (y0, y1) = (clamp(p[1] - r, self.h), clamp(p[1] + r, self.h));
+        if x1 <= x0 || y1 <= y0 {
+            return None;
+        }
+        let n = ((x1 - x0) * (y1 - y0)) as f64;
+        let at = |x: usize, y: usize| self.sums[y * (self.w + 1) + x];
+        let (a, b, c, d) = (at(x1, y1), at(x0, y1), at(x1, y0), at(x0, y0));
+        Some(std::array::from_fn(|k| ((a[k] - b[k] - c[k] + d[k]) / n) as f32))
+    }
+}
+
+/// Points along a stroke (in cells), `step` apart, its ends included.
+fn along(points: &[[f64; 2]], step: f64) -> Vec<[f64; 2]> {
+    let mut out = Vec::new();
+    let Some(&first) = points.first() else { return out };
+    out.push(first);
+    for pair in points.windows(2) {
+        let (a, b) = (pair[0], pair[1]);
+        let length = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+        let n = (length / step).ceil().max(1.0) as usize;
+        for k in 1..=n {
+            let t = k as f64 / n as f64;
+            out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+        }
+    }
+    out
 }
 
 fn smoothstep(t: f64) -> f64 {
@@ -630,6 +855,36 @@ fn box_line(src: &[f32], dst: &mut [f32], radius: usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_stroke_that_keeps_to_edges_stops_at_the_horizon() {
+        use spektrafilm_math::{image::ImageBuf, precision::from_f64};
+        // A bright sky over dark ground, the horizon halfway down; a stroke along the sky spilling over it.
+        let (w, h) = (300u32, 200u32);
+        let data = (0..w * h).flat_map(|i| {
+            let v = if i / w < h / 2 { 0.8 } else { 0.05 };
+            [v, v, v].map(from_f64)
+        });
+        let image = ImageBuf::from_data(w, h, data.collect());
+        let guide = EdgeGuide::of(&image).unwrap();
+        let mut mask = Mask {
+            kind: MaskKind::Hand,
+            strokes: vec![vec![[0.2, 0.42], [0.8, 0.42]]],
+            radius: 0.12,
+            stops: 1.0,
+            height: 0.002,
+            ..Mask::default()
+        };
+        let at = |cover: &(u32, u32, Vec<f32>), v: f64| cover.2[((v * cover.1 as f64) as usize) * cover.0 as usize + cover.0 as usize / 2];
+        let plain = coverage(std::slice::from_ref(&mask), None, w, h, 300);
+        assert!(at(&plain, 0.55) > 0.9, "the brush reaches over the horizon");
+        mask.keep_to_edges = true;
+        let kept = coverage_guided(std::slice::from_ref(&mask), None, w, h, 300, Some(&guide));
+        assert!(at(&kept, 0.42) > 0.9, "the sky keeps its burn: {}", at(&kept, 0.42));
+        assert!(at(&kept, 0.55) < 0.05, "the ground is left alone: {}", at(&kept, 0.55));
+        // Without the photograph the stroke is drawn as painted.
+        assert_eq!(coverage_guided(std::slice::from_ref(&mask), None, w, h, 300, None), plain);
+    }
 
     fn wand(stops: f64) -> Mask {
         Mask { kind: MaskKind::Wand, points: vec![[0.5, 0.5]], radii: [0.1, 0.1], stops, height: 0.005, ..Mask::default() }

@@ -299,6 +299,7 @@ import SwiftUI
     private var renderer: ContactSheetRenderer {
         var renderer = ContactSheetRenderer(layout: layout, palette: options.lightTable ? .lightTable : .dark, sidewaysVerticals: options.sidewaysVerticals,
                                             edgeLabel: edgeLabel)
+        renderer.edgeInk = EdgeInk.of(film: edgeLabel, stocks: model.stocks)
         renderer.showsMarks = options.showMarks
         return renderer
     }

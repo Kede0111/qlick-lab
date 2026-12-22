@@ -106,6 +106,8 @@ struct Stock: Identifiable, Sendable {
     /// data rather than modelled from sample photographs (Settings › Fotufilm films).
     let fotufilm: Bool
     let manufacturerData: Bool
+    /// Not a paper but the lab's scanner, chosen in its place: the film is scanned on a Frontier.
+    let scanner: Bool
     static let grainFields = ["rms_granularity", "density_min", "uniformity", "particle_scale_sublayers"]
     /// The DIR gammas and halation baseline the film's presets fill while the
     /// edit leaves them unset (`null`).
@@ -129,6 +131,7 @@ struct Stock: Identifiable, Sendable {
         // A catalog from before these fields lists every film.
         fotufilm = value["fotufilm"].bool
         manufacturerData = value["manufacturer_data"] != .bool(false)
+        scanner = value["scanner"].bool
     }
 }
 
@@ -206,8 +209,8 @@ struct StockGroup: Identifiable {
     }
 
     static func papers(_ papers: [Stock]) -> [StockGroup] {
-        group(papers, order: ["Color Paper", "Motion Picture Print", "Black & White"]) {
-            $0.bw ? "Black & White" : $0.isMotionPicturePrint ? "Motion Picture Print" : "Color Paper"
+        group(papers, order: ["Color Paper", "Motion Picture Print", "Black & White", "Scanner"]) {
+            $0.scanner ? "Scanner" : $0.bw ? "Black & White" : $0.isMotionPicturePrint ? "Motion Picture Print" : "Color Paper"
         }
     }
 

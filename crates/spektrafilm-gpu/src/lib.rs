@@ -320,6 +320,9 @@ pub struct FilmChainParams<'a> {
     /// `viewing_illuminant` / `scan_normalization` / `scan_xyz_to_rgb` from
     /// the film's viewing illuminant). Mirrors the CPU `scan_film` path.
     pub scan_film: bool,
+    /// Qlick Lab: the lab scanner's pass (Negs 0.22.1). When `Some`, with `scan_film`, `lab_scan.wgsl` reads the
+    /// film's density in place of the spectral scan.
+    pub lab_scan: Option<LabScanGpuParams<'a>>,
     /// Optional halation pass — when `Some`, inserted on the raw film
     /// exposure buffer between hanatos2025 and log10.
     pub halation: Option<HalationGpuParams>,
@@ -388,6 +391,52 @@ pub struct FilmChainParams<'a> {
     /// render. `None`: `image` is the frame. Only backends whose
     /// [`ComputeBackend::film_chain_windows`] says so read it.
     pub window: Option<ChainWindow>,
+}
+
+/// GPU inputs for the resident `lab_scan.wgsl` pass (Negs 0.22.1).
+#[derive(Debug, Clone, Copy)]
+pub struct LabScanGpuParams<'a> {
+    pub is_slide: bool,
+    pub is_bw: bool,
+    pub sat_in_film: bool,
+    pub has_color_lut: bool,
+    pub lut_rgba: &'a [f32],
+    pub lut_steps: u32,
+    pub lut_min: [f32; 3],
+    pub lut_inv: [f32; 3],
+    pub color_lut_rgba: &'a [f32],
+    pub color_lut_steps: u32,
+    pub color_lut_emax: f32,
+    pub total_offset: [f32; 3],
+    pub gamma: f32,
+    pub midtone_contrast: f32,
+    pub white: f32,
+    pub black: f32,
+    pub s_white: f32,
+    pub s_black: f32,
+    pub p_s: f32,
+    pub p_t: f32,
+    pub matrix: [[f32; 3]; 3],
+    pub shadow_tint: [f32; 3],
+    pub midtone_tint: [f32; 3],
+    pub highlight_tint: [f32; 3],
+    pub bw_tint: [f32; 3],
+    pub subtractive_sat: f32,
+    pub sat_damping: f32,
+    pub skin_protect: f32,
+    pub blue_protect: f32,
+    pub shadow_desat: f32,
+    pub highlight_desat: f32,
+    pub hypertone: f32,
+    pub guide: &'a [f32],
+    pub guide_w: u32,
+    pub guide_h: u32,
+    pub guide_mid: f32,
+    pub to_output: [[f32; 3]; 3],
+    pub full_w: u32,
+    pub full_h: u32,
+    pub tile_ox: u32,
+    pub tile_oy: u32,
 }
 
 impl FilmChainParams<'_> {

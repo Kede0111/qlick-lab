@@ -260,6 +260,12 @@ impl Pipeline {
     /// built with them would have them, so those don't.
     pub fn with_params(mut self, params: RuntimeParams) -> Self {
         let mut params = params;
+        // Qlick Lab: a pipeline made for the lab scanner stays one ([`crate::lab_scan::choose`]).
+        if self.params.lab_scan.active {
+            params.lab_scan.active = true;
+            params.lab_scan.scanner = self.params.lab_scan.scanner;
+            params.io.scan_film = true;
+        }
         apply_film_specific_params(&self.film, &mut params);
         crate::print_tone::apply_mode(&mut params);
         self.output_gamut = crate::gamut_compression::OutputGamutCompress::build(
@@ -410,6 +416,7 @@ impl Pipeline {
             && !(p.enlarger.diffusion_filter.active && !p.io.scan_film)
             && p.film_render.halation.boost_ev == 0.0
             && !p.io.no_film
+            && !self.lab_scanning()
     }
 
     /// Qlick Lab: how far, in pixels of a `width` × `height` frame, the blurs of
@@ -1028,6 +1035,8 @@ impl Pipeline {
             return Ok((result, backend.name()));
         }
 
+        let edge_guide = self.edge_guide(&image);
+        let lab_meter = self.lab_scanning().then(|| self.frame_lab_meter(&image, autoexposure_ev));
         let t = Instant::now();
         let log_raw = stages::filming::expose(
             image,
@@ -1047,7 +1056,15 @@ impl Pipeline {
         tracing::info!("pipeline: filming complete");
         dump_if_env("SPEKTRAFILM_DUMP_FILM_DENSITY", &filmed);
 
-        let result = if self.params.io.scan_film {
+        let result = if let Some(meter) = lab_meter {
+            let t = Instant::now();
+            // The dodges and burns: the scan's light, as the lab scanner takes it (`crate::lab_scan::process_cpu`).
+            let light = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_ref())
+                .map(|map| map.light(filmed.width, filmed.height));
+            let result = crate::lab_scan::process_cpu(filmed, self, &meter, backend, &self.output_gamut, None, light.as_deref());
+            print_stage_timing(stage_timings, "lab_scan", t);
+            result
+        } else if self.params.io.scan_film {
             let t = Instant::now();
             let result = stages::scanning::process(
                 filmed,
@@ -1062,7 +1079,7 @@ impl Pipeline {
             result
         } else {
             let t = Instant::now();
-            let local = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, filmed.width, filmed.height);
+            let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, filmed.width, filmed.height, edge_guide.as_ref());
             let printed = stages::printing::process_with_calibration(
                 filmed,
                 &self.film,
@@ -1103,6 +1120,7 @@ impl Pipeline {
         backend: &dyn ComputeBackend,
         color_ref: &crate::color_reference::ColorReference,
     ) -> ImageBuf {
+        let edge_guide = self.edge_guide(&image);
         let linear = stages::no_film::prepare(image, &self.params);
         if self.params.io.scan_film {
             let linear = stages::no_film::effects(linear, &self.film, &self.params, backend);
@@ -1110,7 +1128,7 @@ impl Pipeline {
         }
         let density = stages::no_film::negative_density(linear, &self.film, &self.params);
         let density = stages::no_film::grain(density, &self.film, &self.params);
-        let local = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, density.width, density.height);
+        let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, density.width, density.height, edge_guide.as_ref());
         let printed = stages::printing::process_with_calibration(
             density,
             &self.film,
@@ -1421,6 +1439,104 @@ impl Pipeline {
         self.try_gpu_resident(image, image_key, film_cache, backend, &color_ref, autoexposure_ev, run).ok()?
     }
 
+    /// Qlick Lab: the film read by the lab scanner ([`crate::lab_scan`]); slides are scanned as they are.
+    pub fn lab_scanning(&self) -> bool {
+        self.params.lab_scan.active && !self.params.io.no_film && !self.film.is_positive()
+    }
+
+    /// Qlick Lab: films `image` and develops it, grain and glare off, on the CPU.
+    fn film_alone(&self, image: ImageBuf, autoexposure_ev: f64) -> ImageBuf {
+        static CPU: spektrafilm_gpu::cpu_backend::CpuBackend = spektrafilm_gpu::cpu_backend::CpuBackend;
+        let color_ref = crate::color_reference::ColorReference::compute(
+            &self.film,
+            &self.print,
+            &self.params,
+            &self.print_illuminant,
+            self.print_exposure_factor,
+            self.preflash_raw,
+        );
+        let log_raw = stages::filming::expose(
+            image,
+            &self.film,
+            &self.params,
+            &CPU,
+            self.tc_lut.as_ref(),
+            &select_illuminant(&self.front_illuminant),
+            color_ref.filming_exposure_correction,
+            autoexposure_ev,
+        );
+        stages::filming::develop(log_raw, &self.film, &self.params, &CPU)
+    }
+
+    /// Qlick Lab: the dye amounts of greys exposed `stops` over mid-grey, as this film develops them: the camera,
+    /// Prep, the couplers and halation left out (a grey patch of its own each, so nothing spreads between them).
+    pub(crate) fn film_greys(&self, stops: &[f64]) -> Vec<[f64; 3]> {
+        let mut params = self.params.clone();
+        params.camera.auto_exposure = false;
+        params.camera.exposure_compensation_ev = 0.0;
+        params.prep = Default::default();
+        params.spotting = Default::default();
+        params.io.input_cctf_decoding = false;
+        params.io.crop = false;
+        params.io.photo_long_side_px = None;
+        params.io.upscale_factor = 1.0;
+        params.film_render.dir_couplers = Default::default();
+        params.film_render.halation = Default::default();
+        params.film_render.grain.active = false;
+        params.film_render.glare.active = false;
+        let filming = self.clone().with_params(params);
+        use rayon::prelude::*;
+        stops
+            .par_iter()
+            .map(|s| {
+                let grey = from_f64(crate::lab_scan::look::MIDGRAY * s.exp2());
+                let developed = filming.film_alone(ImageBuf::from_data(2, 2, vec![grey; 12]), 0.0);
+                let n = (developed.data.len() / 3).max(1) as f64;
+                let mut mean = [0.0; 3];
+                for px in developed.data.chunks_exact(3) {
+                    for c in 0..3 {
+                        mean[c] += spektrafilm_math::precision::to_f64(px[c]) / n;
+                    }
+                }
+                mean
+            })
+            .collect()
+    }
+
+    /// Meter a frame's lab-scanner density, colour cast, and HyperTone guide on the CPU (grain and glare off)
+    /// from a small metering preview image. From Negs 0.22.1.
+    pub fn meter_lab_scan(&self, preview: &ImageBuf, autoexposure_ev: f64) -> crate::lab_scan::meter::LabMeter {
+        let kind = crate::lab_scan::look::FilmKind::of(&self.film);
+        let mut params = self.params.clone();
+        params.film_render.grain.active = false;
+        params.film_render.glare.active = false;
+        params.io.photo_long_side_px = None;
+        params.io.upscale_factor = 1.0;
+        let meter_pipe = self.clone().with_params(params);
+        let filmed = meter_pipe.film_alone(preview.clone(), autoexposure_ev);
+        let lut = crate::lab_scan::lut::LabExposureLut::for_pipeline(self);
+        let stops = crate::lab_scan::to_stops_image(&filmed, Some(&lut));
+        crate::lab_scan::meter::LabMeter::from_stops_image(&stops, kind.is_bw())
+    }
+
+    /// The lab-scanner meter for `image`, metered on `metering_preview` or a downscaled copy of `image`.
+    pub fn frame_lab_meter(&self, image: &ImageBuf, autoexposure_ev: f64) -> std::sync::Arc<crate::lab_scan::meter::LabMeter> {
+        let preview = match &self.metering_preview {
+            Some(p) => p.clone(),
+            None => stages::filming::metering_preview(image),
+        };
+        std::sync::Arc::new(self.meter_lab_scan(&preview, autoexposure_ev))
+    }
+
+    /// Qlick Lab: the photograph the dodges and burns that keep to edges follow, from the whole frame as it comes
+    /// in; none when no mask keeps to edges, or for a part of the frame alone (the strokes are then drawn as painted).
+    fn edge_guide(&self, image: &ImageBuf) -> Option<crate::dodge_burn::EdgeGuide> {
+        if !self.params.dodge_burn.follows_edges() || self.window_frame.is_some() {
+            return None;
+        }
+        crate::dodge_burn::EdgeGuide::of(image)
+    }
+
     /// Resize the working image to the requested size, mirroring Python's
     /// `ResizingService.crop_and_rescale`: Image Size's Longest side, for the
     /// full frame since the pipeline doesn't know the crop, or the legacy
@@ -1445,6 +1561,17 @@ impl Pipeline {
         autoexposure_ev: f64,
         run: impl FnOnce(&spektrafilm_gpu::FilmChainParams<'_>) -> Option<T>,
     ) -> Result<Option<T>, String> {
+        // Qlick Lab: the lab scanner's pass (Negs 0.22.1). Its dodges and burns are the scan's light, which the
+        // GPU chain doesn't take: with them, the CPU scans.
+        let lab_scanning = self.lab_scanning();
+        if lab_scanning && !self.params.dodge_burn.is_identity() {
+            return Ok(None);
+        }
+        let owned_lab_scan = lab_scanning.then(|| {
+            let meter = self.frame_lab_meter(image, autoexposure_ev);
+            crate::lab_scan::OwnedLabScanGpu::build(self, &meter, image.width, image.height, None)
+        });
+        let edge_guide = self.edge_guide(image);
         // The front pass expects linear RGB. Decoded pixels aren't the
         // caller's, so they have no key.
         let decoded;
@@ -1796,7 +1923,7 @@ impl Pipeline {
         } else {
             &self.params.print_render.glare
         };
-        let glare = if glare_params.active && glare_params.percent > 0.0 {
+        let glare = if !lab_scanning && glare_params.active && glare_params.percent > 0.0 {
             let g = glare_params;
             // LogNormal parameters (same derivation as `compute_random_glare_amount`).
             let m = g.percent as f64;
@@ -1892,7 +2019,7 @@ impl Pipeline {
             };
 
         // Qlick Lab: the dodges and burns over the frame, this image's part of it.
-        let local_map = crate::dodge_burn::ExposureMap::build(&self.params.dodge_burn, frame_size.0, frame_size.1);
+        let local_map = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, frame_size.0, frame_size.1, edge_guide.as_ref());
         let print_local = local_map.as_ref().map(|map| spektrafilm_gpu::PrintLocalGpu {
             gain: &map.gain,
             contrast: &map.contrast,
@@ -1925,6 +2052,7 @@ impl Pipeline {
             scan_xyz_to_rgb: &scan_xyz_to_rgb,
             bw_xyz_remap: color_ref.xyz_remap(),
             scan_film: self.params.io.scan_film,
+            lab_scan: owned_lab_scan.as_ref().map(|l| l.as_gpu()),
             halation,
             dir_couplers,
             grain,

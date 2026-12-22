@@ -1157,7 +1157,7 @@ struct AdjustmentInspector: View {
         let timed = onPrint && model.isModified(PrintTone.printExposure)
         let toned = (prepToneControls + printToneControls).contains { InspectorEdits.isModified($0, model) }
         InkSection(title: "Tone", edited: timed || toned) {
-            if !scanning {
+            if !scanning && !model.paperIsScanner {
                 ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
                           selection: onPrint ? PrintTone.print : PrintTone.scene, changed: false,
                           help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
@@ -1219,6 +1219,20 @@ struct AdjustmentInspector: View {
             modules(.film, ruledFirst: (filmStock?.times.count ?? 0) > 1)
             moreLine(.film)
         }
+        // The film on the lab's scanner: its settings in place of the print's.
+        if model.paperIsScanner && !scanning {
+            ScannerSection(model: model)
+        } else {
+            printSection(scanning: scanning)
+        }
+        // The output colour space and its curve are chosen in Print (`PrintColourSection`).
+        InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
+            modules(.scan, ruledFirst: false)
+            moreLine(.scan)
+        }
+    }
+
+    @ViewBuilder private func printSection(scanning: Bool) -> some View {
         let scanSwitch = scanning || shows(section: .print)
         let paperStock = scanning ? nil : model.papers.first { $0.id == model.paper }
         let printTime = (paperStock?.times.count ?? 0) > 1
@@ -1233,11 +1247,6 @@ struct AdjustmentInspector: View {
             if scanning { HintText("Printing and the paper are skipped while scanning film directly.") }
             modules(.print, ruledFirst: scanSwitch || printTime, skipped: scanning)
             if !scanning { moreLine(.print, loose: ["Scan film directly"]) }
-        }
-        // The output colour space and its curve are chosen in Print (`PrintColourSection`).
-        InkSection(title: "Scan & Color", edited: InspectorEdits.count(.scan, model) > 0) {
-            modules(.scan, ruledFirst: false)
-            moreLine(.scan)
         }
     }
 

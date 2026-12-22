@@ -601,7 +601,8 @@ mod tests {
     /// setting and renders with the same default.
     /// Qlick Lab's own: a preset (a Python file) can't hold colourless grain or
     /// no film, so applying one sets the film's grain and the film back.
-    const QLICK_DEFAULTS: [&str; 15] = [
+    const QLICK_DEFAULTS: [&str; 16] = [
+        "lab_scan",
         "film_render.grain.monochrome",
         "film_render.halation.highlights_only",
         "film_render.halation.threshold_ev",

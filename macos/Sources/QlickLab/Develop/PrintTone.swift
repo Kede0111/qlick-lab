@@ -21,7 +21,7 @@ enum PrintTone {
 
     /// Tone shows the print: asked for, and there is one (a film scanned as it is has no paper).
     @MainActor static func onPrint(_ model: EditorModel) -> Bool {
-        model.value(mode).string == print && !model.value("io.scan_film").bool
+        model.value(mode).string == print && !model.value("io.scan_film").bool && !model.paperIsScanner
     }
 
     static func stops(ofMultiplier value: Double) -> Double { value > 0 ? log2(value) : 0 }

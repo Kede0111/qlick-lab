@@ -458,6 +458,8 @@ import UserNotifications
     var paperGroups: [StockGroup] { StockGroup.papers(listedPapers) }
     var filmName: String { films.first { $0.id == film }?.name ?? film }
     var paperName: String { papers.first { $0.id == paper }?.name ?? paper }
+    /// The film goes to the lab's scanner in place of a paper.
+    var paperIsScanner: Bool { papers.first { $0.id == paper }?.scanner ?? false }
     var canSave: Bool { previewCurrent && image != nil && !rendering && !saving && !cropping && !showsHalationMask && !imageIsMask }
     /// The frame shown was developed as Halation's mask: never kept as a thumbnail, a kept develop or a file.
     @ObservationIgnored var imageIsMask = false

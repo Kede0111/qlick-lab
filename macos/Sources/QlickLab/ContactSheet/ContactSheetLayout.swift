@@ -75,8 +75,15 @@ struct ContactSheetLayout: Equatable, Sendable {
         let h = (w * 2 / 3).rounded()
         frame = CGSize(width: w.rounded(), height: h)
         switch style {
+        case .classic where showsFilm:
+            // A 35 mm strip as it is: 35 mm wide, the 24 mm frame between two edges of 5.5 mm that hold the
+            // perforations and, outside them, the edge print.
+            perforation = h * 5.5 / 24
+            numberBand = 0
+            printBand = 0
+            gap = max((h * 0.2).rounded(), 14) + (self.namesUnder ? Self.nameBand(h) : 0)
         case .classic:
-            perforation = showsFilm ? (h * 0.15).rounded() : 0
+            perforation = 0
             numberBand = max((h * 0.125).rounded(), 12)
             printBand = showsNames && !self.namesUnder ? max((h * 0.115).rounded(), 11) : (h * 0.05).rounded()
             gap = max((h * 0.2).rounded(), 14) + (self.namesUnder ? Self.nameBand(h) : 0)
@@ -164,9 +171,29 @@ struct ContactSheetLayout: Equatable, Sendable {
 
     // MARK: Perforations
 
+    /// A millimetre of the film, on the sheet.
+    var millimetre: CGFloat { frame.width / 36 }
+
+    /// Kodak Standard perforations: along the film, across it, their corners' radius, and from the film's edge, in mm.
+    static let perforationMM = (along: 1.981, across: 2.794, corner: 0.51, edge: 2.01)
+
     /// The perforations of a strip's top or bottom row: eight to a frame, as on 135 film.
     func perforations(strip: CGRect, top: Bool) -> [CGRect] {
         guard perforation > 0 else { return [] }
+        if style == .classic {
+            // Every 4.75 mm, at a Kodak Standard perforation's size, lined up on the frames as a camera's sprocket does.
+            let mm = millimetre, k = Self.perforationMM
+            let size = CGSize(width: k.along * mm, height: k.across * mm)
+            let y = top ? strip.minY + k.edge * mm : strip.maxY - (k.edge + k.across) * mm
+            let step = pitch / 8, first = strip.minX + lead - mm + (step - size.width) / 2
+            var x = first - (((first - strip.minX) / step).rounded(.down)) * step
+            var holes: [CGRect] = []
+            while x + size.width <= strip.maxX {
+                if x >= strip.minX { holes.append(CGRect(x: x, y: y, width: size.width, height: size.height)) }
+                x += step
+            }
+            return holes
+        }
         let step = pitch / 8
         let size = CGSize(width: (step * 0.56).rounded(), height: (perforation * 0.52).rounded())
         let y = top ? strip.minY + (perforation - size.height) / 2 : strip.maxY - perforation + (perforation - size.height) / 2

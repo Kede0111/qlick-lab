@@ -356,7 +356,7 @@ struct StockPicker: View {
             }
             Rectangle().fill(Color.white.opacity(0.07)).frame(height: 1).padding(.horizontal, 12)
             HStack(spacing: 0) {
-                PickerRow(model: model, paper: true, caption: "Printed on", name: scanning ? "No paper: the film is scanned" : model.paperName,
+                PickerRow(model: model, paper: true, caption: model.paperIsScanner && !scanning ? "Scanned on" : "Printed on", name: scanning ? "No paper: the film is scanned" : model.paperName,
                           detail: nil, opens: !scanning, canister: nil)
                 Button { model.toggle("io.scan_film").wrappedValue.toggle() } label: {
                     Image(systemName: scanning ? "doc.badge.plus" : "xmark.circle")

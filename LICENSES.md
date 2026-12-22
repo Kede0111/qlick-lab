@@ -34,6 +34,7 @@ Main changes from Negs 0.15.0:
 | **spektrafilm-rs**: Rust port | © turbasvin | GPL-3.0 | `crates/` | modified through Negs and Qlick Lab |
 | **spektrafilm**: spectral model | © Andrea Volpato | GPL-3.0 | algorithms ported in `crates/` | none |
 | Mathematics ported from numpy, scipy, scikit-image, colour-science | their authors | BSD-3-Clause | `crates/spektrafilm-math` | none |
+| Lab scanner (Frontier scan: Status M reading, meter, HyperTone, look, operator keys, GPU pass), from Negs 0.22.1 | © 2026 Noah Haasis | GPL-3.0-only | `crates/spektrafilm-core/src/lab_scan/`, `crates/spektrafilm-shaders/wgsl/lab_scan.wgsl` | chosen as a paper; grey axis filmed by the lab's pipeline; no colour noise reduction; slides keep the plain scan; settings panel the lab's own |
 | Lens corrections ported from darktable | darktable contributors | GPL-3.0-or-later | `crates/spektrafilm-io` | none |
 | Auto Straighten (segments, vanishing points, horizon), ported from **LightCraft** | © 2026 ArtCraft Team and the LightCraft contributors | MIT or Apache-2.0 (MIT chosen; notice below) | `crates/spektrafilm-io/src/straighten.rs` | ported from Rust to Rust: own picture type and blur, cue reported |
 | **rawler** 0.8.0 (RAW decoding), patched copy | dnglab | LGPL-2.1 | `vendor/rawler` (`vendor/README.md` lists the patches) | none by Qlick Lab |
@@ -48,6 +49,8 @@ Main changes from Negs 0.15.0:
 | Default spectral upsampling table (Hanatos 2025) | Johannes Hanika (hanatos, vkdt) | distributed with spektrafilm | `data/luts` | none |
 | 29 profiles adapted from Fotufilm | MUAStudio Inc. | CC BY-SA 4.0 ([text](data/FOTUFILM_LICENSE.txt)) | `data/profiles` | none by Qlick Lab |
 | Tri-X 400 (D-76) and Ilford Multigrade RC profiles | Negs, from Kodak's and Ilford's data sheets | as Negs | `data/profiles`, `data/profile-sources` | none |
+| Frontier colour table (`frontier_350_rec709.bin`) | NegPy (`frontier.npz`), through Negs 0.22.1 | GPL-3.0 | `data/scanners` | none |
+| Status M densitometry (ISO 5-3), transcribed | ctruett/negs | GPL-3.0 | `data/scanners/status_m.json` | none |
 | 35 mm border textures and edge prints | romnn (MIT base) and Negs | MIT ([text](data/borders/LICENSE-film-borders)) | `data/borders` | none |
 
 Qlick Lab **adds no film profile** and doesn't invent any. The film library shows the profiles above, with their own

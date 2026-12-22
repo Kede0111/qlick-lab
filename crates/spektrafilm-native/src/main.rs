@@ -157,6 +157,13 @@ enum Command {
         masks: Vec<spektrafilm_core::dodge_burn::Mask>,
         #[serde(default)]
         selected: Option<usize>,
+        /// The photograph, for masks that keep to its edges.
+        #[serde(default)]
+        input: Option<PathBuf>,
+        #[serde(default)]
+        source_generation: u64,
+        #[serde(default)]
+        params: Option<RuntimeParams>,
         width: u32,
         height: u32,
         output: PathBuf,
@@ -685,6 +692,10 @@ fn catalog(data: &Path) -> Result<Value> {
         stocks.push(path.file_stem().unwrap().to_string_lossy().into_owned());
     }
     let mut catalog = spektrafilm_core::catalog::catalog(data, stocks)?;
+    // Qlick Lab: the Frontier scan, chosen as a paper is.
+    if let Some(profiles) = catalog["profiles"].as_array_mut() {
+        profiles.push(spektrafilm_core::lab_scan::catalog_entry());
+    }
     ensure!(
         !catalog["profiles"].as_array().is_some_and(Vec::is_empty),
         "No profiles found in {}",
@@ -1410,9 +1421,17 @@ impl Session {
                 let offset = spektrafilm_core::heal::find_source(image, &heal, variant);
                 Ok(json!({"offset": offset}))
             }
-            Command::MaskCoverage { masks, selected, width, height, output } => {
+            Command::MaskCoverage { masks, selected, input, source_generation, params, width, height, output } => {
                 ensure!(width > 0 && height > 0, "Invalid frame");
-                let (w, h, cover) = spektrafilm_core::dodge_burn::coverage(&masks, selected, width, height, 768);
+                let follows = masks.iter().any(|m| m.keep_to_edges);
+                let guide = match (follows, input, params) {
+                    (true, Some(input), Some(params)) => self
+                        .spotting_source(&input, source_generation, &params)
+                        .ok()
+                        .and_then(spektrafilm_core::dodge_burn::EdgeGuide::of),
+                    _ => None,
+                };
+                let (w, h, cover) = spektrafilm_core::dodge_burn::coverage_guided(&masks, selected, width, height, 768, guide.as_ref());
                 let bytes: Vec<u8> = cover.iter().map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8).collect();
                 std::fs::write(&output, bytes).with_context(|| format!("writing {}", output.display()))?;
                 Ok(json!({"width": w, "height": h}))
@@ -2046,9 +2065,11 @@ fn write_display(
 
 /// A calibrated pipeline for `film` printed on `paper` (or scanned).
 fn build_pipeline(data: &Path, film: &str, paper: &str, params: &RuntimeParams) -> Result<Pipeline> {
+    let mut params = params.clone();
+    spektrafilm_core::lab_scan::choose(paper, &mut params);
     let film_profile = profile::load_profile_by_name(data, film)?;
     let print_profile = profile::load_profile_by_name(data, if params.io.scan_film { film } else { paper })?;
-    Pipeline::new_with_spectral(film_profile, print_profile, params.clone(), data).map_err(anyhow::Error::msg)
+    Pipeline::new_with_spectral(film_profile, print_profile, params, data).map_err(anyhow::Error::msg)
 }
 
 /// The source at `dimensions`. A resampled copy is kept until the source or

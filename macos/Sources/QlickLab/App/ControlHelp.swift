@@ -146,6 +146,11 @@ enum ControlHelp {
 
         // Enlarger
         "enlarger.print_exposure": "The enlarger’s exposure time. Higher prints darker.",
+        "lab_scan.contrast": "Soft to hard, a step at a time.",
+        "lab_scan.midtone_contrast": "Contrast around mid-grey; blacks and whites stay.",
+        "lab_scan.highlights": "The shoulder: soft keeps more in the brightest parts.",
+        "lab_scan.shadows": "The toe: soft keeps more in the darkest parts.",
+        "lab_scan.hypertone": "Takes back some of the frame's large-scale contrast.",
         "enlarger.m_filter_shift": "Magenta filtration, in CC units. More makes the print greener.",
         "enlarger.y_filter_shift": "Yellow filtration, in CC units. More makes the print bluer.",
         "enlarger.print_exposure_compensation": "Prints every negative to the same mid-grey, whatever its exposure.",

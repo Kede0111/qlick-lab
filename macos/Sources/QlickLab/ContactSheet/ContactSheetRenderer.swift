@@ -54,10 +54,11 @@ struct SheetPalette {
     var rejectedOpacity: CGFloat
 
     private static func gray(_ white: CGFloat, _ alpha: CGFloat = 1) -> CGColor { CGColor(gray: white, alpha: alpha) }
+    private static func rgb(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: 1) }
     static let pencilRed = CGColor(colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!, components: [Theme.P3.accent.0, Theme.P3.accent.1, Theme.P3.accent.2, 1])!
 
     /// The dark sheet: strips lying on black card, as the lab is lit.
-    static let dark = SheetPalette(sheet: gray(0.058), film: gray(0), hole: gray(0.135), filmEdge: gray(1, 0.07),
+    static let dark = SheetPalette(sheet: rgb(0.043, 0.039, 0.035), film: rgb(0.106, 0.098, 0.090), hole: rgb(0.02, 0.02, 0.02), filmEdge: gray(1, 0.05),
                                    ink: gray(0.9, 0.86), inkDim: gray(0.62, 0.7), writing: gray(0.94), writingDim: gray(0.55),
                                    blank: gray(0.07), pencil: pencilRed, cursor: gray(1), rejectedOpacity: 0.36)
     /// A light box under the strips.
@@ -65,13 +66,34 @@ struct SheetPalette {
                                          ink: gray(0.92, 0.88), inkDim: gray(0.66, 0.75), writing: gray(0.1), writingDim: gray(0.42),
                                          blank: gray(0.08), pencil: pencilRed, cursor: gray(0.05), rejectedOpacity: 0.36)
     /// Printed on white paper: the strips stay black, as a contact print's are.
-    static let paper = SheetPalette(sheet: gray(1), film: gray(0), hole: gray(1), filmEdge: gray(0, 0),
+    static let paper = SheetPalette(sheet: gray(1), film: rgb(0.106, 0.098, 0.090), hole: rgb(0.02, 0.02, 0.02), filmEdge: gray(0, 0),
                                     ink: gray(1, 0.9), inkDim: gray(0.78, 0.9), writing: gray(0.08), writingDim: gray(0.4),
                                     blank: gray(0.1), pencil: pencilRed, cursor: gray(0), rejectedOpacity: 0.45)
     /// Printed as a black sheet, edge to edge.
-    static let blackPaper = SheetPalette(sheet: gray(0.04), film: gray(0), hole: gray(0.17), filmEdge: gray(1, 0.1),
+    static let blackPaper = SheetPalette(sheet: rgb(0.043, 0.039, 0.035), film: rgb(0.106, 0.098, 0.090), hole: rgb(0.02, 0.02, 0.02), filmEdge: gray(1, 0.06),
                                          ink: gray(0.92, 0.9), inkDim: gray(0.7, 0.8), writing: gray(0.95), writingDim: gray(0.62),
                                          blank: gray(0.09), pencil: pencilRed, cursor: gray(1), rejectedOpacity: 0.45)
+}
+
+/// How the edge print of a film reads on its contact print: amber on colour negative, near white on black and
+/// white, straw on slide film.
+enum EdgeInk {
+    case negative, blackAndWhite, slide
+
+    var color: CGColor {
+        switch self {
+        case .negative: CGColor(srgbRed: 0.788, green: 0.541, blue: 0.271, alpha: 1)
+        case .blackAndWhite: CGColor(srgbRed: 0.902, green: 0.886, blue: 0.847, alpha: 1)
+        case .slide: CGColor(srgbRed: 0.851, green: 0.761, blue: 0.494, alpha: 1)
+        }
+    }
+
+    /// The ink of the film a Roll names, by its stock; colour negative when the name is no stock's.
+    static func of(film: String, stocks: [Stock]) -> EdgeInk {
+        let name = film.lowercased()
+        guard !name.isEmpty, let stock = stocks.first(where: { $0.name.lowercased() == name || $0.id.lowercased() == name }) else { return .negative }
+        return stock.bw ? .blackAndWhite : stock.positive ? .slide : .negative
+    }
 }
 
 /// The edge-print face: Rajdhani Bold, the face of QLab's focal lengths (bundled, OFL), else the system's.
@@ -119,6 +141,7 @@ struct ContactSheetRenderer {
     var showsMarks = true
     /// Printed in the upper band every few frames, as a stock's name is on film.
     var edgeLabel = ""
+    var edgeInk = EdgeInk.negative
 
     // MARK: Sheet and film
 
@@ -154,7 +177,7 @@ struct ContactSheetRenderer {
         context.setFillColor(palette.film)
         context.fill(strip)
         context.setFillColor(palette.hole)
-        let radius = max(layout.perforation * 0.09, 0.8)
+        let radius = layout.style == .classic ? ContactSheetLayout.perforationMM.corner * layout.millimetre : max(layout.perforation * 0.09, 0.8)
         for top in [true, false] {
             for hole in layout.perforations(strip: strip, top: top) {
                 context.addPath(CGPath(roundedRect: hole, cornerWidth: radius, cornerHeight: radius, transform: nil))
@@ -260,11 +283,49 @@ struct ContactSheetRenderer {
         context.restoreGState()
     }
 
+    /// The edge print of a 35 mm strip, outside the perforations as the film carries it: along the top, the frame's
+    /// number and the stock's name; along the bottom, the file's name where a still film has its DX code, the frame's
+    /// number by its arrow (▸12A) and the stars.
+    private func drawFilmEdge(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect) {
+        let mm = layout.millimetre, u = window.minX - mm
+        let strip = layout.strip(layout.row(of: index))
+        let ink = edgeInk.color
+        let top = strip.minY + 1.62 * mm, bottom = strip.maxY - 0.45 * mm
+        let edge = SheetFonts.edge(1.75 * mm / 1.12), small = SheetFonts.edge(1.5 * mm / 1.12)
+        if showsNumbers {
+            Self.draw(content.number, font: edge, color: ink, at: CGPoint(x: u + 1.3 * mm, y: top), tracking: 0.105 * mm, in: context)
+            Self.draw(content.number + "A", font: small, color: ink, at: CGPoint(x: u + 22.1 * mm, y: bottom), tracking: 0.09 * mm, in: context)
+            let arrow = CGMutablePath()
+            let ay = bottom - 0.83 * mm
+            arrow.move(to: CGPoint(x: u + 21.3 * mm, y: ay))
+            arrow.addLine(to: CGPoint(x: u + 21.92 * mm, y: ay + 0.36 * mm))
+            arrow.addLine(to: CGPoint(x: u + 21.3 * mm, y: ay + 0.72 * mm))
+            arrow.closeSubpath()
+            context.setFillColor(ink)
+            context.addPath(arrow)
+            context.fillPath()
+        }
+        if !edgeLabel.isEmpty {
+            Self.draw(edgeLabel.uppercased(), font: edge, color: ink, at: CGPoint(x: u + 6.5 * mm, y: top), tracking: 0.105 * mm,
+                      maxWidth: 28 * mm, in: context)
+        }
+        if layout.showsNames && !layout.namesUnder {
+            Self.draw(Self.stem(content.name), font: small, color: ink, at: CGPoint(x: u + 1.3 * mm, y: bottom), tracking: 0.03 * mm,
+                      maxWidth: 18.9 * mm, in: context)
+        }
+        if content.rating > 0 {
+            Self.draw(String(repeating: "★", count: content.rating), font: SheetFonts.text(1.6 * mm), color: ink,
+                      at: CGPoint(x: u + 36.6 * mm, y: bottom), align: .right, in: context)
+        }
+    }
+
     private func drawEdgePrint(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect) {
         let h = layout.frame.height
         // Without the film the edge print is written on the sheet itself.
         let ink = layout.showsFilm ? palette.ink : palette.writing, inkDim = layout.showsFilm ? palette.inkDim : palette.writingDim
         switch layout.style {
+        case .classic where layout.showsFilm:
+            drawFilmEdge(context, index: index, content, window: window)
         case .classic, .compact:
             let compact = layout.style == .compact
             if showsNumbers {

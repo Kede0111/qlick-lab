@@ -167,6 +167,7 @@ struct SheetPagination: Equatable {
             let layout = pagination.layout(page)
             var renderer = ContactSheetRenderer(layout: layout, palette: palette, sidewaysVerticals: options.sidewaysVerticals,
                                                 edgeLabel: model.lab.current?.roll.film ?? "")
+            renderer.edgeInk = EdgeInk.of(film: renderer.edgeLabel, stocks: model.stocks)
             renderer.showsNumbers = options.numbers
             renderer.showsMarks = options.marks
             context.beginPDFPage(nil)

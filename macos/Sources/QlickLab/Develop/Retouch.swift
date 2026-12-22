@@ -85,10 +85,16 @@ struct LabMask: Codable, Equatable, Sendable {
     var height = 0.01
     var invert = false
     var enabled = true
+    /// A brushed mask's strokes keep to the tones they were painted over. Written only when on.
+    private var keepToEdges: Bool?
+    var keepsToEdges: Bool {
+        get { keepToEdges == true }
+        set { keepToEdges = newValue ? true : nil }
+    }
 
     init(kind: MaskShape) { self.kind = kind; stops = kind.startingStops }
 
-    enum CodingKeys: String, CodingKey { case kind, points, strokes, erase, eraseAt = "erase_at", eraseRadius = "erase_radius", strokeRadii = "stroke_radii", eraseRadii = "erase_radii", radius, radii, angle, stops, grade, height, invert, enabled }
+    enum CodingKeys: String, CodingKey { case kind, points, strokes, erase, eraseAt = "erase_at", eraseRadius = "erase_radius", strokeRadii = "stroke_radii", eraseRadii = "erase_radii", radius, radii, angle, stops, grade, height, invert, enabled, keepToEdges = "keep_to_edges" }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         kind = (try? c.decodeIfPresent(MaskShape.self, forKey: .kind)) ?? .card
@@ -107,6 +113,7 @@ struct LabMask: Codable, Equatable, Sendable {
         height = (try? c.decodeIfPresent(Double.self, forKey: .height)) ?? 0.01
         invert = (try? c.decodeIfPresent(Bool.self, forKey: .invert)) ?? false
         enabled = (try? c.decodeIfPresent(Bool.self, forKey: .enabled)) ?? true
+        keepsToEdges = (try? c.decodeIfPresent(Bool.self, forKey: .keepToEdges)) ?? false
     }
 
     var point: [CGPoint] {
@@ -303,6 +310,12 @@ extension EditorModel {
             "width": .number(Double(imageSize.width.rounded())), "height": .number(Double(imageSize.height.rounded())),
             "output": .string(file.path),
         ]
+        // Strokes that keep to edges follow the photograph's.
+        if let source, masks.contains(where: \.keepsToEdges) {
+            command["input"] = .string(source.path)
+            command["source_generation"] = .number(Double(sourceGeneration))
+            command["params"] = renderState.params
+        }
         if let selected { command["selected"] = .number(Double(selected)) }
         guard let (_, result) = try? await engine.request(command) else { return nil }
         let (width, height) = (Int(result["width"].double), Int(result["height"].double))
@@ -453,6 +466,9 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
         didSet { UserDefaults.standard.set(handSize, forKey: "qlick.handSize") }
     }
     /// The feather a new brushed mask starts with.
+    var handKeepsToEdges = UserDefaults.standard.bool(forKey: "qlick.handKeepsToEdges") {
+        didSet { UserDefaults.standard.set(handKeepsToEdges, forKey: "qlick.handKeepsToEdges") }
+    }
     var handFeather = UserDefaults.standard.object(forKey: "qlick.handFeather") as? Double ?? 0.02 {
         didSet { UserDefaults.standard.set(handFeather, forKey: "qlick.handFeather") }
     }
@@ -1302,6 +1318,7 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             } else {
                 mask.radius = handSize
                 mask.height = handFeather
+                mask.keepsToEdges = handKeepsToEdges
                 mask.addStroke([[p.x, p.y]], width: handSize)
                 model.setMasks(masks + [mask])
                 selectedMask = masks.count
@@ -1568,6 +1585,18 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
             }
         } else {
             handFeather = height
+        }
+    }
+
+    /// Whether the brush keeps to edges: the chosen brushed mask's, else what a new one starts with.
+    var brushKeepsToEdges: Bool {
+        if let model, let i = selectedMask, model.masks.indices.contains(i), model.masks[i].kind == .hand { return model.masks[i].keepsToEdges }
+        return handKeepsToEdges
+    }
+    func setBrushKeepsToEdges(_ on: Bool) {
+        handKeepsToEdges = on
+        if let model, let i = selectedMask, model.masks.indices.contains(i), model.masks[i].kind == .hand {
+            change(i, action: "Keep to Edges") { $0.keepsToEdges = on }
         }
     }
 
