@@ -129,6 +129,10 @@ struct TabEdit: Identifiable, Equatable {
         switch control {
         case .slider(let title, let path, let range, _):
             let value = model.value(path).double
+            if path == PrintTone.printExposure {
+                out.append(TabEdit(title: titled(title), value: PrintTone.words(ofMultiplier: value), target: .param(path)))
+                return
+            }
             out.append(TabEdit(title: titled(title), value: range.lowerBound < 0 ? signed(value) : number(value), target: .param(path)))
         case .toggle(let title, let path):
             out.append(TabEdit(title: titled(title), value: model.value(path).bool ? "On" : "Off", target: .param(path)))

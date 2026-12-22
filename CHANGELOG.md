@@ -15,6 +15,8 @@
 - **A lighter screen**: explanations are in the tooltips, the zoom is only under the photograph, the crop's angle only
   under its dial (click the figure to type it), and what the lab prepares in the background is one line. The film
   strip's names are clear of its scrollbar, quiet greys are easier to read, and figures are written the English way.
+- **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
+  same value, in the same stops.
 
 ## 0.2.5 — dodge and burn, spotting
 

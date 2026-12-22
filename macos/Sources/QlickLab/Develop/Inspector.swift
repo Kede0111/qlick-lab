@@ -306,6 +306,8 @@ struct AdjustmentControl: View {
             ChoiceRow(title: title, items: options.map { .option(optionTitle($0), tag: $0) }, selection: model.value(path).string,
                       changed: model.isModified(path), help: ControlHelp.text(path)) { model.set(path, .string($0)) }
                 .resettable(model, path)
+        case .slider(_, PrintTone.printExposure, _, _):
+            PrintExposureRow(model: model)
         case .slider(let title, let path, let range, let step):
             SliderRow(model: model, title: title, path: path, range: range, step: step)
         case .stockSlider(let title, let path, let index, let range, let step, let bwTitle):
@@ -344,8 +346,8 @@ struct AdjustmentControl: View {
     }
 }
 
-/// Tone on the print's first rows: Auto, which meters the negative and sets the grade and the time as a printer
-/// does before the first strip, then Print Exposure, the enlarger's time in stops.
+/// Tone on the print's first row: Auto, which meters the negative and sets the grade and the time as a printer does
+/// before the first strip.
 struct PrintToneHead: View {
     let model: EditorModel
 
@@ -369,11 +371,18 @@ struct PrintToneHead: View {
         }
         .padding(.horizontal, Theme.Size.gutter)
         .padding(.vertical, 4)
+    }
+}
+
+/// The enlarger's time in stops: Tone's, the lab's one control for the print's exposure, and Enlarger's, which follows it.
+struct PrintExposureRow: View {
+    let model: EditorModel
+
+    var body: some View {
         let path = PrintTone.printExposure
-        LabeledSlider(title: "Print Exposure",
-                      value: Binding(get: { PrintTone.stops(ofMultiplier: model.value(path).double) },
-                                     set: { model.set(path, .number((PrintTone.multiplier(ofStops: EditorModel.snap($0, to: PrintTone.stopsRange, step: 0.05)) * 1000).rounded() / 1000)) }),
-                      range: PrintTone.stopsRange, step: 0.05, defaultValue: PrintTone.stops(ofMultiplier: model.defaults[path].double),
+        LabeledSlider(title: "Print exposure",
+                      value: Binding(get: { model.printStops }, set: { model.setPrintStops($0) }),
+                      range: PrintTone.stopsRange, step: PrintTone.stopsStep, defaultValue: PrintTone.stops(ofMultiplier: model.defaults[path].double),
                       modified: model.isModified(path), reset: { model.resetValue(path) },
                       editing: { $0 ? model.beginInteraction() : model.endInteraction() },
                       help: PrintTone.printExposureHelp)
@@ -1148,16 +1157,17 @@ struct AdjustmentInspector: View {
 
     /// Tone, on the scene before the film or on the print after it. Both apply; the switch picks which one shows.
     @ViewBuilder private var toneSection: some View {
-        let scanning = model.value("io.scan_film").bool
         let onPrint = PrintTone.onPrint(model)
         let scene = prepToneControls.filter { control in
             allControls || !prepAdvancedTonePaths.contains(control.id) || InspectorEdits.isModified(control, model)
         }
         let shown = onPrint ? printToneControls + prepToneControls.filter { $0.id.hasPrefix("post.") } : scene
-        let timed = onPrint && model.isModified(PrintTone.printExposure)
+        let timed = model.printsOnPaper && model.isModified(PrintTone.printExposure)
         let toned = (prepToneControls + printToneControls).contains { InspectorEdits.isModified($0, model) }
         InkSection(title: "Tone", edited: timed || toned) {
-            if !scanning && !model.paperIsScanner {
+            if model.printsOnPaper {
+                // The print's exposure, in one place whichever side Tone is on.
+                PrintExposureRow(model: model)
                 ChoiceRow(title: "Tone on", items: [.option("Scene", tag: PrintTone.scene), .option("Print", tag: PrintTone.print)],
                           selection: onPrint ? PrintTone.print : PrintTone.scene, changed: false,
                           help: ControlHelp.text(PrintTone.mode)) { model.set(PrintTone.mode, .string($0)) }
@@ -1336,6 +1346,8 @@ struct AdjustmentInspector: View {
     private func summary(_ group: AdjustmentGroup) -> String? {
         for control in group.controls {
             switch control {
+            case .slider(_, PrintTone.printExposure, _, _):
+                return PrintTone.words(ofMultiplier: model.value(PrintTone.printExposure).double)
             case .slider(_, let path, _, let step):
                 return model.value(path).double.formatted(.number.locale(.lab).precision(.fractionLength(0...LabeledSlider.decimals(step))))
             case .stockSlider(_, let path, let index, let range, let step, _):

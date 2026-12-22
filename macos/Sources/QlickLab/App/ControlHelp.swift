@@ -145,7 +145,7 @@ enum ControlHelp {
         "film_render.base.yellow": "Adds or removes yellow in the film base. 1 is neutral.",
 
         // Enlarger
-        "enlarger.print_exposure": "The enlarger’s exposure time. Higher prints darker.",
+        "enlarger.print_exposure": PrintTone.printExposureHelp,
         "lab_scan.contrast": "Soft to hard, a step at a time.",
         "lab_scan.midtone_contrast": "Contrast around mid-grey; blacks and whites stay.",
         "lab_scan.highlights": "The shoulder: soft keeps more in the brightest parts.",

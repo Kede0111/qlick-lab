@@ -258,6 +258,7 @@ struct ToneGraphView: View {
     private var label: String? {
         guard let active = drag?.handle ?? hovered else { return nil }
         let value = model.value(active.path).double
+        if active == .middle { return "\(active.title) \(PrintTone.words(ofMultiplier: value))" }
         return "\(active.title) \(value.formatted(.number.locale(.lab).precision(.fractionLength(2))))"
     }
 
@@ -357,7 +358,8 @@ struct ToneGraphView: View {
             // Paper exposure 0 under the pointer: new = base · 10^(−paper(t)).
             let t = stops(value.location.x, size)
             let p = ToneCurveData.interpolate(paper, at: ToneCurveData.index(ofIncreasing: base.stops, t))
-            set(ToneGraphPaths.printExposure, base.controls.printExposure * pow(10, -p), range: ToneGraphPaths.exposureRange)
+            let time = base.controls.printExposure * pow(10, -p)
+            if time.isFinite, time > 0 { model.setPrintStops(PrintTone.stops(ofMultiplier: time)) }
         case .shadows, .highlights, .curve:
             // The tone on the base curve that already has the pointer's
             // brightness; the scale is its paper exposure over the handle's.
