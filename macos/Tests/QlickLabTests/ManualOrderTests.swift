@@ -104,4 +104,14 @@ import XCTest
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
         XCTAssertEqual(store.frames(of: .roll(roll.id, box: box.id)), paths.dropFirst(10).reversed() + paths.prefix(10))
     }
+
+    func testVerticalStripsTakeADropAboveOrBelowAFrame() {
+        let frames = [CGRect(x: 0, y: 0, width: 100, height: 150), CGRect(x: 0, y: 160, width: 100, height: 150), CGRect(x: 200, y: 0, width: 100, height: 150)]
+        XCTAssertEqual(ManualOrder.slot(frames, at: CGPoint(x: 90, y: 20), down: true), 0)
+        XCTAssertEqual(ManualOrder.slot(frames, at: CGPoint(x: 10, y: 140), down: true), 1)
+        XCTAssertEqual(ManualOrder.slot(frames, at: CGPoint(x: 210, y: 10), down: true), 2)
+        let bar = ManualOrder.bar(frames, slot: 1, gap: 10, down: true)
+        XCTAssertEqual(bar?.midY ?? 0, 155, accuracy: 0.01)
+        XCTAssertEqual(bar?.width, 100)
+    }
 }

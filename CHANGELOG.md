@@ -20,6 +20,8 @@
   Preview has no key. The other keys, and those you changed, stay the same. One word for each thing: a Version, Reset
   Edits, Remove (out of the catalogue), Delete (off the disk).
 - **Small crosses** mark the corners of the photograph, in place of the dashes.
+- **Vertical strips**: on the contact sheet and in Print, the strips can run from top to bottom, for photographs taken
+  upright. They read down one strip, then down the next, and the arrows follow. Names under the frame are back on the film.
 - **In a small window**: the film strip and the histogram fold by themselves and leave the room to the settings (⌥⌘F, or a
   click on Histogram, opens them), and the bars close up instead of being cut, in every room.
 - **Import in three blocks**, From, To and With, what is rarely changed folded with its value in sight. The foot counts what is

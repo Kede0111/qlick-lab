@@ -23,10 +23,16 @@ struct ContactSheetLayout: Equatable, Sendable {
     let namesUnder: Bool
     /// The film under the frames: its base and perforations.
     let showsFilm: Bool
+    /// The strips run from top to bottom, side by side, as when the photographs are upright: the film turned a quarter
+    /// clockwise, its frames upright, read down one strip and then down the next. `columns` is then the frames of a
+    /// strip, and a sheet with more strips than fit side by side goes on in another row of them underneath.
+    let runsDown: Bool
+    /// Strips side by side, when they run down; one otherwise.
+    let across: Int
 
-    /// From one frame's left edge to the next.
+    /// From one frame's leading edge to the next, along the film.
     let pitch: CGFloat
-    /// Film left of the first frame and right of the last.
+    /// Film before the first frame and after the last.
     let lead: CGFloat
     /// A row of perforations.
     let perforation: CGFloat
@@ -40,14 +46,17 @@ struct ContactSheetLayout: Equatable, Sendable {
     let margin: CGFloat
 
     init(style: Style, count: Int, width: CGFloat, frameWidth: CGFloat, header: CGFloat = 0, showsNames: Bool = true, columns fixed: Int? = nil, margin: CGFloat? = nil,
-         showsFilm: Bool = true, namesUnder: Bool = false) {
+         showsFilm: Bool = true, namesUnder: Bool = false, runsDown down: Bool = false, length: CGFloat? = nil, across fixedAcross: Int? = nil) {
         self.style = style == .grid ? .detail : style
         self.showsFilm = showsFilm
         self.count = max(count, 0)
         self.width = max(width, 1)
         self.header = header
         self.showsNames = showsNames
-        self.namesUnder = showsNames && namesUnder && (style == .classic || style == .compact)
+        let under = showsNames && namesUnder && (style == .classic || style == .compact)
+        self.namesUnder = under
+        let down = down && (style == .classic || style == .compact)
+        runsDown = down
         var w = max(frameWidth, 24)
         let m = margin ?? (style == .compact ? 14 : 26)
         self.margin = m
@@ -59,7 +68,31 @@ struct ContactSheetLayout: Equatable, Sendable {
         }
         var (pitch, lead) = metrics(w)
         let inner = self.width - 2 * m
-        if let fixed {
+        if down {
+            // Without the film, a frame's number and name are written over and under it: they're part of its pitch.
+            func along(_ w: CGFloat) -> (pitch: CGFloat, lead: CGFloat) {
+                guard !showsFilm else { return metrics(w) }
+                let bands = Self.bands(style: style, short: (w * 2 / 3).rounded(), film: false, names: showsNames, under: under)
+                return (w + bands.number + bands.print + (under ? Self.nameBand((w * 2 / 3).rounded()) : 0) + max(w * 0.04, 6), 0)
+            }
+            if let fixed {
+                columns = max(fixed, 1)
+                // A printed page: the strip fills its height, as a lying one fills its width.
+                if let length {
+                    var low: CGFloat = 8, high = max(length, 16)
+                    for _ in 0..<40 {
+                        let middle = (low + high) / 2, (pitch, lead) = along(middle)
+                        if CGFloat(columns) * pitch - (showsFilm ? pitch - middle : 0) + 2 * lead <= length { low = middle } else { high = middle }
+                    }
+                    w = low
+                }
+            } else {
+                // As many as the view shows whole, so a strip is read without scrolling; never more than the six it's cut to.
+                let (pitch, lead) = along(w)
+                columns = min(max(Int((((length ?? .infinity) - 2 * lead + pitch - w) / pitch).rounded(.down).clamped(to: 0...6)), 3), 6)
+            }
+            (pitch, lead) = along(w)
+        } else if let fixed {
             // A printed page: so many columns fill the width exactly.
             columns = max(fixed, 1)
             let unit = style == .detail ? (CGFloat(columns) + CGFloat(columns - 1) * 0.09) : (CGFloat(columns) * 38 / 36 + 0.14 - 2.0 / 36)
@@ -73,45 +106,68 @@ struct ContactSheetLayout: Equatable, Sendable {
         self.pitch = pitch
         self.lead = lead
         let h = (w * 2 / 3).rounded()
-        frame = CGSize(width: w.rounded(), height: h)
+        frame = down ? CGSize(width: h, height: w.rounded()) : CGSize(width: w.rounded(), height: h)
+        let bands = Self.bands(style: style, short: h, film: showsFilm, names: showsNames, under: under)
+        numberBand = bands.number
+        printBand = bands.print
         switch style {
-        case .classic where showsFilm:
+        case .classic, .compact:
             // A 35 mm strip as it is: 35 mm wide, the 24 mm frame between two edges of 5.5 mm that hold the
             // perforations and, outside them, the edge print.
-            perforation = h * 5.5 / 24
-            numberBand = 0
-            printBand = 0
-            gap = max((h * 0.2).rounded(), 14) + (self.namesUnder ? Self.nameBand(h) : 0)
-        case .classic:
-            perforation = 0
-            numberBand = max((h * 0.125).rounded(), 12)
-            printBand = showsNames && !self.namesUnder ? max((h * 0.115).rounded(), 11) : (h * 0.05).rounded()
-            gap = max((h * 0.2).rounded(), 14) + (self.namesUnder ? Self.nameBand(h) : 0)
-        case .compact:
-            perforation = showsFilm ? (h * 0.12).rounded() : 0
-            numberBand = max((h * 0.115).rounded(), 10)
-            printBand = (h * 0.03).rounded()
-            gap = 3 + (self.namesUnder ? Self.nameBand(h) : 0)
+            perforation = !showsFilm ? 0 : style == .classic ? h * 5.5 / 24 : (h * 0.12).rounded()
+            // Without the film, strips that run down have their names in the pitch, not beside them.
+            gap = (style == .classic ? max((h * 0.2).rounded(), 14) : showsFilm || !down ? 3 : 8) + (under && (showsFilm || !down) ? Self.nameBand(h) : 0)
         case .detail, .grid:
             perforation = 0
-            numberBand = 0
-            printBand = 50
             gap = 16
+        }
+        let strip = 2 * perforation + (showsFilm ? numberBand + printBand : 0) + h
+        across = !down ? 1 : fixedAcross ?? max(Int(((inner + gap) / (strip + gap)).rounded(.down)), 1)
+    }
+
+    /// The bands over and under a frame, for its number and its name, where there is no film edge to print them on.
+    private static func bands(style: Style, short h: CGFloat, film: Bool, names: Bool, under: Bool) -> (number: CGFloat, print: CGFloat) {
+        switch style {
+        case .classic where film: (0, 0)
+        case .classic: (max((h * 0.125).rounded(), 12), names && !under ? max((h * 0.115).rounded(), 11) : (h * 0.05).rounded())
+        case .compact: (max((h * 0.115).rounded(), 10), (h * 0.03).rounded())
+        case .detail, .grid: (0, 50)
         }
     }
 
     /// The line a name takes under a strip's frame.
     static func nameBand(_ frameHeight: CGFloat) -> CGFloat { max((frameHeight * 0.12).rounded(), 13) }
 
+    /// The strips the frames are cut into, in reading order.
     var rows: Int { count == 0 ? 0 : (count + columns - 1) / columns }
-    var stripHeight: CGFloat { 2 * perforation + numberBand + frame.height + printBand }
-    var rowPitch: CGFloat { stripHeight + gap }
-    /// The length of a full strip.
-    var stripLength: CGFloat { style == .detail ? CGFloat(columns) * pitch - (pitch - frame.width) : CGFloat(columns) * pitch - (pitch - frame.width) + 2 * lead }
+    /// A frame's long side, along the film.
+    var long: CGFloat { max(frame.width, frame.height) }
+    /// The film between two frames (or what separates them without it).
+    var between: CGFloat { pitch - (runsDown ? frame.height : frame.width) }
+    /// A strip from one edge of its film to the other.
+    var stripHeight: CGFloat { runsDown && !showsFilm ? frame.width : 2 * perforation + numberBand + min(frame.width, frame.height) + printBand }
+    /// From a row of strips to the next.
+    var rowPitch: CGFloat { runsDown ? length(columns) + max(gap, 22) : stripHeight + gap }
+    private var rowGap: CGFloat { runsDown ? max(gap, 22) : gap }
+    /// A strip of this many frames, from its first end to its last.
+    private func length(_ frames: Int) -> CGFloat {
+        if style == .detail { return CGFloat(columns) * pitch - between }
+        // Without the film, the last frame's own bands end the strip.
+        return CGFloat(frames) * pitch - (runsDown && !showsFilm ? max(long * 0.04, 6) : between) + 2 * lead
+    }
+    /// The width the strips cover: a full strip's length, or those side by side.
+    var stripLength: CGFloat { runsDown ? CGFloat(across) * (stripHeight + gap) - gap : length(columns) }
     /// Strips are centred on the sheet.
     var originX: CGFloat { max(((width - stripLength) / 2).rounded(), margin) }
     var top: CGFloat { margin + header }
-    var height: CGFloat { top + CGFloat(rows) * rowPitch - (rows > 0 ? gap : 0) + margin }
+    /// Rows of strips, one under the other.
+    private var lines: Int { (rows + across - 1) / across }
+    var height: CGFloat {
+        guard rows > 0 else { return top + margin }
+        // A single row of strips is as tall as its longest.
+        if runsDown, rows == 1 { return top + length(count) + margin }
+        return top + CGFloat(lines) * rowPitch - rowGap + margin
+    }
 
     func row(of index: Int) -> Int { index / columns }
     func column(of index: Int) -> Int { index % columns }
@@ -119,40 +175,60 @@ struct ContactSheetLayout: Equatable, Sendable {
 
     /// The strip of film (or, in the detailed view, the row's band) for a row. The last one is cut after its last frame.
     func strip(_ row: Int) -> CGRect {
-        let frames = frames(inRow: row).count
-        let length = style == .detail ? stripLength : CGFloat(frames) * pitch - (pitch - frame.width) + 2 * lead
+        let length = length(frames(inRow: row).count)
+        if runsDown {
+            return CGRect(x: originX + CGFloat(row % across) * (stripHeight + gap), y: top + CGFloat(row / across) * rowPitch, width: stripHeight, height: length)
+        }
         return CGRect(x: originX, y: top + CGFloat(row) * rowPitch, width: length, height: stripHeight)
     }
 
     /// A frame's picture window.
     func picture(_ index: Int) -> CGRect {
-        let row = row(of: index), column = column(of: index)
-        return CGRect(x: originX + lead + CGFloat(column) * pitch, y: top + CGFloat(row) * rowPitch + perforation + numberBand,
+        let row = row(of: index), column = CGFloat(column(of: index))
+        if runsDown {
+            // The film lies a quarter turn clockwise: its upper edge is on the right.
+            let x = originX + CGFloat(row % across) * (stripHeight + gap), y = top + CGFloat(row / across) * rowPitch + lead + column * pitch
+            return CGRect(x: showsFilm ? x + perforation + printBand : x, y: showsFilm ? y : y + numberBand, width: frame.width, height: frame.height)
+        }
+        return CGRect(x: originX + lead + column * pitch, y: top + CGFloat(row) * rowPitch + perforation + numberBand,
                       width: frame.width, height: frame.height)
     }
 
     /// Everything that is a frame's: its picture, the bands above and under it, and half the space to its neighbours.
     func cell(_ index: Int) -> CGRect {
-        let picture = picture(index), between = pitch - frame.width
+        let picture = picture(index)
+        if runsDown {
+            let strip = strip(row(of: index))
+            return CGRect(x: strip.minX - gap / 2, y: picture.minY - (showsFilm ? 0 : numberBand) - between / 2, width: stripHeight + gap, height: pitch)
+        }
         return CGRect(x: picture.minX - between / 2, y: top + CGFloat(row(of: index)) * rowPitch - gap / 2, width: pitch, height: rowPitch)
     }
 
     /// The frame whose picture is under `point`, with a little tolerance round it.
     func index(at point: CGPoint, slop: CGFloat = 3) -> Int? {
         guard count > 0, point.y >= top - slop else { return nil }
-        let row = Int(((point.y - top) / rowPitch).rounded(.down))
-        let column = Int(((point.x - originX - lead + (pitch - frame.width) / 2) / pitch).rounded(.down))
+        let row: Int, column: Int
+        if runsDown {
+            let line = Int(((point.y - top + slop) / rowPitch).rounded(.down)), side = Int(((point.x - originX + gap / 2) / (stripHeight + gap)).rounded(.down))
+            guard line >= 0, side >= 0, side < across else { return nil }
+            row = line * across + side
+            let start = top + CGFloat(line) * rowPitch + lead + (showsFilm ? 0 : numberBand)
+            column = Int(((point.y - start + between / 2) / pitch).rounded(.down))
+        } else {
+            row = Int(((point.y - top) / rowPitch).rounded(.down))
+            column = Int(((point.x - originX - lead + between / 2) / pitch).rounded(.down))
+        }
         guard row >= 0, row < rows, column >= 0, column < columns else { return nil }
         let index = row * columns + column
         guard index < count, picture(index).insetBy(dx: -slop, dy: -slop).contains(point) else { return nil }
         return index
     }
 
-    /// Rows that reach into `rect`.
+    /// The strips that reach into `rect`: with those that run down, every strip of the rows it touches.
     func rows(in rect: CGRect) -> Range<Int> {
         guard rows > 0 else { return 0..<0 }
         let first = Int(((rect.minY - top) / rowPitch).rounded(.down)), last = Int(((rect.maxY - top) / rowPitch).rounded(.down))
-        let low = min(max(first, 0), rows), high = min(max(last + 1, 0), rows)
+        let low = min(max(first, 0) * across, rows), high = min(max(last + 1, 0) * across, rows)
         return low..<max(low, high)
     }
 
@@ -161,7 +237,8 @@ struct ContactSheetLayout: Equatable, Sendable {
         rows(in: rect).flatMap { frames(inRow: $0) }.filter { picture($0).intersects(rect) }
     }
 
-    /// The frame `rows` strips up or down from `index`, in the same column; the last frame for a short last strip.
+    /// The frame `rows` strips further than `index` (up and down for lying strips, left and right for those that run
+    /// down), at the same place on it; the last frame for a short last strip.
     func vertical(from index: Int, by rows: Int) -> Int? {
         let target = index + rows * columns
         if target < 0 { return nil }
@@ -169,10 +246,24 @@ struct ContactSheetLayout: Equatable, Sendable {
         return target
     }
 
+    // MARK: Film that runs down
+
+    /// The strip as if it lay flat from the origin, for what is printed on the film: `lying(_:)` brings it in place.
+    func lyingStrip(_ row: Int) -> CGRect { CGRect(x: 0, y: 0, width: length(frames(inRow: row).count), height: stripHeight) }
+    /// A frame's window on its strip lying flat.
+    func lyingPicture(_ index: Int) -> CGRect {
+        CGRect(x: lead + CGFloat(column(of: index)) * pitch, y: perforation + numberBand, width: long, height: min(frame.width, frame.height))
+    }
+    /// The quarter turn clockwise that lays a flat strip where it is on the sheet.
+    func lying(_ row: Int) -> CGAffineTransform {
+        let strip = strip(row)
+        return CGAffineTransform(a: 0, b: 1, c: -1, d: 0, tx: strip.maxX, ty: strip.minY)
+    }
+
     // MARK: Perforations
 
     /// A millimetre of the film, on the sheet.
-    var millimetre: CGFloat { frame.width / 36 }
+    var millimetre: CGFloat { long / 36 }
 
     /// Kodak Standard perforations: along the film, across it, their corners' radius, and from the film's edge, in mm.
     static let perforationMM = (along: 1.981, across: 2.794, corner: 0.51, edge: 2.01)
@@ -207,13 +298,18 @@ struct ContactSheetLayout: Equatable, Sendable {
     }
 
     /// How a picture `aspect` wide for its height sits in a frame's window: fitted whole, never cropped. An upright
-    /// one turned a quarter fills the window like the others, as it lies on the film.
+    /// one turned a quarter fills a wide window like the others, as it lies on the film; so does a wide one in an
+    /// upright window (`ContactSheetRenderer.draw` turns each the way the film has it).
     static func fit(aspect: CGFloat, in window: CGRect, sideways: Bool) -> (rect: CGRect, turned: Bool) {
         guard aspect > 0, aspect.isFinite else { return (window, false) }
-        let turned = sideways && aspect < 0.98
+        let turned = sideways && (window.height > window.width ? aspect > 1.02 : aspect < 0.98)
         let ratio = turned ? 1 / aspect : aspect
         var size = CGSize(width: window.width, height: window.width / ratio)
         if size.height > window.height { size = CGSize(width: window.height * ratio, height: window.height) }
         return (CGRect(x: window.midX - size.width / 2, y: window.midY - size.height / 2, width: size.width, height: size.height), turned)
     }
+}
+
+private extension CGFloat {
+    func clamped(to range: ClosedRange<CGFloat>) -> CGFloat { Swift.min(Swift.max(self, range.lowerBound), range.upperBound) }
 }

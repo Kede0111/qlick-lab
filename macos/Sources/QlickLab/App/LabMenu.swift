@@ -58,6 +58,7 @@ import AppKit
     func addSheetItems(to view: NSMenu) {
         add(view, "See Larger", #selector(loupe))
         add(view, "Light Table", #selector(toggleLightTable), "l", [.command, .shift, .option])
+        add(view, "Vertical Strips", #selector(toggleStripsDown))
         add(view, "Red Pencil", #selector(togglePencil))
         add(view, "Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
     }
@@ -138,6 +139,7 @@ import AppKit
     @objc private func compare() { lab.compareSelection() }
     @objc private func loupe() { if let current = model.selection.current { lab.loupe = lab.loupe == nil ? current : nil } }
     @objc private func togglePencil() { lab.sheet.tool = lab.sheet.tool == .pencil ? .pointer : .pencil }
+    @objc private func toggleStripsDown() { lab.sheet.runsDown.toggle() }
     @objc private func toggleLightTable() { lab.sheet.lightTable.toggle() }
     /// The large previews of the photographs selected, built now (whatever Settings › Upkeep says).
     @objc private func buildPreviews() { lab.previewBuilder.build(lab.selectionTargets) }
@@ -167,6 +169,7 @@ import AppKit
         case #selector(loupe): return sheet && model.selection.current != nil
         case #selector(togglePencil): item.state = lab.sheet.tool == .pencil ? .on : .off; return sheet
         case #selector(toggleLightTable): item.state = lab.sheet.lightTable ? .on : .off; return sheet || lab.workspace == .develop
+        case #selector(toggleStripsDown): item.state = lab.sheet.runsDown ? .on : .off; return sheet && lab.sheet.hasStrips
         case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
         case #selector(toggleOriginals): item.state = model.showsOriginals ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet

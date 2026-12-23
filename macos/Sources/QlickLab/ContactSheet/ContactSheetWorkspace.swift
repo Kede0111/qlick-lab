@@ -94,8 +94,10 @@ struct SheetToolbar: View {
             BackgroundActivity(model: model)
             SheetStylePicker(lab: lab, menu: fit != .full)
             // Always in its place, so the view switcher never moves; only the strips have film to hide.
-            let strips = lab.sheet.style == .classic || lab.sheet.style == .compact
+            let strips = lab.sheet.hasStrips
             if fit != .tight { QIconButton(symbol: "film", help: lab.sheet.showFilm ? "Hide the film: the photographs alone" : "Show the film under the photographs", active: strips && lab.sheet.showFilm) { lab.sheet.showFilm.toggle() }
+                .disabled(!strips).opacity(strips ? 1 : 0.35)
+            QIconButton(symbol: "rectangle.split.3x1", help: "Vertical strips", active: strips && lab.sheet.runsDown) { lab.sheet.runsDown.toggle() }
                 .disabled(!strips).opacity(strips ? 1 : 0.35) }
             HStack(spacing: 6) {
                 Image(systemName: "photo").font(.system(size: 9)).foregroundStyle(Theme.dim)
@@ -108,15 +110,16 @@ struct SheetToolbar: View {
             if fit == .tight {
                 Menu {
                     Toggle("Film", isOn: $lab.sheet.showFilm).disabled(!strips)
+                    Toggle("Vertical Strips", isOn: $lab.sheet.runsDown).disabled(!strips)
                     Toggle("Light Table", isOn: $lab.sheet.lightTable)
-                    Toggle("Upright Frames on Their Side", isOn: $lab.sheet.sidewaysVerticals)
+                    Toggle(strips && lab.sheet.runsDown ? "Wide Frames on Their Side" : "Upright Frames on Their Side", isOn: $lab.sheet.sidewaysVerticals)
                 } label: {
                     Image(systemName: "ellipsis.circle").font(.system(size: 13, weight: .medium)).foregroundStyle(Color(white: 0.72)).frame(width: 28, height: 26)
                 }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().help("More")
             } else {
             QIconButton(symbol: lab.sheet.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: lab.sheet.lightTable) { lab.sheet.lightTable.toggle() }
-            QIconButton(symbol: "rectangle.portrait.rotate", help: "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
+            QIconButton(symbol: "rectangle.portrait.rotate", help: strips && lab.sheet.runsDown ? "Wide frames on their side" : "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
             }
             FileNamesMenu(lab: lab)
             QIconButton(symbol: "info.circle", help: "Information (⌘I)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }

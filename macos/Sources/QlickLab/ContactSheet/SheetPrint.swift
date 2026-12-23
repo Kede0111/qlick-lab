@@ -53,6 +53,12 @@ struct SheetPrintOptions: Codable, Equatable, Sendable {
     var names = true
     var heading = true
     var sidewaysVerticals = false
+    /// The strips run down the page. Optional so options saved before read as lying; the dialog opens as the sheet is.
+    var stripsDown: Bool? = nil
+    var runsDown: Bool {
+        get { stripsDown == true }
+        set { stripsDown = newValue ? true : nil }
+    }
 
     static let columnRange = 3...9
     static let key = "qlick.printOptions"
@@ -84,7 +90,11 @@ struct SheetPagination: Equatable {
     let header: CGFloat
     let showsNames: Bool
     let count: Int
+    /// Strips on a page.
     let rowsPerPage: Int
+    let runsDown: Bool
+    /// The height a strip that runs down fills.
+    private let length: CGFloat
 
     init(options: SheetPrintOptions, count: Int, notes: Bool) {
         page = options.page
@@ -93,6 +103,13 @@ struct SheetPagination: Equatable {
         header = options.heading ? (notes ? 62 : 46) : 0
         showsNames = options.names
         self.count = count
+        runsDown = options.runsDown
+        length = page.height - 2 * Self.margin - header - Self.footer
+        guard !runsDown else {
+            rowsPerPage = ContactSheetLayout(style: style, count: columns, width: page.width, frameWidth: 100, header: header, showsNames: showsNames, columns: columns,
+                                             margin: Self.margin, runsDown: true, length: length).across
+            return
+        }
         let probe = ContactSheetLayout(style: style, count: columns, width: page.width, frameWidth: 100, header: header, showsNames: showsNames, columns: columns, margin: Self.margin)
         let room = page.height - probe.top - Self.margin - Self.footer
         rowsPerPage = max(Int(((room + probe.gap) / probe.rowPitch).rounded(.down)), 1)
@@ -103,7 +120,7 @@ struct SheetPagination: Equatable {
     func range(_ page: Int) -> Range<Int> { min(page * perPage, count)..<min((page + 1) * perPage, count) }
     func layout(_ page: Int) -> ContactSheetLayout {
         ContactSheetLayout(style: style, count: range(page).count, width: self.page.width, frameWidth: 100, header: header, showsNames: showsNames,
-                           columns: columns, margin: Self.margin)
+                           columns: columns, margin: Self.margin, runsDown: runsDown, length: length)
     }
 }
 
@@ -218,7 +235,7 @@ struct SheetPagination: Equatable {
 
 struct SheetPrintDialog: View {
     let model: EditorModel
-    @State private var options = SheetPrintOptions.load()
+    @State private var options: SheetPrintOptions
     @State private var document: PDFDocument?
     @State private var data: Data?
     @State private var progress: (done: Int, total: Int)?
@@ -226,6 +243,13 @@ struct SheetPrintDialog: View {
     @State private var frames = 0
 
     private var lab: LabState { model.lab }
+
+    init(model: EditorModel) {
+        self.model = model
+        var options = SheetPrintOptions.load()
+        options.runsDown = model.lab.sheet.runsDown
+        _options = State(initialValue: options)
+    }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -269,6 +293,9 @@ struct SheetPrintDialog: View {
                     row("Per strip") {
                         Stepper(value: $options.columns, in: SheetPrintOptions.columnRange) { Text("\(options.columns) frames").font(Theme.value(12)).foregroundStyle(Theme.paper) }
                     }
+                    row("Direction") {
+                        QSegmented(options: [(false, "Horizontal", "Strips across the page"), (true, "Vertical", "Strips down the page")], selection: $options.runsDown)
+                    }
                     row("Strips") {
                         QSegmented(options: [(false, "Classic", "With file names"), (true, "Tight", "More frames a page")], selection: $options.compact)
                     }
@@ -278,7 +305,7 @@ struct SheetPrintDialog: View {
                     Toggle("Frame numbers", isOn: $options.numbers)
                     Toggle("File names", isOn: $options.names).disabled(options.compact)
                     Toggle("Heading: folder, Archive, film, notes", isOn: $options.heading)
-                    Toggle("Upright frames on their side", isOn: $options.sidewaysVerticals)
+                    Toggle(options.runsDown ? "Wide frames on their side" : "Upright frames on their side", isOn: $options.sidewaysVerticals)
                 }
                 .toggleStyle(.checkbox).font(.system(size: 12))
                 Spacer(minLength: 0)

@@ -63,6 +63,85 @@ final class ContactSheetLayoutTests: XCTestCase {
         }
     }
 
+    func testVerticalStripsReadDownOneThenDownTheNext() {
+        for (film, under) in [(true, false), (true, true), (false, false), (false, true)] {
+            for style in [ContactSheetLayout.Style.classic, .compact] {
+                let layout = ContactSheetLayout(style: style, count: 41, width: 1100, frameWidth: 168, header: 52, showsFilm: film, namesUnder: under,
+                                                runsDown: true, length: 900)
+                XCTAssertGreaterThan(layout.across, 1)
+                XCTAssertTrue((3...6).contains(layout.columns))
+                XCTAssertEqual(layout.picture(0).height / layout.picture(0).width, 1.5, accuracy: 0.02)
+                var seen: [CGRect] = []
+                for index in 0..<41 {
+                    let picture = layout.picture(index), strip = layout.strip(layout.row(of: index))
+                    XCTAssertTrue(strip.insetBy(dx: -0.5, dy: -0.5).contains(picture), "\(style) film \(film) frame \(index)")
+                    XCTAssertTrue(seen.allSatisfy { !$0.insetBy(dx: 0.5, dy: 0.5).intersects(picture) })
+                    XCTAssertEqual(layout.index(at: CGPoint(x: picture.midX, y: picture.midY)), index)
+                    XCTAssertTrue(layout.rows(in: picture).contains(layout.row(of: index)))
+                    XCTAssertLessThanOrEqual(picture.maxY, layout.height)
+                    XCTAssertLessThanOrEqual(strip.maxX, 1100 - layout.margin + 0.5)
+                    seen.append(picture)
+                }
+                // Under the one before on the same strip, at the head of the next strip after it.
+                XCTAssertEqual(layout.picture(1).minX, layout.picture(0).minX)
+                XCTAssertGreaterThan(layout.picture(1).minY, layout.picture(0).maxY)
+                XCTAssertEqual(layout.picture(layout.columns).minY, layout.picture(0).minY, accuracy: 0.5)
+                XCTAssertGreaterThan(layout.picture(layout.columns).minX, layout.picture(0).maxX)
+                XCTAssertEqual(layout.vertical(from: 1, by: 1), 1 + layout.columns)
+            }
+        }
+        // The detailed view has no strips to turn.
+        XCTAssertFalse(ContactSheetLayout(style: .detail, count: 6, width: 1100, frameWidth: 168, runsDown: true, length: 900).runsDown)
+    }
+
+    func testAFrameLyingOnItsStripIsItsPictureOnTheSheet() {
+        let layout = ContactSheetLayout(style: .classic, count: 20, width: 1100, frameWidth: 168, header: 52, runsDown: true, length: 900)
+        for index in [0, 5, 19] {
+            let row = layout.row(of: index), picture = layout.picture(index), lying = layout.lyingPicture(index).applying(layout.lying(row))
+            for (a, b) in [(lying.minX, picture.minX), (lying.minY, picture.minY), (lying.maxX, picture.maxX), (lying.maxY, picture.maxY)] { XCTAssertEqual(a, b, accuracy: 1) }
+            let holes = [true, false].flatMap { layout.perforations(strip: layout.lyingStrip(row), top: $0) }.map { $0.applying(layout.lying(row)) }
+            XCTAssertFalse(holes.isEmpty)
+            XCTAssertTrue(holes.allSatisfy { layout.strip(row).insetBy(dx: -0.5, dy: -0.5).contains($0) })
+        }
+    }
+
+    func testAPrintedPageOfVerticalStripsStaysOnThePage() {
+        for landscape in [false, true] {
+            for columns in 3...9 {
+                for compact in [false, true] {
+                    var options = SheetPrintOptions()
+                    options.landscape = landscape; options.columns = columns; options.compact = compact; options.runsDown = true
+                    let pages = SheetPagination(options: options, count: 80, notes: true)
+                    XCTAssertEqual((0..<pages.pages).map { pages.range($0).count }.reduce(0, +), 80)
+                    let layout = pages.layout(0)
+                    XCTAssertEqual(layout.columns, columns)
+                    for index in 0..<layout.count {
+                        let strip = layout.strip(layout.row(of: index))
+                        XCTAssertLessThanOrEqual(strip.maxY, options.page.height - SheetPagination.margin - SheetPagination.footer + 1)
+                        XCTAssertLessThanOrEqual(strip.maxX, options.page.width - SheetPagination.margin + 1)
+                    }
+                }
+            }
+        }
+    }
+
+    func testAWideFrameTurnsInAnUprightWindow() {
+        let window = CGRect(x: 0, y: 0, width: 100, height: 150)
+        XCTAssertEqual(ContactSheetLayout.fit(aspect: 2.0 / 3, in: window, sideways: true).turned, false)
+        let wide = ContactSheetLayout.fit(aspect: 1.5, in: window, sideways: true)
+        XCTAssertTrue(wide.turned)
+        XCTAssertEqual(wide.rect, window)
+        XCTAssertFalse(ContactSheetLayout.fit(aspect: 1.5, in: window, sideways: false).turned)
+    }
+
+    func testOptionsSavedBeforeVerticalStripsReadAsLying() throws {
+        var sheet = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SheetOptions())) as! [String: Any]
+        sheet["stripsDown"] = nil
+        XCTAssertFalse(try JSONDecoder().decode(SheetOptions.self, from: JSONSerialization.data(withJSONObject: sheet)).runsDown)
+        var options = SheetOptions(); options.runsDown = true
+        XCTAssertTrue(try JSONDecoder().decode(SheetOptions.self, from: JSONEncoder().encode(options)).runsDown)
+    }
+
     func testEightPerforationsToAFrame() {
         let layout = ContactSheetLayout(style: .classic, count: 6, width: 1400, frameWidth: 200, columns: 6, margin: 20)
         let holes = layout.perforations(strip: layout.strip(0), top: true)

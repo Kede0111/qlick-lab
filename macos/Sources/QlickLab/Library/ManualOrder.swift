@@ -28,8 +28,10 @@ enum ManualOrder {
     }
 
     /// Where photographs dropped at `point` go among `frames` (each photograph's place, in the order shown): before
-    /// the nearest one if the point is on its left half, else after it. From 0 to `frames.count`.
-    static func slot(_ frames: [CGRect], at point: CGPoint) -> Int {
+    /// the nearest one if the point is on its left half (its upper half where the strips run down), else after it.
+    /// From 0 to `frames.count`.
+    static func slot(_ frames: [CGRect], at point: CGPoint, down: Bool = false) -> Int {
+        if down { return slot(frames.map(\.transposed), at: CGPoint(x: point.y, y: point.x)) }
         guard !frames.isEmpty else { return 0 }
         func distance(_ rect: CGRect) -> CGFloat {
             let dx = max(rect.minX - point.x, 0, point.x - rect.maxX), dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
@@ -41,7 +43,8 @@ enum ManualOrder {
     }
 
     /// The red line a drop at `slot` shows: in the gap before that photograph, or after the last of its row.
-    static func bar(_ frames: [CGRect], slot: Int, gap: CGFloat) -> CGRect? {
+    static func bar(_ frames: [CGRect], slot: Int, gap: CGFloat, down: Bool = false) -> CGRect? {
+        if down { return bar(frames.map(\.transposed), slot: slot, gap: gap)?.transposed }
         guard !frames.isEmpty else { return nil }
         let width: CGFloat = 3
         if slot < frames.count {
@@ -73,6 +76,10 @@ enum ManualOrder {
         }
         return rest
     }
+}
+
+private extension CGRect {
+    var transposed: CGRect { CGRect(x: minY, y: minX, width: height, height: width) }
 }
 
 extension LabState {

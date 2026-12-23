@@ -117,7 +117,9 @@ enum GreasePencil {
 
     /// The rectangle a frame's ring is drawn in.
     static func ringRect(around frame: CGRect) -> CGRect {
-        frame.insetBy(dx: -frame.width * ringOutset.width, dy: -frame.height * ringOutset.height)
+        // The long way of the ring's reach goes over the film's edges: above and under a wide frame, beside an upright one.
+        frame.height > frame.width ? frame.insetBy(dx: -frame.width * ringOutset.height, dy: -frame.height * ringOutset.width)
+            : frame.insetBy(dx: -frame.width * ringOutset.width, dy: -frame.height * ringOutset.height)
     }
 
     // MARK: The box round the current frame

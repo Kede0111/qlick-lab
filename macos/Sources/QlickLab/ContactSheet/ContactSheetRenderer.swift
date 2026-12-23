@@ -173,7 +173,10 @@ struct ContactSheetRenderer {
     /// The film of a row: its base, its perforations, and the sheet showing through them.
     func drawStrip(_ context: CGContext, row: Int) {
         guard layout.style != .detail, layout.showsFilm else { return }
-        let strip = layout.strip(row)
+        let strip = layout.runsDown ? layout.lyingStrip(row) : layout.strip(row)
+        context.saveGState()
+        defer { context.restoreGState() }
+        if layout.runsDown { context.concatenate(layout.lying(row)) }
         context.setFillColor(palette.film)
         context.fill(strip)
         context.setFillColor(palette.hole)
@@ -209,7 +212,15 @@ struct ContactSheetRenderer {
             context.setFillColor(palette.blank)
             context.fill(window)
         }
-        drawEdgePrint(context, index: index, content, window: window)
+        if layout.runsDown, layout.showsFilm {
+            // Printed along the film, whichever way it lies.
+            context.saveGState()
+            context.concatenate(layout.lying(layout.row(of: index)))
+            drawEdgePrint(context, index: index, content, window: layout.lyingPicture(index), strip: layout.lyingStrip(layout.row(of: index)))
+            context.restoreGState()
+        } else {
+            drawEdgePrint(context, index: index, content, window: window, strip: layout.strip(layout.row(of: index)))
+        }
         drawLabel(context, content, picture: content.image == nil ? window : pictureRect(index, content))
         drawEdited(context, content, picture: content.image == nil ? window : pictureRect(index, content))
         drawStack(context, content, picture: content.image == nil ? window : pictureRect(index, content))
@@ -286,9 +297,8 @@ struct ContactSheetRenderer {
     /// The edge print of a 35 mm strip, outside the perforations as the film carries it: along the top, the frame's
     /// number and the stock's name; along the bottom, the file's name where a still film has its DX code, the frame's
     /// number by its arrow (▸12A) and the stars.
-    private func drawFilmEdge(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect) {
+    private func drawFilmEdge(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect, strip: CGRect) {
         let mm = layout.millimetre, u = window.minX - mm
-        let strip = layout.strip(layout.row(of: index))
         let ink = edgeInk.color
         let top = strip.minY + 1.62 * mm, bottom = strip.maxY - 0.45 * mm
         let edge = SheetFonts.edge(1.75 * mm / 1.12), small = SheetFonts.edge(1.5 * mm / 1.12)
@@ -319,13 +329,21 @@ struct ContactSheetRenderer {
         }
     }
 
-    private func drawEdgePrint(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect) {
-        let h = layout.frame.height
+    /// Under the frame: on the sheet, below the strip, in the sheet's own writing.
+    private func drawNameUnder(_ context: CGContext, _ content: SheetFrameContent, window: CGRect) {
+        let size = min(max(ContactSheetLayout.nameBand(min(layout.frame.width, layout.frame.height)) * 0.7, 8), 12)
+        Self.draw(Self.stem(content.name), font: SheetFonts.text(size, weight: .medium), color: palette.writingDim,
+                  at: CGPoint(x: window.minX + 1, y: window.maxY + layout.printBand + layout.perforation + size + 2), maxWidth: window.width, in: context)
+    }
+
+    private func drawEdgePrint(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect, strip: CGRect) {
+        let h = min(layout.frame.width, layout.frame.height)
         // Without the film the edge print is written on the sheet itself.
         let ink = layout.showsFilm ? palette.ink : palette.writing, inkDim = layout.showsFilm ? palette.inkDim : palette.writingDim
         switch layout.style {
         case .classic where layout.showsFilm:
-            drawFilmEdge(context, index: index, content, window: window)
+            drawFilmEdge(context, index: index, content, window: window, strip: strip)
+            if layout.namesUnder { drawNameUnder(context, content, window: window) }
         case .classic, .compact:
             let compact = layout.style == .compact
             if showsNumbers {
@@ -341,12 +359,8 @@ struct ContactSheetRenderer {
                           at: CGPoint(x: window.maxX - 2, y: window.minY - (layout.numberBand - size * 0.72) / 2), align: .right, in: context)
             }
             if layout.namesUnder {
-                // Under the frame: on the sheet, below the strip, in the sheet's own writing.
-                let size = min(max(ContactSheetLayout.nameBand(h) * 0.7, 8), 12)
-                let stripBottom = window.maxY + layout.printBand + layout.perforation
-                Self.draw(Self.stem(content.name), font: SheetFonts.text(size, weight: .medium), color: palette.writingDim,
-                          at: CGPoint(x: window.minX + 1, y: stripBottom + size + 2), maxWidth: window.width, in: context)
-            } else if compact, layout.showsNames, content.rating == 0, layout.frame.width >= 90 {
+                drawNameUnder(context, content, window: window)
+            } else if compact, layout.showsNames, content.rating == 0, window.width >= 90 {
                 // Compact has no band under its frames: on the edge, the name runs beside the number.
                 let size = min(max(layout.numberBand * 0.6, 7), 11)
                 Self.draw(Self.stem(content.name), font: SheetFonts.text(size, weight: .medium), color: inkDim,
@@ -357,7 +371,7 @@ struct ContactSheetRenderer {
             let size = min(max(layout.printBand * 0.62, 7.5), 11)
             let baseline = window.maxY + (layout.printBand + size * 0.7) / 2
             // The stock's name runs along the film's lower edge, every third frame, where no stars are.
-            let labelled = !edgeLabel.isEmpty && index % 3 == 0 && content.rating == 0 && layout.frame.width >= 110
+            let labelled = !edgeLabel.isEmpty && index % 3 == 0 && content.rating == 0 && window.width >= 110
             if layout.showsNames && !layout.namesUnder {
                 Self.draw(Self.stem(content.name), font: SheetFonts.text(size, weight: .medium), color: inkDim,
                           at: CGPoint(x: window.minX + 1, y: baseline), maxWidth: window.width * (content.rating > 0 || labelled ? 0.5 : 0.96), in: context)
@@ -404,7 +418,7 @@ struct ContactSheetRenderer {
 
     /// `tight`: the ring stays close to the picture, where there is no film round it to draw on.
     static func strokes(_ flag: PhotoSidecar.Flag, picture: CGRect, name: String, tight: Bool = false) -> [GreasePencil.Stroke] {
-        let weight = GreasePencil.weight(forFrameWidth: picture.width)
+        let weight = GreasePencil.weight(forFrameWidth: max(picture.width, picture.height))
         switch flag {
         case .pick:
             let rect = tight ? picture.insetBy(dx: -picture.width * 0.025, dy: -picture.height * 0.04) : GreasePencil.ringRect(around: picture)
@@ -416,7 +430,10 @@ struct ContactSheetRenderer {
     /// Everything a frame's mark can cover, to redraw when it changes.
     func markBounds(_ index: Int) -> CGRect {
         let picture = layout.picture(index)
-        return GreasePencil.ringRect(around: picture).insetBy(dx: -picture.width * 0.08 - 6, dy: -picture.height * 0.1 - 6)
+        let ring = GreasePencil.ringRect(around: picture)
+        // Upright, a frame's number and name are along its sides on the film, or over and under it without.
+        return layout.runsDown ? ring.insetBy(dx: -picture.width * 0.1 - 6, dy: -picture.height * 0.08 - 6 - layout.numberBand)
+            : ring.insetBy(dx: -picture.width * 0.08 - 6, dy: -picture.height * 0.1 - 6)
     }
 
     /// Where a frame's picture lies in its window: fitted whole, an upright one perhaps on its side.
@@ -434,7 +451,7 @@ struct ContactSheetRenderer {
     func drawSelection(_ context: CGContext, index: Int, _ content: SheetFrameContent) {
         guard content.current || content.selected else { return }
         let picture = pictureRect(index, content)
-        let full = min(max(layout.frame.width / 70, 1.6), 3.4)
+        let full = min(max(layout.long / 70, 1.6), 3.4)
         let weight = content.current ? full : max(full * 0.5, 1)
         for stroke in GreasePencil.box(in: picture.insetBy(dx: -full * 1.6, dy: -full * 1.6), seed: content.name, weight: weight) {
             context.setFillColor(Self.boxColour.copy(alpha: CGFloat(stroke.opacity)) ?? Self.boxColour)
@@ -451,9 +468,10 @@ struct ContactSheetRenderer {
     static func draw(_ image: CGImage, in rect: CGRect, turned: Bool = false, _ context: CGContext) {
         context.saveGState()
         if turned {
-            // A quarter turn anticlockwise, as an upright frame lies on the strip.
+            // A quarter turn anticlockwise, as an upright frame lies on the strip; clockwise for a wide one on a strip
+            // that runs down.
             context.translateBy(x: rect.midX, y: rect.midY)
-            context.rotate(by: -.pi / 2)
+            context.rotate(by: turn(filling: rect))
             context.scaleBy(x: 1, y: -1)
             context.draw(image, in: CGRect(x: -rect.height / 2, y: -rect.width / 2, width: rect.height, height: rect.width))
         } else {
@@ -463,6 +481,9 @@ struct ContactSheetRenderer {
         }
         context.restoreGState()
     }
+
+    /// The quarter turn of a picture turned to fill `rect`.
+    static func turn(filling rect: CGRect) -> CGFloat { rect.height > rect.width ? .pi / 2 : -.pi / 2 }
 
     enum Align { case left, center, right }
 

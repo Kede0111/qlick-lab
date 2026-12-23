@@ -665,6 +665,7 @@ import AppKit
                 case "names": lab.sheet.fileNames = SheetOptions.FileNames(rawValue: pair[1]) ?? (pair[1] == "1" ? .edge : .off)
                 case "info": lab.sheet.showInfo = pair[1] == "1"
                 case "marks": lab.sheet.showMarks = pair[1] == "1"
+                case "down": lab.sheet.runsDown = pair[1] == "1"
                 case "sideways": lab.sheet.sidewaysVerticals = pair[1] == "1"
                 default: break
                 }
@@ -867,12 +868,13 @@ import AppKit
             }
         case "favouriterecipe": if let preset = model.presets.first(where: { $0.name == rest }) { lab.toggleFavourite(recipe: preset) }
         case "print":
-            // print <pdf path> [columns] [white]
+            // print <pdf path> [columns] [white] [down]
             guard let path = words.first else { break }
             var options = SheetPrintOptions.load()
             if words.count > 1, let columns = Int(words[1]) { options.columns = columns }
             if words.contains("white") { options.background = .white }
             if words.contains("black") { options.background = .black }
+            options.runsDown = words.contains("down")
             Task {
                 let data = await SheetPrinter(model: model, options: options).pdf()
                 try? data?.write(to: URL(fileURLWithPath: path))

@@ -154,13 +154,13 @@ import SwiftUI
 
     private var pictureRects: [CGRect] { (0..<min(files.count, layout.count)).map(layout.picture) }
 
-    private func dropBar(_ slot: Int) -> CGRect? { ManualOrder.bar(pictureRects, slot: slot, gap: layout.pitch - layout.frame.width) }
+    private func dropBar(_ slot: Int) -> CGRect? { ManualOrder.bar(pictureRects, slot: slot, gap: layout.between, down: layout.runsDown) }
 
     override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { draggingUpdated(sender) }
 
     override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation {
         guard lab.canReorder(lab.dragging) else { dropSlot = nil; return [] }
-        dropSlot = ManualOrder.slot(pictureRects, at: convert(sender.draggingLocation, from: nil))
+        dropSlot = ManualOrder.slot(pictureRects, at: convert(sender.draggingLocation, from: nil), down: layout.runsDown)
         return .move
     }
 
@@ -308,14 +308,19 @@ import SwiftUI
     @discardableResult private func relayout(options: SheetOptions, heading: SheetHeading, force: Bool = false) -> Bool {
         let width = max(clipSize.width, 200)
         let headingHeight: CGFloat = heading.notes.isEmpty ? 52 : 70
+        // What a strip that runs down has to be read whole: the view, less the margins and the filter bar.
+        let length = max(clipSize.height - 150, 200)
         func make(header: CGFloat) -> ContactSheetLayout {
             ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth, header: header,
-                               showsNames: options.showNames, showsFilm: options.showFilm, namesUnder: options.fileNames == .under)
+                               showsNames: options.showNames, showsFilm: options.showFilm, namesUnder: options.fileNames == .under,
+                               runsDown: options.runsDown, length: length)
         }
         // The shelf keeps to the frames' columns: laid out on the strips' length, its height added to the heading's.
         var next = make(header: headingHeight)
+        // Its cards are a lying frame's, whichever way the strips run.
+        let lying = !next.runsDown ? next : ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth, showsFilm: options.showFilm)
         let shelfNext = shelf.map {
-            BoxShelfLayout(spans: $0.spans, width: next.stripLength, frame: next.frame, pitch: next.pitch, lead: next.lead, note: $0.note)
+            BoxShelfLayout(spans: $0.spans, width: next.stripLength, frame: lying.frame, pitch: lying.pitch, lead: lying.lead, note: $0.note)
         }
         if let shelfNext, shelfNext.height > 0 { next = make(header: headingHeight + shelfNext.height) }
         placeShelf(shelfNext, in: next, below: headingHeight, light: options.lightTable)
@@ -385,7 +390,7 @@ import SwiftUI
     // MARK: Thumbnails
 
     private var thumbnailSize: PhotoThumbnails.Size {
-        .grid(points: layout.frame.width, scale: window?.backingScaleFactor ?? 2)
+        .grid(points: layout.long, scale: window?.backingScaleFactor ?? 2)
     }
 
     /// Asks for the thumbnails in and near the view, and lets go of those far from it.
@@ -489,7 +494,7 @@ import SwiftUI
         var contents: [(Int, SheetFrameContent)] = []
         for row in rows {
             renderer.drawStrip(context, row: row)
-            for index in layout.frames(inRow: row) where index < files.count {
+            for index in layout.frames(inRow: row) where index < files.count && (!layout.runsDown || renderer.markBounds(index).intersects(dirtyRect)) {
                 let content = content(index)
                 renderer.drawFrame(context, index: index, content)
                 contents.append((index, content))
@@ -700,6 +705,15 @@ import SwiftUI
         let modifiers = event.modifierFlags
         if modifiers.isDisjoint(with: [.command, .control, .option]) {
             let extending = modifiers.contains(.shift)
+            // Along the strip one frame at a time, across it from strip to strip, whichever way they run.
+            if layout.runsDown {
+                switch event.keyCode {
+                case 126: return model.move(by: -1, extending: extending)
+                case 125: return model.move(by: 1, extending: extending)
+                case 123, 124: return moveRow(event.keyCode == 124 ? 1 : -1, extending: extending)
+                default: break
+                }
+            }
             switch event.keyCode {
             case 123: return model.move(by: -1, extending: extending)
             case 124: return model.move(by: 1, extending: extending)
@@ -831,7 +845,7 @@ import SwiftUI
         lensPicture.contents = image
         // An upright frame lying on its side is shown as it lies.
         lensPicture.bounds = CGRect(origin: .zero, size: turned ? CGSize(width: shown.height, height: shown.width) : shown)
-        lensPicture.setAffineTransform(turned ? CGAffineTransform(rotationAngle: -.pi / 2) : .identity)
+        lensPicture.setAffineTransform(turned ? CGAffineTransform(rotationAngle: ContactSheetRenderer.turn(filling: rect)) : .identity)
         lensPicture.position = CGPoint(x: size / 2 + (0.5 - u) * shown.width, y: size / 2 + (0.5 - v) * shown.height)
         // Clear of the pointer's own spot when there's room: the glass sits on it, as a loupe does.
         lens.position = point; lensRim.position = point

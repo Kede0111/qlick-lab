@@ -167,6 +167,15 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Upright frames lie on their side, as they do on a strip of film.
     var sidewaysVerticals = false
 
+    /// The strips run from top to bottom, for photographs taken upright. Optional so options saved before read as lying.
+    var stripsDown: Bool? = nil
+    var runsDown: Bool {
+        get { stripsDown == true }
+        set { stripsDown = newValue ? true : nil }
+    }
+    /// The views that lie on strips, the ones that can run down.
+    var hasStrips: Bool { style == .classic || style == .compact }
+
     static let widths: ClosedRange<Double> = 84...420
     static let key = "qlick.sheetOptions2"
 
