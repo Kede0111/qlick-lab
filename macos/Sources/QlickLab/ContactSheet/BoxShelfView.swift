@@ -138,7 +138,7 @@ struct ShelfObject: View {
         .onTapGesture { open() }
         .onDrag { lab.provider(dragging: item.drag) } preview: {
             HStack(spacing: 6) {
-                LabGlyphView(glyph: item.kind == .box ? .box : item.kind == .smartRoll ? .smartCanister : item.sealed ? .sealedCanister : .canister, size: 15, color: Theme.accent)
+                LabGlyphView(glyph: item.kind == .box ? .box : item.kind == .smartRoll ? .smartCanister : .canister, size: 15, color: Theme.accent)
                 Text(item.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.paper).lineLimit(1)
             }
             .padding(.horizontal, 10).frame(height: 26)
@@ -148,7 +148,7 @@ struct ShelfObject: View {
         .onDrop(of: [LabDragItem.type], delegate: ShelfDrop(lab: lab, target: item.target, plan: $plan))
         .contextMenu { menu }
         .help(item.kind == .box ? "Open the Box “\(item.name)”" : item.kind == .smartRoll ? "Open the Smart Roll “\(item.name)”"
-              : item.sealed ? "Open the sealed Roll “\(item.name)” in the darkroom" : "Open the Roll “\(item.name)” on the contact sheet")
+              : "Open the Roll “\(item.name)” on the contact sheet")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(item.kind == .box ? "Box" : item.kind == .smartRoll ? "Smart Roll" : "Roll") \(item.name), \(item.detail)")
         .accessibilityAddTraits(.isButton)
@@ -161,7 +161,7 @@ struct ShelfObject: View {
     }
 
     @ViewBuilder private var menu: some View {
-        Button(item.sealed ? "Open in the Darkroom" : "Open on the Contact Sheet") { open() }
+        Button("Open on the Contact Sheet") { open() }
         switch item.target {
         case .box(let id):
             Button("New Box Inside…") { lab.newBox(in: id) }
@@ -171,10 +171,7 @@ struct ShelfObject: View {
             Button("Remove the Box…") { lab.deleteBox(id) }
         case .roll(let id, let box):
             if item.kind == .smartRoll { Button("Edit Rules…") { lab.editSmartRoll(id, in: box) } }
-            else {
-                RollLookMenu(lab: lab, holder: .roll(id, box: box))
-                if let roll = lab.projects.boxRoll(id, in: box)?.roll { RollSealItem(lab: lab, roll: roll, box: box) }
-            }
+            else { RollLookMenu(lab: lab, holder: .roll(id, box: box)) }
             Button("Rename…") { lab.naming = .init(kind: .renameRoll(id, box: box), name: item.name) }
             Divider()
             Button(item.kind == .smartRoll ? "Remove the Smart Roll…" : "Remove the Roll…") { lab.deleteRoll(id, in: box) }
@@ -471,7 +468,6 @@ struct CanisterArt: View {
             .lineLimit(1).minimumScaleFactor(0.5)
             .frame(width: g.body.width * 0.62, height: g.body.height * 0.56)
             .offset(x: g.body.minX + g.body.width * 0.24, y: g.body.minY + g.body.height * 0.04)
-            if item.sealed { SealTape(width: g.canister.width * 1.16).offset(x: g.canister.minX - g.canister.width * 0.06, y: g.body.minY + g.body.height * 0.6) }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
         .offset(y: lifted ? -2 : 0)
@@ -495,14 +491,12 @@ struct CanisterArt: View {
         var shadow = context
         shadow.addFilter(.blur(radius: 4))
         shadow.fill(Path(ellipseIn: CGRect(x: g.canister.minX + 2, y: g.canister.maxY - 4, width: g.canister.width + 4, height: 7)), with: .color(ink.shadow))
-        // The film first, so the lip covers its end; a sealed Roll's is all inside.
-        if !item.sealed {
-            let film = g.film
-            context.fill(film, with: .color(ink.film))
-            for window in g.windows { context.fill(Path(roundedRect: window, cornerRadius: 1), with: .color(ink.hole.opacity(0.6))) }
-            for hole in g.holes { context.fill(Path(roundedRect: hole, cornerRadius: hole.height * 0.25), with: .color(ink.hole)) }
-            context.stroke(film, with: line, style: StrokeStyle(lineWidth: g.line * 0.9, lineJoin: .round))
-        }
+        // The film first, so the lip covers its end.
+        let film = g.film
+        context.fill(film, with: .color(ink.film))
+        for window in g.windows { context.fill(Path(roundedRect: window, cornerRadius: 1), with: .color(ink.hole.opacity(0.6))) }
+        for hole in g.holes { context.fill(Path(roundedRect: hole, cornerRadius: hole.height * 0.25), with: .color(ink.hole)) }
+        context.stroke(film, with: line, style: StrokeStyle(lineWidth: g.line * 0.9, lineJoin: .round))
         // The lip, the body, its shade, the red band of the lab's stock.
         let lip = Path(roundedRect: g.lip, cornerRadius: g.lip.width * 0.4)
         context.fill(lip, with: .color(ink.film))

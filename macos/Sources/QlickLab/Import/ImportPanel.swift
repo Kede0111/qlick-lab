@@ -361,7 +361,6 @@ private struct ArchiveChooser: View {
                 Menu {
                     Button("No Box") { setHolder(nil); newBox = nil }
                     Button("New Box…") { newBox = projects.uniqueBoxName("New Box") }
-                    Button("New Sealed Roll…") { newBox = nil; model.lab.newSealedRoll(importing: true) }
                     if !projects.boxes.isEmpty { Divider() }
                     ImportBoxItems(boxes: projects.boxes, choose: { setHolder($0); newBox = nil })
                 } label: {

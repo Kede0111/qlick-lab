@@ -215,26 +215,6 @@ import AppKit
             case "open": if let roll { lab.open(.roll(roll.id, box: box.id)) }
             default: break
             }
-        // sealed ask | new <name>|<film id> | add <name> | open <name> | seal | film <id> | develop | lights: a sealed Roll, the open one's development.
-        case "sealed":
-            let argument = words.dropFirst().joined(separator: " ")
-            switch words.first {
-            case "ask": lab.newSealedRoll()
-            case "new":
-                let fields = argument.split(separator: "|").map(String.init)
-                if fields.count == 2 { lab.finishSealedRoll(SealedRollDraft(name: fields[0], film: fields[1])) }
-            case "add", "open":
-                for box in lab.projects.allBoxes {
-                    guard let roll = box.rolls.first(where: { $0.name == argument }) else { continue }
-                    if words.first == "add" { lab.add(lab.selectionTargets, to: .roll(roll.id, box: box.id)) } else { lab.open(.roll(roll.id, box: box.id)) }
-                    break
-                }
-            case "seal": if case .roll(let id, let box)? = lab.openHolder { lab.sealRoll(id, in: box) }
-            case "film": if let holder = lab.openHolder { lab.setRollLook("film:" + argument, of: holder) }
-            case "develop": if let holder = lab.openHolder { lab.darkroom.develop(holder) }
-            case "lights": lab.darkroom.lightsOn()
-            default: break
-            }
         // folder <path>: a folder of an Archive, with those under it, as a click in the sidebar opens it.
         case "folder":
             let path = URL(fileURLWithPath: rest, isDirectory: true).labStandardized.path

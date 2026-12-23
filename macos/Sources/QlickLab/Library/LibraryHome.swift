@@ -300,7 +300,7 @@ private struct BoxesShelf: View {
             // The Rolls at the top, in no Box, as their canisters.
             let list = lab.projects.frames(of: .roll(roll.id, box: ProjectStore.looseID))
             return BoxShelfItem(kind: roll.isSmart ? .smartRoll : .roll, target: .roll(roll.id, box: ProjectStore.looseID), name: roll.name,
-                                count: list.count, leader: lab.projects.leader(list), sealed: roll.isSealed)
+                                count: list.count, leader: Array(list.prefix(2)))
         }
     }
 

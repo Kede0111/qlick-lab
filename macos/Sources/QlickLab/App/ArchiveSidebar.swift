@@ -164,14 +164,13 @@ struct BoxesSection: View {
         Menu {
             Button("New Box…") { lab.newBox() }
             Button("New Smart Roll…") { lab.newSmartRoll() }
-            Button("New Sealed Roll…") { lab.newSealedRoll() }
         } label: {
             Image(systemName: "plus").font(.system(size: 11, weight: .regular)).foregroundStyle(Theme.dim)
                 .frame(width: 22, height: 22).contentShape(Rectangle())
         }
         // As a plain button, so the + keeps the dim ink of the Archives' one.
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .help("New Box or Roll")
+        .help("New Box or Smart Roll")
     }
 
     /// The Boxes' list shown under their entry.
@@ -210,7 +209,6 @@ struct BoxesSection: View {
                            Button("New Box Inside…") { lab.newBox(in: box.id) }
                            Button("New Roll…") { lab.newRoll(in: box.id) }
                            Button("New Smart Roll…") { lab.newSmartRoll(in: box.id) }
-                           Button("New Sealed Roll…") { lab.newSealedRoll(in: box.id) }
                        })
                 .sidebarDrop(lab, .box(box.id), depth: depth, folded: !unfolded && inside ? row : nil, drags: .box(box.id),
                              symbol: LabGlyph.box.symbol, name: box.name)
@@ -221,7 +219,6 @@ struct BoxesSection: View {
                     Button("New Box Inside…") { lab.newBox(in: box.id) }
                     Button("New Roll…") { lab.newRoll(in: box.id) }
                     Button("New Smart Roll…") { lab.newSmartRoll(in: box.id) }
-                    Button("New Sealed Roll…") { lab.newSealedRoll(in: box.id) }
                     Button("New Rolls by Day") { lab.newRollsByDay(for: .box(box.id)) }
                     Button("Rename…") { lab.naming = .init(kind: .renameBox(box.id), name: box.name) }
                     Divider()
@@ -236,20 +233,19 @@ struct BoxesSection: View {
 
     /// A Roll's row, in its Box or at the top (`ProjectStore.looseID`).
     private func rollRow(_ roll: BoxRoll, in boxID: UUID, depth: Int, open view: LabView?) -> some View {
-        let symbol = (roll.isSmart ? LabGlyph.smartCanister : roll.isSealed ? .sealedCanister : .canister).symbol
+        let symbol = (roll.isSmart ? LabGlyph.smartCanister : LabGlyph.canister).symbol
         return SidebarRow(symbol: symbol, name: roll.name, depth: depth, count: lab.projects.frames(of: .roll(roll.id, box: boxID)).count,
                           on: view == .roll(roll.id, box: boxID),
                           action: { lab.open(.roll(roll.id, box: boxID)) })
-            .help(roll.isSmart ? "Smart Roll: the photographs that meet its rules" : roll.isSealed ? "Sealed Roll: its photographs wait to be developed" : "")
+            .help(roll.isSmart ? "Smart Roll: the photographs that meet its rules" : "")
             .sidebarDrop(lab, .roll(roll.id, box: boxID), depth: depth, drags: .roll(roll.id, box: boxID), symbol: symbol, name: roll.name)
             .contextMenu {
-                Button(roll.isSealed ? "Open in the Darkroom" : "Open on the Contact Sheet") { lab.open(.roll(roll.id, box: boxID)) }
+                Button("Open on the Contact Sheet") { lab.open(.roll(roll.id, box: boxID)) }
                 if roll.isSmart {
                     Button("Edit Rules…") { lab.editSmartRoll(roll.id, in: boxID) }
                 } else {
                     PasteItem(lab: lab, holder: .roll(roll.id, box: boxID))
                     RollLookMenu(lab: lab, holder: .roll(roll.id, box: boxID))
-                    RollSealItem(lab: lab, roll: roll, box: boxID)
                 }
                 Button("Rename…") { lab.naming = .init(kind: .renameRoll(roll.id, box: boxID), name: roll.name) }
                 Divider()

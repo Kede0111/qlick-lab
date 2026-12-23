@@ -347,10 +347,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored private(set) lazy var testStrip = TestStrip(model: model)
     /// Set by the menu, which owns the Settings window.
     @ObservationIgnored var openSettings: () -> Void = {}
-    /// A sealed Roll about to be made (`NewSealedRollSheet`).
-    var sealedRollDraft: SealedRollDraft?
-    /// The development of a sealed Roll (`SealedRoll`).
-    @ObservationIgnored private(set) lazy var darkroom = Darkroom(model: model)
     /// The stocks' own data, read from their profiles.
     let stockProfiles = StockProfiles()
     /// The camera's own white balance of the photographs developed, as a temperature and a tint.
@@ -376,7 +372,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
         if NSClassFromString("XCTestCase") == nil { projects.folders.start(); followReach() }
         model.canvasScale.contextMenu = { [weak self] point in self?.developCommands.menu(at: point) }
         projects.removedChanged = { [weak self] in self?.followRemoved($0) }
-        projects.sealedChanged = { [weak self] in self?.followSealed($0) }
         // What the catalogue opened at launch had to say waits for the window.
         if NSClassFromString("XCTestCase") == nil { projects.problem = { [weak self] in self?.tellOnWindow(.error($0)) } }
         projects.problem = { [weak self] in self?.model.error = $0 }
@@ -817,8 +812,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             guard projects.box(id) != nil else { return }
         case .roll:
             guard let holder = view.holder, let name = projects.name(of: holder) else { return }
-            // A sealed Roll always opens, empty or not: the darkroom shows it.
-            guard !projects.frames(of: holder).isEmpty || projects.isSealed(holder) else {
+            guard !projects.frames(of: holder).isEmpty else {
                 model.error = projects.isSmart(holder)
                     ? (catalog.ready ? "No photographs meet the rules of “\(projects.shortName(holder) ?? name)” yet." : "The lab is still reading the catalog's photographs. Try again in a moment.")
                     : "“\(name)” is empty. Put photographs in it from a contact sheet: right-click › Add to Box."
@@ -869,8 +863,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             // A whole project or a selection is a list of photographs, not a folder on disk.
             if PhotoFolder.isList(folder) {
                 // A Box opens even with no photographs of its own: its shelf shows what it holds.
-                let view = projects.view(of: folder)
-                let box: Bool = { if case .box? = view { return true }; return projects.isSealed(view?.holder) }()
+                let box: Bool = { if case .box? = projects.view(of: folder) { return true }; return false }()
                 model.openList(folder, allowEmpty: box)
             } else {
                 model.open(folder)

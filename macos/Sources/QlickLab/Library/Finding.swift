@@ -109,7 +109,7 @@ extension LabState {
     /// What changes the index's folders: the Archives, their trees on disk, what's removed, another catalogue.
     private func followCatalogue() {
         withObservationTracking {
-            _ = projects.projects; _ = projects.folders.trees; _ = projects.removed; _ = projects.sealed; _ = projects.directory
+            _ = projects.projects; _ = projects.folders.trees; _ = projects.removed; _ = projects.directory
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
@@ -304,8 +304,8 @@ extension LabState {
         if let known = cache.lastImport { return known }
         let file = LastImportFile.read(inCatalog: projects.directory)
         let paths = file?.photos ?? importer.ledger.lastImport()
-        let removed = projects.removed, sealed = projects.sealed
-        let listed = paths.filter { !removed.contains($0) && !sealed.contains($0) }
+        let removed = projects.removed
+        let listed = paths.filter { !removed.contains($0) }
         // Shown at once as the import left them; the disks are asked off the main thread which are still there.
         cache.lastImport = listed
         cache.lastImportDate = file?.date ?? listed.compactMap { catalog.imported($0) }.max()
