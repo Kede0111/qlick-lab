@@ -17,9 +17,21 @@ enum BristleInk {
         var nib = Nib.pencil
         /// A bristle's width, where it isn't a share of the stroke's.
         var grain: CGFloat? = nil
+        /// The most bristles side by side, with a `grain`.
+        var most = 44
         /// How far the brush goes before it runs dry; nil for the stroke's own length. Fixed for what's drawn by hand,
         /// whose grain mustn't move while the line gets longer.
         var dries: CGFloat? = nil
+
+        /// In the photograph's space, where a nib broader than a hand's has more bristles, not broader ones.
+        var bristled: Stroke {
+            let broad: CGFloat = nib == .brush ? 0.1 : 0.036, bristles: CGFloat = nib == .brush ? 26 : 8
+            guard grain == nil, (widths.max() ?? 0) > broad else { return self }
+            var stroke = self
+            stroke.grain = broad / bristles
+            stroke.most = 120
+            return stroke
+        }
 
         var length: CGFloat { zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) } }
         var bounds: CGRect {
@@ -109,14 +121,14 @@ enum BristleInk {
         while length / step > 3000 { step *= 2 }
         let line = samples(stroke, step: step, upTo: end)
         guard line.count >= 2 else { return dot(stroke, in: path) }
-        let lanes = plain ? 1 : stroke.grain.map { min(max(Int(widest / $0), 7), 44) } ?? (brush ? 26 : 8)
+        let lanes = plain ? 1 : stroke.grain.map { min(max(Int(widest / $0), 7), stroke.most) } ?? (brush ? 26 : 8)
         let full = max(Int(length / step), 1)
         for lane in 0..<lanes {
             let across = lanes == 1 ? 0 : (CGFloat(lane) + 0.5) / CGFloat(lanes) * 2 - 1
             let half = lanes == 1 ? 0.5 : 0.5 / CGFloat(lanes) * 1.35
             let own = noise(lane, 91, seed)
             // The bristles don't all touch down nor lift at the same place.
-            let ragged = plain ? 0 : widest / step * (brush ? 0.55 : 0.12)
+            let ragged = plain ? 0 : min(widest, stroke.grain.map { $0 * 40 } ?? widest) / step * (brush ? 0.55 : 0.12)
             let first = Int(own * ragged), last = full - Int(noise(lane, 37, seed) * ragged * (brush ? 1.5 : 1))
             let edge = abs(across) > 0.8 ? (abs(across) - 0.8) / 0.2 : 0
             var run: [Sample] = []

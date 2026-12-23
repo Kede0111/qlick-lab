@@ -89,6 +89,54 @@ import XCTest
         XCTAssertGreaterThan(least.points[1].x - least.points[0].x, 0.01)
         let arrow = AnnotateCanvas.resized(mark(), box: .zero, handle: 1, to: CGPoint(x: 0.4, y: 0.4), square: false)
         XCTAssertEqual(arrow.points, [CGPoint(x: -0.3, y: 0.2), CGPoint(x: 0.4, y: 0.4)])
+        // Never longer than what it's given at most.
+        let far = AnnotateCanvas.resized(ring, box: CGRect(x: 0, y: 0, width: 0.2, height: 0.1), handle: 2, to: CGPoint(x: 90, y: 90), square: false, most: 6)
+        XCTAssertEqual(far.points[1].x, 6, accuracy: 1e-6)
+        XCTAssertEqual(far.points[1].y, 6, accuracy: 1e-6)
+        let long = AnnotateCanvas.resized(mark(), box: .zero, handle: 1, to: CGPoint(x: 90, y: 0.2), square: false, most: 6)
+        XCTAssertEqual(long.points[1].x - long.points[0].x, 6, accuracy: 1e-6)
+    }
+
+    // MARK: The size
+
+    /// The nib and the elements grow with the one size, from the hand's usual to a strip of film and no further.
+    func testTheLargestSizeIsAStripOfFilm() {
+        for down in [false, true] {
+            let layout = ContactSheetLayout(style: .classic, count: 24, width: 1640, frameWidth: 240, columns: 6, runsDown: down, length: down ? 1600 : nil)
+            let strip = CGSize(width: layout.fullStrip.width / layout.long, height: layout.fullStrip.height / layout.long)
+            XCTAssertEqual(layout.fullStrip, layout.strip(0).size)
+            let film = min(strip.width, strip.height), half = CGSize(width: 0.5, height: 1.0 / 3)
+            XCTAssertEqual(SheetMark.weight(1, kind: .brush, film: film), film, accuracy: 1e-9)
+            for kind in SheetMark.Kind.allCases {
+                let weights = stride(from: 0.0, through: 1, by: 0.1).map { SheetMark.weight($0, kind: kind, film: film) }
+                XCTAssertEqual(weights, weights.sorted(), "\(kind)")
+                XCTAssertLessThanOrEqual(weights.last!, film + 1e-9, "\(kind)")
+            }
+            for kind in AnnotateTool.elements {
+                func size(_ size: Double) -> CGSize {
+                    let p = AnnotateDesk.placed(kind, at: CGPoint(x: 0.1, y: 0.05), half: half, strip: strip, size: size)
+                    return CGSize(width: abs(p[1].x - p[0].x), height: abs(p[1].y - p[0].y))
+                }
+                let most = size(1), more = size(4)
+                XCTAssertEqual(most.width, more.width, accuracy: 1e-9, "\(kind)")
+                XCTAssertLessThanOrEqual(most.width, strip.width + 1e-9, "\(kind)")
+                XCTAssertLessThanOrEqual(most.height, strip.height + 1e-9, "\(kind)")
+                XCTAssertTrue(abs(most.width - strip.width) < 1e-6 || abs(most.height - strip.height) < 1e-6, "\(kind) fills the strip one way")
+                XCTAssertLessThan(size(0).width, size(AnnotateSize.usual).width, "\(kind)")
+                XCTAssertLessThan(size(AnnotateSize.usual).width, most.width, "\(kind)")
+            }
+        }
+    }
+
+    /// The three nibs of before are read as sizes near theirs.
+    func testAnOldNibReadsAsItsSize() throws {
+        for (size, scale) in [(0, 0.13), (1, AnnotateSize.usual), (2, 0.44)] {
+            var saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AnnotateOptions())) as! [String: Any]
+            saved["size"] = size; saved["reach"] = nil
+            XCTAssertEqual(try JSONDecoder().decode(AnnotateOptions.self, from: JSONSerialization.data(withJSONObject: saved)).scale, scale, accuracy: 1e-9)
+        }
+        var options = AnnotateOptions(); options.scale = 7
+        XCTAssertEqual(try JSONDecoder().decode(AnnotateOptions.self, from: JSONEncoder().encode(options)).scale, 1)
     }
 
     // MARK: The catalogue

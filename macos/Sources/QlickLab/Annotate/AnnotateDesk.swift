@@ -84,8 +84,14 @@ extension SheetMark.Kind {
 /// The Annotate room's choices, kept between launches.
 struct AnnotateOptions: Codable, Equatable, Sendable {
     var ink = SheetMark.Ink.red
-    /// The nib: fine, medium or broad.
-    var size = 1
+    /// The size of the nib and of the elements (`AnnotateSize`). Optional so options saved before read as the fine,
+    /// medium or broad nib they held.
+    private var reach: Double? = nil
+    private var size = 1
+    var scale: Double {
+        get { reach ?? [0.13, AnnotateSize.usual, 0.44][min(max(size, 0), 2)] }
+        set { reach = min(max(newValue, 0), 1) }
+    }
     /// The version held of each element; none, and each one laid is another version.
     var variants: [String: Int] = [:]
     /// The strips lie on a light table.
@@ -107,6 +113,8 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
     var tool = AnnotateTool.pointer { didSet { if tool != oldValue, tool != .pointer { selected = [] } } }
     var options = AnnotateOptions.load() { didSet { if options != oldValue { options.save() } } }
     var selected: Set<UUID> = []
+    /// The size is being changed in the bar: it shows in the middle of the view.
+    var sizing = false
     /// The view is close enough on a frame to draw in it; the bar offers the whole sheet back.
     var zoomed = false
     /// The frame to open on, asked for from elsewhere (the contact sheet's menu, Develop's photograph).
@@ -132,15 +140,25 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
         return variant
     }
 
-    /// A new mark in the ink and the nib held.
-    func mark(_ kind: SheetMark.Kind, _ points: [CGPoint]) -> SheetMark {
+    /// A new mark in the ink and the nib held; `film` is the film's width.
+    func mark(_ kind: SheetMark.Kind, _ points: [CGPoint], film: CGFloat) -> SheetMark {
         SheetMark(kind: kind, variant: kind.freehand ? 0 : next(kind), seed: .random(in: 1...UInt32.max), ink: options.ink,
-                  weight: SheetMark.weight(options.size, kind: kind), points: points)
+                  weight: SheetMark.weight(options.scale, kind: kind, film: film), points: points)
     }
 
     /// The two points of an element laid at a click: an arrow's tip there, coming in from the outside; crop marks round
-    /// the picture; anything else centred on it. In the photograph's space, `half` the picture's half size.
-    static func placed(_ kind: SheetMark.Kind, at p: CGPoint, half: CGSize) -> [CGPoint] {
+    /// the picture; anything else centred on it. In the photograph's space, `half` the picture's half size. At the
+    /// largest `size` it fills a whole strip of film (`strip`), as far as its shape goes, and never more.
+    static func placed(_ kind: SheetMark.Kind, at p: CGPoint, half: CGSize, strip: CGSize, size: Double) -> [CGPoint] {
+        let usual = placed(kind, at: p, half: half)
+        guard usual.count == 2 else { return usual }
+        let w = abs(usual[1].x - usual[0].x), h = abs(usual[1].y - usual[0].y)
+        let k = AnnotateSize.times(size, most: min(strip.width / max(w, 1e-6), strip.height / max(h, 1e-6)))
+        let still = kind == .frame ? .zero : p
+        return usual.map { CGPoint(x: still.x + ($0.x - still.x) * k, y: still.y + ($0.y - still.y) * k) }
+    }
+
+    private static func placed(_ kind: SheetMark.Kind, at p: CGPoint, half: CGSize) -> [CGPoint] {
         func box(_ w: CGFloat, _ h: CGFloat) -> [CGPoint] { [CGPoint(x: p.x - w / 2, y: p.y - h / 2), CGPoint(x: p.x + w / 2, y: p.y + h / 2)] }
         switch kind {
         case .pencil, .brush: return [p]

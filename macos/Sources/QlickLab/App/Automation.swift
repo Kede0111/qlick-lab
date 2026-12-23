@@ -647,7 +647,7 @@ import AppKit
                 }
             }
             if let up = event(.leftMouseUp, last) { photo.mouseUp(with: up) }
-        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=2 | zoom <frame>|out
+        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 | zoom <frame>|out
         // | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real mouse events on the canvas)
         // | state <file> | bench <file>
         case "annotate":
@@ -665,7 +665,8 @@ import AppKit
                     case "light": desk.options.lightTable = pair[1] == "1"
                     case "flags": desk.options.showsFlags = pair[1] == "1"
                     case "ink": if let ink = SheetMark.Ink(rawValue: pair[1]) { desk.options.ink = ink }
-                    case "size": if let size = Int(pair[1]) { desk.options.size = size }
+                    case "size": if let size = Double(pair[1]) { desk.options.scale = size }
+                    case "sizing": desk.sizing = pair[1] == "1"
                     default: break
                     }
                 }

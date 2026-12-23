@@ -81,11 +81,15 @@ struct AnnotatePalette: View {
                 rule
                 ForEach(AnnotateTool.elements, id: \.self) { tool(.draw($0)) }
                 rule
-                ForEach(0..<3) { size in
-                    choice(desk.options.size == size, ["Fine", "Medium", "Broad"][size]) { desk.options.size = size } label: {
-                        Circle().fill(desk.options.size == size ? Theme.paper : Color(white: 0.62)).frame(width: [4, 7, 11][size], height: [4, 7, 11][size])
-                    }
+                HStack(spacing: 7) {
+                    Circle().fill(Color(white: 0.62)).frame(width: 4, height: 4)
+                    Slider(value: $desk.options.scale, in: 0...1) { desk.sizing = $0 }
+                        .controlSize(.mini).tint(Theme.accent).frame(width: 96)
+                        .help("Size ([ ] · ⌃⌥-drag)").accessibilityLabel("Size")
+                    Circle().fill(Color(white: 0.62)).frame(width: 11, height: 11)
                 }
+                .padding(.horizontal, 6)
+                .disabled(desk.tool.kind == nil).opacity(desk.tool.kind == nil ? 0.35 : 1)
                 rule
                 ForEach(SheetMark.Ink.allCases, id: \.self) { ink in
                     choice(false, ink.rawValue.capitalized) { desk.options.ink = ink } label: {

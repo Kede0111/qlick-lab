@@ -44,7 +44,7 @@ struct SheetMark: Identifiable, Hashable, Sendable {
     var strokes: [BristleInk.Stroke] {
         guard kind.freehand else {
             guard points.count == 2 else { return [] }
-            return InkShapes.strokes(kind, variant: variant, from: points[0], to: points[1], weight: weight, seed: seed)
+            return InkShapes.strokes(kind, variant: variant, from: points[0], to: points[1], weight: weight, seed: seed).map(\.bristled)
         }
         let nib: BristleInk.Nib = kind == .brush ? .brush : .pencil
         let n = points.count
@@ -78,7 +78,7 @@ struct SheetMark: Identifiable, Hashable, Sendable {
                 }
             }
         }
-        return [BristleInk.Stroke(points: way, widths: widths, nib: nib, dries: weight * 60)]
+        return [BristleInk.Stroke(points: way, widths: widths, nib: nib, dries: weight * 60).bristled]
     }
 
     /// The same drawing moved, or made larger.
@@ -88,10 +88,29 @@ struct SheetMark: Identifiable, Hashable, Sendable {
         return mark
     }
 
-    /// The nib for each of the bar's three sizes; the brush is broader than the pencil.
-    static func weight(_ size: Int, kind: Kind) -> CGFloat {
-        let widths: [CGFloat] = [0.008, 0.014, 0.024]
-        return widths[min(max(size, 0), 2)] * (kind == .brush ? 2.7 : 1)
+    /// The nib at a size of the tools, `film` being the width of the film: the largest brush covers it from one edge to
+    /// the other. An element's line grows more slowly than the element.
+    static func weight(_ size: Double, kind: Kind, film: CGFloat) -> CGFloat {
+        let usual: CGFloat = 0.014, brush: CGFloat = 2.7
+        switch kind {
+        case .brush: return usual * brush * AnnotateSize.times(size, most: film / (usual * brush))
+        case .pencil: return usual * AnnotateSize.times(size, most: film / (usual * brush))
+        default: return usual * pow(AnnotateSize.times(size, most: film / 0.24), 0.75)
+        }
+    }
+}
+
+/// The one size of the tools, from 0 to 1: the nib's, and that of the elements laid at a click. A third of the way up
+/// is the hand's usual; the top is as large as a strip of film allows.
+enum AnnotateSize {
+    static let usual = 1.0 / 3
+    static let least: CGFloat = 0.4
+    static let step = 0.05
+
+    /// How many times the usual size, `most` at the top; by equal ratios, as the eye tells sizes.
+    static func times(_ size: Double, most: CGFloat) -> CGFloat {
+        let t = CGFloat(min(max(size, 0), 1)), u = CGFloat(usual)
+        return t < u ? pow(least, (u - t) / u) : pow(max(most, 1), (t - u) / (1 - u))
     }
 }
 

@@ -162,6 +162,8 @@ struct ContactSheetLayout: Equatable, Sendable {
     }
     /// The width the strips cover: a full strip's length, or those side by side.
     var stripLength: CGFloat { runsDown ? CGFloat(across) * (stripHeight + gap) - gap : length(columns) }
+    /// A full strip of film, as it lies.
+    var fullStrip: CGSize { runsDown ? CGSize(width: stripHeight, height: length(columns)) : CGSize(width: length(columns), height: stripHeight) }
     /// Strips are centred on the sheet.
     var originX: CGFloat { max(((width - stripLength) / 2).rounded(), margin) }
     var top: CGFloat { margin + header }
