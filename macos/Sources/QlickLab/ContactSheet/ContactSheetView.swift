@@ -109,6 +109,9 @@ import SwiftUI
         return context.makeImage() ?? image
     }
 
+    /// What's drawn on the frames by hand (the Annotate room), over their film as over them.
+    private var annotated: [(index: Int, marks: [SheetMark])] = []
+
     // Marks as last drawn, to animate the ones that change.
     private var drawnFlags: [URL: PhotoSidecar.Flag] = [:]
     private var markAnimations: [URL: CFTimeInterval] = [:]
@@ -225,17 +228,7 @@ import SwiftUI
         let optionsNow = lab.sheet
         // A frame keeps its number whatever the filter shows: its place in the roll.
         if shown != files || numbers.isEmpty {
-            var numbers: [URL: String] = [:]
-            var count = 0
-            for item in library.items {
-                if let id = item.url.variantID, let copies = library.duplicates[item.url.photoFile], let copy = copies.firstIndex(of: id) {
-                    numbers[item.url] = String(format: "%02d", count) + String(UnicodeScalar(UInt8(98 + min(copy, 24))))
-                } else {
-                    count += 1
-                    numbers[item.url] = String(format: "%02d", count)
-                }
-            }
-            self.numbers = numbers
+            numbers = Self.numbers(library)
         }
         let filesChanged = shown != files
         if filesChanged {
@@ -275,12 +268,32 @@ import SwiftUI
         _ = library.looks
         if options.style == .detail { _ = lab.facts.facts }
         needsDisplay = true
+        annotated = options.showAnnotations && !lab.projects.annotations.isEmpty
+            ? files.indices.compactMap { index in
+                let marks = lab.projects.annotations(on: files[index].url)
+                return marks.isEmpty ? nil : (index, marks)
+            } : []
         let current = model.selection.current
         if current != seenCurrent {
             seenCurrent = current
             if let current, let index = indexOf[current], !isPainting { reveal(index) }
         }
         loadVisible()
+    }
+
+    /// Each photograph's place in the roll, a version's its photograph's with a letter.
+    static func numbers(_ library: PhotoLibrary) -> [URL: String] {
+        var numbers: [URL: String] = [:]
+        var count = 0
+        for item in library.items {
+            if let id = item.url.variantID, let copies = library.duplicates[item.url.photoFile], let copy = copies.firstIndex(of: id) {
+                numbers[item.url] = String(format: "%02d", count) + String(UnicodeScalar(UInt8(98 + min(copy, 24))))
+            } else {
+                count += 1
+                numbers[item.url] = String(format: "%02d", count)
+            }
+        }
+        return numbers
     }
 
     private func makeHeading() -> SheetHeading {
@@ -502,6 +515,7 @@ import SwiftUI
         }
         for (index, content) in contents { renderer.drawSelection(context, index: index, content) }
         for (index, content) in contents { renderer.drawMark(context, index: index, content) }
+        for (index, marks) in annotated where index < layout.count { renderer.drawAnnotations(context, index: index, marks, image: pictures.image(files[index].url), fallback: model.aspects.ratio(of: files[index].url), clip: dirtyRect) }
         if let dropSlot, let bar = dropBar(dropSlot) {
             context.setFillColor(Theme.NS.accent.cgColor)
             context.addPath(CGPath(roundedRect: bar, cornerWidth: 1.5, cornerHeight: 1.5, transform: nil))
@@ -906,6 +920,7 @@ extension ContactSheetView: NSDraggingSource {
         add("Open in Develop", #selector(develop), key: keys.key(.develop))
         add("See Larger", #selector(loupe), key: keys.key(.loupe))
         add(count > 1 ? "Compare the \(count) Frames" : "Compare with the Next", #selector(compare), key: keys.key(.compare))
+        add("Annotate", #selector(annotate))
         menu.addItem(.separator())
         // The same keys as the menu bar's and Develop's menu.
         add("Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: model.canCopyEdits)
@@ -996,6 +1011,7 @@ extension ContactSheetView: NSDraggingSource {
     @objc private func unmark() { model.setFlag(nil) }
     @objc private func rate(_ sender: NSMenuItem) { model.setRating(sender.tag) }
     @objc private func develop() { model.click(item); sheet.lab.show(.develop) }
+    @objc private func annotate() { sheet.lab.annotateDesk.asked = item; sheet.lab.show(.annotate) }
     @objc private func loupe() { sheet.lab.loupe = item }
     @objc private func compare() { sheet.lab.compareSelection() }
     @objc private func copyEdits() { model.copyEdits(from: item) }

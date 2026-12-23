@@ -61,6 +61,7 @@ import AppKit
         add(view, "Vertical Strips", #selector(toggleStripsDown))
         add(view, "Red Pencil", #selector(togglePencil))
         add(view, "Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
+        add(view, "Annotations", #selector(toggleAnnotations))
     }
 
     func addRawJPEGsItem(to menu: NSMenu) { add(menu, "Hide JPEGs with a RAW", #selector(toggleRawJPEGs)) }
@@ -135,7 +136,7 @@ import AppKit
             item.toolTip = url.path
         }
     }
-    @objc private func printSheet() { if lab.workspace != .contactSheet { lab.show(.contactSheet) }; lab.printing = true }
+    @objc private func printSheet() { if lab.workspace != .contactSheet, lab.workspace != .annotate { lab.show(.contactSheet) }; lab.printing = true }
     @objc private func compare() { lab.compareSelection() }
     @objc private func loupe() { if let current = model.selection.current { lab.loupe = lab.loupe == nil ? current : nil } }
     @objc private func togglePencil() { lab.sheet.tool = lab.sheet.tool == .pencil ? .pointer : .pencil }
@@ -146,6 +147,7 @@ import AppKit
     @objc private func toggleRawJPEGs() { model.library.hidesRawJPEGs.toggle() }
     @objc private func toggleOriginals() { model.showsOriginals.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }
+    @objc private func toggleAnnotations() { lab.sheet.showAnnotations.toggle() }
     @objc private func toggleSidebar() { lab.sidebarVisible.toggle() }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -173,6 +175,7 @@ import AppKit
         case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
         case #selector(toggleOriginals): item.state = model.showsOriginals ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet
+        case #selector(toggleAnnotations): item.state = lab.sheet.showAnnotations ? .on : .off; return sheet && lab.sheet.style != .grid
         case #selector(toggleSidebar): item.state = lab.sidebarVisible ? .on : .off; return true
         case #selector(togglePhotoInfo):
             item.state = (sheet ? lab.sheet.showInfo : lab.infoVisible) ? .on : .off

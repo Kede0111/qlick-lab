@@ -322,7 +322,7 @@ final class EdgeSplitView: NSSplitView {
         guard event.type == .keyDown, event.window === window, model.alert == nil, event.modifierFlags.contains(.numericPad),
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
               let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (0...5).contains(digit),
-              model.lab.takesPhotoKeys || model.mode == .grid,
+              model.lab.takesPhotoKeys || model.mode == .grid && model.lab.workspace != .annotate,
               !(window?.firstResponder is NSText), !model.cropping else { return false }
         if !event.isARepeat { model.lab.menuRate(digit) }
         return true
@@ -343,7 +343,7 @@ final class EdgeSplitView: NSSplitView {
     private func filterBarKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, event.characters == "\\",
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-              model.mode == .grid || (model.lab.workspace == .contactSheet && shell.roomCoversEditor),
+              model.mode == .grid && model.lab.workspace != .annotate || (model.lab.workspace == .contactSheet && shell.roomCoversEditor),
               !(window?.firstResponder is NSText) else { return false }
         model.lab.filterBarVisible.toggle()
         return true

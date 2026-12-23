@@ -127,7 +127,7 @@ struct LabProject: Codable, Identifiable, Hashable, Sendable {
 
 /// One of the catalogue's files, as the lab keeps track of what it couldn't write or read (`ProjectStore.unwritten`).
 enum CatalogPart: Hashable, Sendable {
-    case archive(UUID), boxes, removed, stacks
+    case archive(UUID), boxes, removed, stacks, annotations
 
     var fileName: String {
         switch self {
@@ -135,6 +135,7 @@ enum CatalogPart: Hashable, Sendable {
         case .boxes: BoxesFile.fileName
         case .removed: RemovedFile.fileName
         case .stacks: StacksFile.fileName
+        case .annotations: AnnotationsFile.fileName
         }
     }
 
@@ -151,6 +152,7 @@ enum CatalogPart: Hashable, Sendable {
         if archives > 0 { what.append(archives == 1 ? "an Archive" : "\(archives) Archives") }
         if parts.contains(.boxes) { what.append("the Boxes") }
         if parts.contains(.stacks) { what.append("the stacks") }
+        if parts.contains(.annotations) { what.append("the annotations") }
         if parts.contains(.removed) { what.append("the list of removed photographs") }
         let listed = what.formatted(.list(type: .and).locale(Locale(identifier: "en_GB")))
         let files = parts.map { "“\($0.fileName)”" }.sorted().joined(separator: ", ")
@@ -309,6 +311,7 @@ struct RollStats: Equatable, Sendable {
         boxes = []
         removed = []
         stacks = []
+        annotations = [:]
         counting = [:]
         stats = [:]
     }
@@ -329,7 +332,7 @@ struct RollStats: Equatable, Sendable {
         decoder.dateDecodingStrategy = .iso8601
         // The folders of links whole projects were shown through before 0.3: lists need none now. Only the links go.
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("Views", isDirectory: true))
-        let candidates = files.filter { $0.pathExtension == "json" && ![SavedImportSettings.fileName, BoxesFile.fileName, RemovedFile.fileName, LastImportFile.fileName, StacksFile.fileName].contains($0.lastPathComponent) }
+        let candidates = files.filter { $0.pathExtension == "json" && ![SavedImportSettings.fileName, BoxesFile.fileName, RemovedFile.fileName, LastImportFile.fileName, StacksFile.fileName, AnnotationsFile.fileName].contains($0.lastPathComponent) }
         projects = candidates
             .compactMap { try? decoder.decode(LabProject.self, from: Data(contentsOf: $0)) }
             // A newer schema is left alone, never written over.
@@ -342,11 +345,13 @@ struct RollStats: Equatable, Sendable {
         if BoxesFile.isForeign(inCatalog: directory) { unreadable.insert(.boxes) }
         if RemovedFile.isForeign(inCatalog: directory) { unreadable.insert(.removed) }
         if StacksFile.isForeign(inCatalog: directory) { unreadable.insert(.stacks) }
+        if AnnotationsFile.isForeign(inCatalog: directory) { unreadable.insert(.annotations) }
         let read = Set(projects.map(\.id))
         for case let id? in candidates.map({ UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }) where !read.contains(id) { unreadable.insert(.archive(id)) }
         boxes = unreadable.contains(.boxes) ? [] : BoxesFile.read(inCatalog: directory) ?? []
         removed = unreadable.contains(.removed) ? [] : RemovedFile.read(inCatalog: directory) ?? []
         stacks = unreadable.contains(.stacks) ? [] : StacksFile.read(inCatalog: directory) ?? []
+        annotations = unreadable.contains(.annotations) ? [:] : AnnotationsFile.read(inCatalog: directory) ?? [:]
         if !unreadable.isEmpty { report(CatalogPart.message(unreadable: unreadable, catalog: CatalogList.name(of: directory))) }
         convert()
         followFolders()
@@ -483,6 +488,7 @@ struct RollStats: Equatable, Sendable {
         case .boxes: try BoxesFile.write(boxes, inCatalog: directory)
         case .removed: try RemovedFile.write(removed, inCatalog: directory)
         case .stacks: try StacksFile.write(stacks, inCatalog: directory)
+        case .annotations: try AnnotationsFile.write(annotations, inCatalog: directory)
         }
     }
 
@@ -587,6 +593,16 @@ struct RollStats: Equatable, Sendable {
         guard new != stacks, canChange(.stacks) else { return }
         stacks = new
         note(.stacks) { try StacksFile.write(new, inCatalog: directory) }
+    }
+
+    /// What's drawn on the contact sheet by hand (`SheetMark`, `annotations.json`), by photograph.
+    private(set) var annotations: [String: [SheetMark]] = [:]
+
+    /// The annotations in place of these, written at once (a line drawn, its undo).
+    func replaceAnnotations(_ new: [String: [SheetMark]]) {
+        guard new != annotations, canChange(.annotations) else { return }
+        annotations = new
+        note(.annotations) { try AnnotationsFile.write(new, inCatalog: directory) }
     }
 
     /// Told when `removed` changes, with the photographs that came or went, so what's listed follows (`LabState`).
@@ -849,6 +865,11 @@ struct RollStats: Equatable, Sendable {
         replaceBoxes(boxes.map { $0.moving(move) })
         replaceRemoved(Set(removed.map(move)))
         replaceStacks(stacks.map { stack in var stack = stack; stack.frames = stack.frames.map(move); return stack })
+        replaceAnnotations(Dictionary(annotations.map { key, marks in
+            // A version's key is its photograph's path and its own id.
+            let parts = key.split(separator: "#", maxSplits: 1).map(String.init)
+            return (([move(parts[0])] + parts.dropFirst()).joined(separator: "#"), marks)
+        }, uniquingKeysWith: { $0 + $1 }))
         followFolders()
         countAll()
     }

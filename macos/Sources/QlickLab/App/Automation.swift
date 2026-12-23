@@ -647,6 +647,64 @@ import AppKit
                 }
             }
             if let up = event(.leftMouseUp, last) { photo.mouseUp(with: up) }
+        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=2 | zoom <frame>|out
+        // | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real mouse events on the canvas)
+        // | state <file> | bench <file>
+        case "annotate":
+            let desk = lab.annotateDesk
+            switch words.first {
+            case "tool":
+                guard words.count > 1 else { break }
+                desk.tool = words[1] == "pointer" ? .pointer : words[1] == "eraser" ? .eraser : SheetMark.Kind(rawValue: words[1]).map(AnnotateTool.draw) ?? desk.tool
+                if words.count > 2, let kind = desk.tool.kind { desk.hold(Int(words[2]), of: kind) }
+            case "set":
+                for word in words.dropFirst() {
+                    let pair = word.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard pair.count == 2 else { continue }
+                    switch pair[0] {
+                    case "light": desk.options.lightTable = pair[1] == "1"
+                    case "flags": desk.options.showsFlags = pair[1] == "1"
+                    case "ink": if let ink = SheetMark.Ink(rawValue: pair[1]) { desk.options.ink = ink }
+                    case "size": if let size = Int(pair[1]) { desk.options.size = size }
+                    default: break
+                    }
+                }
+            case "zoom": if words.count > 1, let index = Int(words[1]) { desk.canvas?.fly(to: index) } else { desk.canvas?.flyHome() }
+            case "press":
+                let numbers = words.compactMap(Double.init)
+                guard let window, let canvas = desk.canvas, numbers.count >= 3 else { break }
+                let points = stride(from: 1, to: numbers.count - 1, by: 2).compactMap { canvas.windowPoint(frame: Int(numbers[0]), numbers[$0], numbers[$0 + 1]) }
+                guard let first = points.first, let last = points.last else { break }
+                let flags = modifiers(words), clicks = words.contains("double") ? 2 : 1
+                var time = ProcessInfo.processInfo.systemUptime
+                func event(_ type: NSEvent.EventType, _ at: CGPoint) -> NSEvent? {
+                    time += 0.008
+                    return NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags, timestamp: time, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: clicks, pressure: 1)
+                }
+                defer {
+                    if let nudge = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0,
+                                                      windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(nudge, atStart: false) }
+                }
+                if let down = event(.leftMouseDown, first) { canvas.mouseDown(with: down) }
+                for (a, b) in zip(points, points.dropFirst()) {
+                    let steps = max(Int(hypot(b.x - a.x, b.y - a.y) / 7), 2)
+                    for step in 1...steps {
+                        let t = CGFloat(step) / CGFloat(steps)
+                        if let moved = event(.leftMouseDragged, CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t)) { canvas.mouseDragged(with: moved) }
+                    }
+                }
+                if !words.contains("hold"), let up = event(.leftMouseUp, last) { canvas.mouseUp(with: up) }
+            case "bench": if words.count > 1 { try? String(format: "%.1f ms", desk.canvas?.benchmark() ?? 0).write(toFile: words[1], atomically: true, encoding: .utf8) }
+            case "state":
+                guard words.count > 1 else { break }
+                let marks = lab.projects.annotations, seen = desk.canvas?.picturesInView ?? (held: 0, shown: 0, large: 0)
+                var lines = ["tool \(desk.tool.title) zoomed \(desk.zoomed) selected \(desk.selected.count) still \(desk.canvas?.still ?? true) scale \(String(format: "%.3f", desk.canvas?.scale ?? 0)) pictures \(seen.held)/\(seen.shown) large \(seen.large) undo \(window?.undoManager?.undoActionName ?? "")"]
+                for (key, list) in marks.sorted(by: { $0.key < $1.key }) {
+                    lines.append((key as NSString).lastPathComponent + ": " + list.map { "\($0.kind.rawValue)/\($0.variant) \($0.ink.rawValue) \($0.points.count)pt" }.joined(separator: ", "))
+                }
+                try? lines.joined(separator: "\n").write(toFile: words[1], atomically: true, encoding: .utf8)
+            default: break
+            }
         case "undo": window?.undoManager?.undo()
         case "redo": window?.undoManager?.redo()
         case "filter":
@@ -869,7 +927,7 @@ import AppKit
             }
         case "favouriterecipe": if let preset = model.presets.first(where: { $0.name == rest }) { lab.toggleFavourite(recipe: preset) }
         case "print":
-            // print <pdf path> [columns] [white] [down]
+            // print <pdf path> [columns] [white] [down] [simple] [annotations]
             guard let path = words.first else { break }
             var options = SheetPrintOptions.load()
             if words.count > 1, let columns = Int(words[1]) { options.columns = columns }
@@ -877,6 +935,7 @@ import AppKit
             if words.contains("black") { options.background = .black }
             options.runsDown = words.contains("down")
             options.filmDesign = words.contains("simple") ? .simple : .realistic
+            options.showsAnnotations = words.contains("annotations")
             Task {
                 let data = await SheetPrinter(model: model, options: options).pdf()
                 try? data?.write(to: URL(fileURLWithPath: path))
@@ -918,7 +977,8 @@ import AppKit
         window.makeKeyAndOrderFront(nil)
         for character in text {
             let (chars, code): (String, UInt16) = character == "⏎" ? ("\r", 36) : character == "⎋" ? ("\u{1b}", 53)
-                : character == "⌫" ? ("\u{7f}", 51) : (String(character), 0)
+                : character == "⌫" ? ("\u{7f}", 51) : character == "␣" ? (" ", 49) : character == "←" ? ("\u{f702}", 123)
+                : character == "→" ? ("\u{f703}", 124) : (String(character), 0)
             for kind in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, characters: chars,

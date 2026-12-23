@@ -447,6 +447,15 @@ struct ContactSheetRenderer {
         }
     }
 
+    /// What's drawn by hand on a frame, over the film as over the picture. Without its `image`, the picture is where its
+    /// shape, `fallback`, puts it.
+    func drawAnnotations(_ context: CGContext, index: Int, _ marks: [SheetMark], image: CGImage?, fallback: CGFloat = 1.5, clip: CGRect? = nil) {
+        guard !marks.isEmpty else { return }
+        let aspect = image.map { CGFloat($0.width) / CGFloat(max($0.height, 1)) } ?? fallback
+        let (rect, turned) = ContactSheetLayout.fit(aspect: aspect, in: layout.picture(index), sideways: sidewaysVerticals)
+        SheetMarkDrawing.draw(marks, at: SheetMarkDrawing.place(rect, turned: turned), scale: clip == nil ? 8 : 1, clip: clip, in: context)
+    }
+
     /// `tight`: the ring stays close to the picture, where there is no film round it to draw on.
     static func strokes(_ flag: PhotoSidecar.Flag, picture: CGRect, name: String, tight: Bool = false) -> [GreasePencil.Stroke] {
         let weight = GreasePencil.weight(forFrameWidth: max(picture.width, picture.height))

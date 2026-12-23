@@ -33,6 +33,12 @@
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
   the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
+- **Annotate**, a room of the Lab: the contact sheet on a light table, to come close to a frame and draw on it with the
+  mouse or a pen. Pencil, brush and eraser in red, white or black, and elements drawn by hand to lay at a click: 14 arrows,
+  crop marks, rings, crosses, scribbles, lines, blocks and stars, another version each time. What's drawn moves, resizes
+  and undoes; it shows on the contact sheet (View › Annotations hides it) and never changes a pick, a reject or a star.
+  Print leaves it out unless Add annotations is on.
+
 ## 0.2.5 — dodge and burn, spotting
 
 - **Dodge & Burn**, first in the Emulsion tab, works as at the enlarger: brush, wand, gradient and card masks, each

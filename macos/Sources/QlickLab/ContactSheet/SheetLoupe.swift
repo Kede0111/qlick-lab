@@ -66,7 +66,7 @@ struct SheetLoupe: View {
         if let thumbnail { image = thumbnail; shown = item }
         // Then its built preview (built in the background), cropped and turned: at once when
         // it's there; else built now, ahead of the rest, and kept for the next look and for Develop.
-        if let kept = await keptPreview(item) {
+        if let kept = await model.keptPreview(item) {
             guard !Task.isCancelled, current == item else { return }
             image = kept; shown = item
             return
@@ -75,18 +75,20 @@ struct SheetLoupe: View {
         guard !Task.isCancelled, current == item else { return }
         await lab.previewBuilder.ensure(item)
         guard !Task.isCancelled, current == item else { return }
-        if let kept = await keptPreview(item) { image = kept; shown = item; return }
+        if let kept = await model.keptPreview(item) { image = kept; shown = item; return }
         // No preview could be built (no catalog yet): a development of its own.
         let developed = await lab.compareModel.developer.image(.init(item: item, longSide: Int(EditedThumbnailStore.renderLongSide)))
         guard !Task.isCancelled, current == item, let developed else { return }
         image = developed; shown = item
     }
+}
 
+extension EditorModel {
     /// The photograph's kept develop, as its edits crop and turn it.
-    private func keptPreview(_ item: URL) async -> CGImage? {
-        guard let read = model.keptRender(of: item) else { return nil }
+    func keptPreview(_ item: URL) async -> CGImage? {
+        guard let read = keptRender(of: item) else { return nil }
         guard let (whole, _) = await Task.detached(priority: .userInitiated, operation: read).value else { return nil }
-        let state = model.labEdits(for: item).state
+        let state = labEdits(for: item).state
         let size = CGSize(width: whole.width, height: whole.height)
         return ThumbnailComposer.compose(whole, size: size, crop: state.crop, cut: true, rotation: Int(state.params["io.rotate_cw"].double),
                                          border: nil, texture: nil, strip: nil, longSide: CGFloat(max(whole.width, whole.height)),

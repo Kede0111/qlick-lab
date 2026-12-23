@@ -65,6 +65,12 @@ struct SheetPrintOptions: Codable, Equatable, Sendable {
         get { stripsDown == true }
         set { stripsDown = newValue ? true : nil }
     }
+    /// What's drawn in the Annotate room. Never printed unless asked for; optional so options saved before read as not.
+    var annotations: Bool? = nil
+    var showsAnnotations: Bool {
+        get { annotations == true }
+        set { annotations = newValue ? true : nil }
+    }
 
     static let columnRange = 3...9
     static let key = "qlick.printOptions"
@@ -225,6 +231,12 @@ struct SheetPagination: Equatable {
                 contents.append((slot, content))
             }
             for (slot, content) in contents { renderer.drawMark(context, index: slot, content) }
+            if options.showsAnnotations {
+                for (slot, content) in contents {
+                    let url = frames[range.lowerBound + slot].file.url
+                    renderer.drawAnnotations(context, index: slot, model.lab.projects.annotations(on: url), image: content.image, fallback: model.aspects.ratio(of: url))
+                }
+            }
             let footerY = options.page.height - SheetPagination.margin + 4
             ContactSheetRenderer.draw("Qlick Lab  ·  \(date)", font: SheetFonts.text(7), color: palette.writingDim,
                                       at: CGPoint(x: layout.originX + 2, y: footerY), in: context)
@@ -315,6 +327,7 @@ struct SheetPrintDialog: View {
                 }
                 group("Writing") {
                     Toggle("Red pencil marks", isOn: $options.marks)
+                    Toggle("Add annotations", isOn: $options.showsAnnotations)
                     Toggle("Frame numbers", isOn: $options.numbers)
                     Toggle("File names", isOn: $options.names).disabled(options.compact)
                     Toggle("Heading: folder, Archive, film, notes", isOn: $options.heading)

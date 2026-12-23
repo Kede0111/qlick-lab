@@ -222,17 +222,17 @@ struct ShelfSearch: View {
     }
 }
 
-/// The Lab's switch between Develop and the contact sheet, the same photographs either way: one click, or G.
+/// The Lab's switch between Develop, the contact sheet and its annotations, the same photographs each way: one click,
+/// or G between the first two.
 struct LabSheetToggle: View {
     let lab: LabState
 
     var body: some View {
         let key = "G"
-        QSegmented(options: [(false, "Develop", "Develop the photograph (\(key))"), (true, "Contact Sheet", "The contact sheet of the same photographs (\(key))")],
-                   selection: Binding(get: { lab.workspace == .contactSheet }, set: { sheet in
-                       if sheet != (lab.workspace == .contactSheet) { lab.toggleSheet() }
-                   }))
+        QSegmented(options: [(Workspace.develop, "Develop", "Develop the photograph (\(key))"), (.contactSheet, "Contact Sheet", "The contact sheet of the same photographs (\(key))"),
+                             (.annotate, "Annotate", "Draw on the contact sheet (⌥⌘9)")],
+                   selection: Binding(get: { lab.workspace }, set: { if $0 != lab.workspace { lab.show($0) } }))
             .fixedSize()
-            .accessibilityLabel("Develop or contact sheet")
+            .accessibilityLabel("Develop, contact sheet or annotations")
     }
 }

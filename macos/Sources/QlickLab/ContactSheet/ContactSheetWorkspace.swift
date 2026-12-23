@@ -182,12 +182,12 @@ struct MarkGlyph: View {
     }
 }
 
-private struct SheetMessage: View {
+struct SheetMessage: View {
     let text: String
     var body: some View { Text(text).font(.system(size: 13)).foregroundStyle(Theme.dim) }
 }
 
-private struct SheetEmpty: View {
+struct SheetEmpty: View {
     let model: EditorModel
     var body: some View {
         VStack(spacing: 16) {

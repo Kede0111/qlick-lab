@@ -140,7 +140,7 @@ struct BackgroundTask: Identifiable {
     static func inTheBar(_ model: EditorModel) -> Bool {
         guard model.lab.projects.isOpen else { return false }
         switch model.lab.workspace {
-        case .contactSheet, .compare: return true
+        case .contactSheet, .annotate, .compare: return true
         case .develop: return model.mode == .grid || (model.lab.toolbarVisible && !model.imageOnly)
         case .library, .recipes, .films, .papers, .importer, .print: return false
         }
