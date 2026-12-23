@@ -325,13 +325,13 @@ import SwiftUI
         let length = max(clipSize.height - 150, 200)
         func make(header: CGFloat) -> ContactSheetLayout {
             ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth, header: header,
-                               showsNames: options.showNames, showsFilm: options.showFilm, namesUnder: options.fileNames == .under,
+                               showsNames: options.showNames, namesUnder: options.fileNames == .under,
                                runsDown: options.runsDown, length: length, design: options.filmDesign)
         }
         // The shelf keeps to the frames' columns: laid out on the strips' length, its height added to the heading's.
         var next = make(header: headingHeight)
         // Its cards are a lying frame's, whichever way the strips run.
-        let lying = !next.runsDown ? next : ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth, showsFilm: options.showFilm)
+        let lying = !next.runsDown ? next : ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth)
         let shelfNext = shelf.map {
             BoxShelfLayout(spans: $0.spans, width: next.stripLength, frame: lying.frame, pitch: lying.pitch, lead: lying.lead, note: $0.note)
         }

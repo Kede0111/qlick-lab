@@ -718,8 +718,7 @@ import AppKit
                 case "width": if let width = Double(pair[1]) { lab.sheet.frameWidth = width }
                 case "tool": if let tool = SheetOptions.Tool(rawValue: pair[1]) { lab.sheet.tool = tool }
                 case "mark": if let mark = SheetOptions.Mark(rawValue: pair[1]) { lab.sheet.pencilMark = mark }
-                case "film": lab.sheet.showFilm = pair[1] == "1"
-                case "design": if let design = SheetOptions.FilmDesign(rawValue: pair[1]) { lab.sheet.film = design }
+                case "design": if let design = SheetOptions.FilmDesign(rawValue: pair[1]) { lab.sheet.filmDesign = design }
                 case "light": lab.sheet.lightTable = pair[1] == "1"
                 case "names": lab.sheet.fileNames = SheetOptions.FileNames(rawValue: pair[1]) ?? (pair[1] == "1" ? .edge : .off)
                 case "info": lab.sheet.showInfo = pair[1] == "1"

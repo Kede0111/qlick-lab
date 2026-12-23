@@ -143,13 +143,17 @@ final class ContactSheetLayoutTests: XCTestCase {
             XCTAssertEqual(layout.stripHeight, 112 + 2 * 17 + 14 + 13)
             for index in 0..<20 { XCTAssertEqual(layout.index(at: CGPoint(x: layout.picture(index).midX, y: layout.picture(index).midY)), index) }
         }
-        var options = SheetOptions()
-        XCTAssertEqual(options.film, .realistic)
-        options.film = .simple
-        XCTAssertTrue(options.showFilm)
-        options.film = nil
-        XCTAssertFalse(options.showFilm)
-        XCTAssertEqual(options.filmDesign, .simple, "hidden, the film keeps its drawing")
+    }
+
+    /// Options saved while the film could be hidden show it again, in the drawing they held.
+    func testAHiddenFilmComesBackAsItWasDrawn() throws {
+        XCTAssertEqual(SheetOptions.FilmDesign.allCases.map(\.title), ["Realistic", "Normal"])
+        for design in SheetOptions.FilmDesign.allCases {
+            var options = SheetOptions(); options.filmDesign = design; options.frameWidth = 200
+            var saved = try JSONSerialization.jsonObject(with: JSONEncoder().encode(options)) as! [String: Any]
+            saved["showFilm"] = false
+            XCTAssertEqual(try JSONDecoder().decode(SheetOptions.self, from: JSONSerialization.data(withJSONObject: saved)), options)
+        }
     }
 
     func testOptionsSavedBeforeVerticalStripsReadAsLying() throws {

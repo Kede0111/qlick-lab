@@ -86,7 +86,7 @@ import Observation
         let shown = lab.frames, optionsNow = lab.sheet
         if shown != files || numbers.isEmpty { numbers = ContactSheetView.numbers(model.library) }
         let relaid = shown != files || layout.count != shown.count || optionsNow.runsDown != options.runsDown
-            || optionsNow.film != options.film || optionsNow.fileNames != options.fileNames
+            || optionsNow.filmDesign != options.filmDesign || optionsNow.fileNames != options.fileNames
         files = shown
         options = optionsNow
         choices = desk.options
@@ -121,7 +121,7 @@ import Observation
         let frame: CGFloat = 240, margin: CGFloat = 40
         func make(width: CGFloat, across: Int?) -> ContactSheetLayout {
             ContactSheetLayout(style: .classic, count: count, width: width, frameWidth: frame, showsNames: options.showNames, columns: 6, margin: margin,
-                               showsFilm: options.showFilm, namesUnder: options.fileNames == .under, runsDown: options.runsDown,
+                               namesUnder: options.fileNames == .under, runsDown: options.runsDown,
                                length: options.runsDown ? frame * 6.6 : nil, across: across, design: options.filmDesign)
         }
         guard options.runsDown else { return make(width: frame * 6.5 + 2 * margin, across: nil) }

@@ -132,8 +132,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
 
     var style = Style.classic
     var pencilMark = Mark.ring
-    /// The strips of film under the frames; off, only the photographs lie on the sheet.
-    var showFilm = true
     /// A frame's width in points.
     var frameWidth = 168.0
     /// The pointer at first: a click selects, a double-click opens. The pencil (B) marks.
@@ -178,21 +176,17 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Upright frames lie on their side, as they do on a strip of film.
     var sidewaysVerticals = false
 
-    /// The strips' drawing: a 35 mm film as it is, in millimetres, or the lab's first one, simpler, with larger numbers
-    /// and names. Optional so options saved before read as realistic.
+    /// The strips' drawing: a 35 mm film as it is, in millimetres, or the lab's first one, plain, with larger numbers
+    /// and names. Optional so options saved before read as realistic. The film always shows: options saved while it
+    /// could be hidden read as the drawing they held.
     enum FilmDesign: String, Codable, CaseIterable, Sendable {
         case realistic, simple
-        var title: String { self == .realistic ? "Realistic" : "Simple" }
+        var title: String { self == .realistic ? "Realistic" : "Normal" }
     }
     var design: FilmDesign? = nil
     var filmDesign: FilmDesign {
         get { design ?? .realistic }
         set { design = newValue == .realistic ? nil : newValue }
-    }
-    /// The film under the frames, or nil for the photographs alone: one choice in the bar.
-    var film: FilmDesign? {
-        get { showFilm ? filmDesign : nil }
-        set { showFilm = newValue != nil; if let newValue { filmDesign = newValue } }
     }
     /// The strips run from top to bottom, for photographs taken upright. Optional so options saved before read as lying.
     var stripsDown: Bool? = nil

@@ -93,7 +93,7 @@ struct SheetToolbar: View {
             Spacer(minLength: 8)
             BackgroundActivity(model: model)
             SheetStylePicker(lab: lab, menu: fit != .full)
-            // Always in its place, so the view switcher never moves; only the strips have film to hide.
+            // Always in its place, so the view switcher never moves; only the strips have a film.
             let strips = lab.sheet.hasStrips
             if fit != .tight {
             FilmMenu(lab: lab).disabled(!strips).opacity(strips ? 1 : 0.35)
@@ -109,7 +109,7 @@ struct SheetToolbar: View {
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             if fit == .tight {
                 Menu {
-                    Picker("Film", selection: $lab.sheet.film) { FilmMenu.choices }.pickerStyle(.menu).disabled(!strips)
+                    Picker("Film", selection: $lab.sheet.filmDesign) { FilmMenu.choices }.pickerStyle(.menu).disabled(!strips)
                     Toggle("Vertical Strips", isOn: $lab.sheet.runsDown).disabled(!strips)
                     Toggle("Light Table", isOn: $lab.sheet.lightTable)
                     Toggle(strips && lab.sheet.runsDown ? "Wide Frames on Their Side" : "Upright Frames on Their Side", isOn: $lab.sheet.sidewaysVerticals)
@@ -251,27 +251,26 @@ struct FrameInfoPanel: View {
     }
 }
 
-/// The film under the frames: Realistic, Simple, or none.
+/// The film under the frames: Realistic or Normal.
 struct FilmMenu: View {
     let lab: LabState
 
     @ViewBuilder static var choices: some View {
-        ForEach(SheetOptions.FilmDesign.allCases, id: \.self) { Text($0.title).tag(SheetOptions.FilmDesign?.some($0)) }
-        Text("Off").tag(SheetOptions.FilmDesign?.none)
+        ForEach(SheetOptions.FilmDesign.allCases, id: \.self) { Text($0.title).tag($0) }
     }
 
     var body: some View {
         @Bindable var lab = lab
         Menu {
-            Picker("", selection: $lab.sheet.film) { Self.choices }.pickerStyle(.inline).labelsHidden()
+            Picker("", selection: $lab.sheet.filmDesign) { Self.choices }.pickerStyle(.inline).labelsHidden()
         } label: {
             Image(systemName: "film")
                 .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(lab.sheet.showFilm && lab.sheet.hasStrips ? Theme.accent : Color(white: 0.72))
+                .foregroundStyle(Color(white: 0.72))
                 .frame(width: 28, height: 26)
         }
         .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-        .help("Film: \(lab.sheet.film?.title ?? "Off")")
+        .help("Film: \(lab.sheet.filmDesign.title)")
     }
 }
 
