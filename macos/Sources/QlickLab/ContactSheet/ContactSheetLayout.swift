@@ -23,6 +23,8 @@ struct ContactSheetLayout: Equatable, Sendable {
     let namesUnder: Bool
     /// The film under the frames: its base and perforations.
     let showsFilm: Bool
+    /// The film's drawing (`SheetOptions.FilmDesign`): to the millimetre, or the simpler one with bands for its print.
+    let design: SheetOptions.FilmDesign
     /// The strips run from top to bottom, side by side, as when the photographs are upright: the film turned a quarter
     /// clockwise, its frames upright, read down one strip and then down the next. `columns` is then the frames of a
     /// strip, and a sheet with more strips than fit side by side goes on in another row of them underneath.
@@ -46,9 +48,11 @@ struct ContactSheetLayout: Equatable, Sendable {
     let margin: CGFloat
 
     init(style: Style, count: Int, width: CGFloat, frameWidth: CGFloat, header: CGFloat = 0, showsNames: Bool = true, columns fixed: Int? = nil, margin: CGFloat? = nil,
-         showsFilm: Bool = true, namesUnder: Bool = false, runsDown down: Bool = false, length: CGFloat? = nil, across fixedAcross: Int? = nil) {
+         showsFilm: Bool = true, namesUnder: Bool = false, runsDown down: Bool = false, length: CGFloat? = nil, across fixedAcross: Int? = nil,
+         design: SheetOptions.FilmDesign = .realistic) {
         self.style = style == .grid ? .detail : style
         self.showsFilm = showsFilm
+        self.design = design
         self.count = max(count, 0)
         self.width = max(width, 1)
         self.header = header
@@ -107,14 +111,15 @@ struct ContactSheetLayout: Equatable, Sendable {
         self.lead = lead
         let h = (w * 2 / 3).rounded()
         frame = down ? CGSize(width: h, height: w.rounded()) : CGSize(width: w.rounded(), height: h)
-        let bands = Self.bands(style: style, short: h, film: showsFilm, names: showsNames, under: under)
+        let realistic = showsFilm && design == .realistic
+        let bands = Self.bands(style: style, short: h, film: realistic, names: showsNames, under: under)
         numberBand = bands.number
         printBand = bands.print
         switch style {
         case .classic, .compact:
             // A 35 mm strip as it is: 35 mm wide, the 24 mm frame between two edges of 5.5 mm that hold the
             // perforations and, outside them, the edge print.
-            perforation = !showsFilm ? 0 : style == .classic ? h * 5.5 / 24 : (h * 0.12).rounded()
+            perforation = !showsFilm ? 0 : style == .compact ? (h * 0.12).rounded() : realistic ? h * 5.5 / 24 : (h * 0.15).rounded()
             // Without the film, strips that run down have their names in the pitch, not beside them.
             gap = (style == .classic ? max((h * 0.2).rounded(), 14) : showsFilm || !down ? 3 : 8) + (under && (showsFilm || !down) ? Self.nameBand(h) : 0)
         case .detail, .grid:
@@ -125,7 +130,7 @@ struct ContactSheetLayout: Equatable, Sendable {
         across = !down ? 1 : fixedAcross ?? max(Int(((inner + gap) / (strip + gap)).rounded(.down)), 1)
     }
 
-    /// The bands over and under a frame, for its number and its name, where there is no film edge to print them on.
+    /// The bands over and under a frame, for its number and its name, where they aren't printed outside the perforations.
     private static func bands(style: Style, short h: CGFloat, film: Bool, names: Bool, under: Bool) -> (number: CGFloat, print: CGFloat) {
         switch style {
         case .classic where film: (0, 0)
@@ -271,7 +276,7 @@ struct ContactSheetLayout: Equatable, Sendable {
     /// The perforations of a strip's top or bottom row: eight to a frame, as on 135 film.
     func perforations(strip: CGRect, top: Bool) -> [CGRect] {
         guard perforation > 0 else { return [] }
-        if style == .classic {
+        if style == .classic, design == .realistic {
             // Every 4.75 mm, at a Kodak Standard perforation's size, lined up on the frames as a camera's sprocket does.
             let mm = millimetre, k = Self.perforationMM
             let size = CGSize(width: k.along * mm, height: k.across * mm)

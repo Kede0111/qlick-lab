@@ -661,6 +661,7 @@ import AppKit
                 case "tool": if let tool = SheetOptions.Tool(rawValue: pair[1]) { lab.sheet.tool = tool }
                 case "mark": if let mark = SheetOptions.Mark(rawValue: pair[1]) { lab.sheet.pencilMark = mark }
                 case "film": lab.sheet.showFilm = pair[1] == "1"
+                case "design": if let design = SheetOptions.FilmDesign(rawValue: pair[1]) { lab.sheet.film = design }
                 case "light": lab.sheet.lightTable = pair[1] == "1"
                 case "names": lab.sheet.fileNames = SheetOptions.FileNames(rawValue: pair[1]) ?? (pair[1] == "1" ? .edge : .off)
                 case "info": lab.sheet.showInfo = pair[1] == "1"
@@ -875,6 +876,7 @@ import AppKit
             if words.contains("white") { options.background = .white }
             if words.contains("black") { options.background = .black }
             options.runsDown = words.contains("down")
+            options.filmDesign = words.contains("simple") ? .simple : .realistic
             Task {
                 let data = await SheetPrinter(model: model, options: options).pdf()
                 try? data?.write(to: URL(fileURLWithPath: path))

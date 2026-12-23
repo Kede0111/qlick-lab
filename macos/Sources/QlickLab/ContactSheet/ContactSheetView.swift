@@ -297,7 +297,7 @@ import SwiftUI
     private var edgeLabel: String { lab.current?.roll.film ?? "" }
 
     private var renderer: ContactSheetRenderer {
-        var renderer = ContactSheetRenderer(layout: layout, palette: options.lightTable ? .lightTable : .dark, sidewaysVerticals: options.sidewaysVerticals,
+        var renderer = ContactSheetRenderer(layout: layout, palette: .of(options.lightTable ? .lightTable : .dark, design: options.filmDesign), sidewaysVerticals: options.sidewaysVerticals,
                                             edgeLabel: edgeLabel)
         renderer.edgeInk = EdgeInk.of(film: edgeLabel, stocks: model.stocks)
         renderer.showsMarks = options.showMarks
@@ -313,7 +313,7 @@ import SwiftUI
         func make(header: CGFloat) -> ContactSheetLayout {
             ContactSheetLayout(style: options.style, count: files.count, width: width, frameWidth: options.frameWidth, header: header,
                                showsNames: options.showNames, showsFilm: options.showFilm, namesUnder: options.fileNames == .under,
-                               runsDown: options.runsDown, length: length)
+                               runsDown: options.runsDown, length: length, design: options.filmDesign)
         }
         // The shelf keeps to the frames' columns: laid out on the strips' length, its height added to the heading's.
         var next = make(header: headingHeight)

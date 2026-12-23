@@ -53,6 +53,12 @@ struct SheetPrintOptions: Codable, Equatable, Sendable {
     var names = true
     var heading = true
     var sidewaysVerticals = false
+    /// The film's drawing. Optional so options saved before read as realistic; the dialog opens as the sheet is.
+    var design: SheetOptions.FilmDesign? = nil
+    var filmDesign: SheetOptions.FilmDesign {
+        get { design ?? .realistic }
+        set { design = newValue == .realistic ? nil : newValue }
+    }
     /// The strips run down the page. Optional so options saved before read as lying; the dialog opens as the sheet is.
     var stripsDown: Bool? = nil
     var runsDown: Bool {
@@ -93,6 +99,7 @@ struct SheetPagination: Equatable {
     /// Strips on a page.
     let rowsPerPage: Int
     let runsDown: Bool
+    let design: SheetOptions.FilmDesign
     /// The height a strip that runs down fills.
     private let length: CGFloat
 
@@ -104,13 +111,14 @@ struct SheetPagination: Equatable {
         showsNames = options.names
         self.count = count
         runsDown = options.runsDown
+        design = options.filmDesign
         length = page.height - 2 * Self.margin - header - Self.footer
         guard !runsDown else {
             rowsPerPage = ContactSheetLayout(style: style, count: columns, width: page.width, frameWidth: 100, header: header, showsNames: showsNames, columns: columns,
-                                             margin: Self.margin, runsDown: true, length: length).across
+                                             margin: Self.margin, runsDown: true, length: length, design: design).across
             return
         }
-        let probe = ContactSheetLayout(style: style, count: columns, width: page.width, frameWidth: 100, header: header, showsNames: showsNames, columns: columns, margin: Self.margin)
+        let probe = ContactSheetLayout(style: style, count: columns, width: page.width, frameWidth: 100, header: header, showsNames: showsNames, columns: columns, margin: Self.margin, design: design)
         let room = page.height - probe.top - Self.margin - Self.footer
         rowsPerPage = max(Int(((room + probe.gap) / probe.rowPitch).rounded(.down)), 1)
     }
@@ -120,7 +128,7 @@ struct SheetPagination: Equatable {
     func range(_ page: Int) -> Range<Int> { min(page * perPage, count)..<min((page + 1) * perPage, count) }
     func layout(_ page: Int) -> ContactSheetLayout {
         ContactSheetLayout(style: style, count: range(page).count, width: self.page.width, frameWidth: 100, header: header, showsNames: showsNames,
-                           columns: columns, margin: Self.margin, runsDown: runsDown, length: length)
+                           columns: columns, margin: Self.margin, runsDown: runsDown, length: length, design: design)
     }
 }
 
@@ -176,7 +184,7 @@ struct SheetPagination: Equatable {
         var box = CGRect(origin: .zero, size: options.page)
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: &box, [kCGPDFContextCreator: "Qlick Lab", kCGPDFContextTitle: heading.title] as CFDictionary) else { return nil }
-        let palette: SheetPalette = options.background == .black ? .blackPaper : .paper
+        let palette = SheetPalette.of(options.background == .black ? .blackPaper : .paper, design: options.filmDesign)
         let date = Date().formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB")))
         var done = 0
         for page in 0..<pagination.pages {
@@ -248,6 +256,7 @@ struct SheetPrintDialog: View {
         self.model = model
         var options = SheetPrintOptions.load()
         options.runsDown = model.lab.sheet.runsDown
+        options.filmDesign = model.lab.sheet.filmDesign
         _options = State(initialValue: options)
     }
 
@@ -295,6 +304,10 @@ struct SheetPrintDialog: View {
                     }
                     row("Direction") {
                         QSegmented(options: [(false, "Horizontal", "Strips across the page"), (true, "Vertical", "Strips down the page")], selection: $options.runsDown)
+                    }
+                    row("Film") {
+                        QSegmented(options: SheetOptions.FilmDesign.allCases.map { ($0, $0.title, $0 == .realistic ? "35 mm film, to the millimetre" : "Plain film, larger numbers and names") },
+                                   selection: $options.filmDesign)
                     }
                     row("Strips") {
                         QSegmented(options: [(false, "Classic", "With file names"), (true, "Tight", "More frames a page")], selection: $options.compact)

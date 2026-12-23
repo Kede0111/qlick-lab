@@ -26,6 +26,8 @@
   click on Histogram, opens them), and the bars close up instead of being cut, in every room.
 - **Import in three blocks**, From, To and With, what is rarely changed folded with its value in sight. The foot counts what is
   really taken and says why the rest stays behind; a checked photograph already in the destination is marked "Already there".
+- **Two film designs in the contact sheet**: Realistic, with the maker's print and true perforations, or Simple, black and
+  plain as before. The film button chooses, or hides the film; Print has the same choice.
 - **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the
   same value, in the same stops.
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than

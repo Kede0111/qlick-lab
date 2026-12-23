@@ -75,6 +75,37 @@ struct SheetPalette {
                                          blank: gray(0.09), pencil: pencilRed, cursor: gray(1), rejectedOpacity: 0.45)
 }
 
+extension SheetPalette {
+    /// The same sheet for a film's drawing: the simple one is flat black, its perforations a shade over the sheet.
+    func drawn(_ design: SheetOptions.FilmDesign, on background: Background) -> SheetPalette {
+        guard design == .simple, background != .lightTable else { return self }
+        var palette = self
+        palette.film = CGColor(gray: 0, alpha: 1)
+        switch background {
+        case .dark:
+            palette.sheet = CGColor(gray: 0.058, alpha: 1); palette.hole = CGColor(gray: 0.135, alpha: 1); palette.filmEdge = CGColor(gray: 1, alpha: 0.07)
+        case .blackPaper:
+            palette.sheet = CGColor(gray: 0.04, alpha: 1); palette.hole = CGColor(gray: 0.17, alpha: 1); palette.filmEdge = CGColor(gray: 1, alpha: 0.1)
+        case .paper: palette.hole = CGColor(gray: 1, alpha: 1)
+        case .lightTable: break
+        }
+        return palette
+    }
+
+    enum Background { case dark, lightTable, paper, blackPaper
+        var palette: SheetPalette {
+            switch self {
+            case .dark: .dark
+            case .lightTable: .lightTable
+            case .paper: .paper
+            case .blackPaper: .blackPaper
+            }
+        }
+    }
+
+    static func of(_ background: Background, design: SheetOptions.FilmDesign) -> SheetPalette { background.palette.drawn(design, on: background) }
+}
+
 /// How the edge print of a film reads on its contact print: amber on colour negative, near white on black and
 /// white, straw on slide film.
 enum EdgeInk {
@@ -180,7 +211,7 @@ struct ContactSheetRenderer {
         context.setFillColor(palette.film)
         context.fill(strip)
         context.setFillColor(palette.hole)
-        let radius = layout.style == .classic ? ContactSheetLayout.perforationMM.corner * layout.millimetre : max(layout.perforation * 0.09, 0.8)
+        let radius = layout.style == .classic && layout.design == .realistic ? ContactSheetLayout.perforationMM.corner * layout.millimetre : max(layout.perforation * 0.09, 0.8)
         for top in [true, false] {
             for hole in layout.perforations(strip: strip, top: top) {
                 context.addPath(CGPath(roundedRect: hole, cornerWidth: radius, cornerHeight: radius, transform: nil))
@@ -341,7 +372,7 @@ struct ContactSheetRenderer {
         // Without the film the edge print is written on the sheet itself.
         let ink = layout.showsFilm ? palette.ink : palette.writing, inkDim = layout.showsFilm ? palette.inkDim : palette.writingDim
         switch layout.style {
-        case .classic where layout.showsFilm:
+        case .classic where layout.showsFilm && layout.design == .realistic:
             drawFilmEdge(context, index: index, content, window: window, strip: strip)
             if layout.namesUnder { drawNameUnder(context, content, window: window) }
         case .classic, .compact:

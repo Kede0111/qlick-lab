@@ -134,6 +134,24 @@ final class ContactSheetLayoutTests: XCTestCase {
         XCTAssertFalse(ContactSheetLayout.fit(aspect: 1.5, in: window, sideways: false).turned)
     }
 
+    func testTheSimpleFilmKeepsItsFirstProportions() {
+        for down in [false, true] {
+            let layout = ContactSheetLayout(style: .classic, count: 20, width: 1200, frameWidth: 168, runsDown: down, length: 900, design: .simple)
+            XCTAssertEqual(layout.perforation, 17)
+            XCTAssertEqual(layout.numberBand, 14)
+            XCTAssertEqual(layout.printBand, 13)
+            XCTAssertEqual(layout.stripHeight, 112 + 2 * 17 + 14 + 13)
+            for index in 0..<20 { XCTAssertEqual(layout.index(at: CGPoint(x: layout.picture(index).midX, y: layout.picture(index).midY)), index) }
+        }
+        var options = SheetOptions()
+        XCTAssertEqual(options.film, .realistic)
+        options.film = .simple
+        XCTAssertTrue(options.showFilm)
+        options.film = nil
+        XCTAssertFalse(options.showFilm)
+        XCTAssertEqual(options.filmDesign, .simple, "hidden, the film keeps its drawing")
+    }
+
     func testOptionsSavedBeforeVerticalStripsReadAsLying() throws {
         var sheet = try JSONSerialization.jsonObject(with: JSONEncoder().encode(SheetOptions())) as! [String: Any]
         sheet["stripsDown"] = nil

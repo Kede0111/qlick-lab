@@ -95,8 +95,8 @@ struct SheetToolbar: View {
             SheetStylePicker(lab: lab, menu: fit != .full)
             // Always in its place, so the view switcher never moves; only the strips have film to hide.
             let strips = lab.sheet.hasStrips
-            if fit != .tight { QIconButton(symbol: "film", help: lab.sheet.showFilm ? "Hide the film: the photographs alone" : "Show the film under the photographs", active: strips && lab.sheet.showFilm) { lab.sheet.showFilm.toggle() }
-                .disabled(!strips).opacity(strips ? 1 : 0.35)
+            if fit != .tight {
+            FilmMenu(lab: lab).disabled(!strips).opacity(strips ? 1 : 0.35)
             QIconButton(symbol: "rectangle.split.3x1", help: "Vertical strips", active: strips && lab.sheet.runsDown) { lab.sheet.runsDown.toggle() }
                 .disabled(!strips).opacity(strips ? 1 : 0.35) }
             HStack(spacing: 6) {
@@ -109,7 +109,7 @@ struct SheetToolbar: View {
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             if fit == .tight {
                 Menu {
-                    Toggle("Film", isOn: $lab.sheet.showFilm).disabled(!strips)
+                    Picker("Film", selection: $lab.sheet.film) { FilmMenu.choices }.pickerStyle(.menu).disabled(!strips)
                     Toggle("Vertical Strips", isOn: $lab.sheet.runsDown).disabled(!strips)
                     Toggle("Light Table", isOn: $lab.sheet.lightTable)
                     Toggle(strips && lab.sheet.runsDown ? "Wide Frames on Their Side" : "Upright Frames on Their Side", isOn: $lab.sheet.sidewaysVerticals)
@@ -248,6 +248,30 @@ struct FrameInfoPanel: View {
             CapsLabel(label, size: 9.5).frame(width: 74, alignment: .leading)
             Text(value).font(Theme.value(11.5)).foregroundStyle(Color(white: 0.86)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+/// The film under the frames: Realistic, Simple, or none.
+struct FilmMenu: View {
+    let lab: LabState
+
+    @ViewBuilder static var choices: some View {
+        ForEach(SheetOptions.FilmDesign.allCases, id: \.self) { Text($0.title).tag(SheetOptions.FilmDesign?.some($0)) }
+        Text("Off").tag(SheetOptions.FilmDesign?.none)
+    }
+
+    var body: some View {
+        @Bindable var lab = lab
+        Menu {
+            Picker("", selection: $lab.sheet.film) { Self.choices }.pickerStyle(.inline).labelsHidden()
+        } label: {
+            Image(systemName: "film")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(lab.sheet.showFilm && lab.sheet.hasStrips ? Theme.accent : Color(white: 0.72))
+                .frame(width: 28, height: 26)
+        }
+        .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+        .help("Film: \(lab.sheet.film?.title ?? "Off")")
     }
 }
 
