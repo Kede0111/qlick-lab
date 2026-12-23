@@ -287,6 +287,10 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// The targets of Develop's right-click menu and of the caption's.
     @ObservationIgnored private(set) lazy var developCommands = DevelopCommands(lab: self)
     @ObservationIgnored private(set) lazy var captionCommands = CaptionCommands(lab: self)
+    /// What's drawn on the photograph in the Annotate room shows over it in Develop (View › Annotations).
+    var developAnnotations = UserDefaults.standard.bool(forKey: "qlick.developAnnotations") {
+        didSet { UserDefaults.standard.set(developAnnotations, forKey: "qlick.developAnnotations") }
+    }
     /// The photograph's metadata, on glass over the canvas (View › Information).
     var infoVisible = UserDefaults.standard.bool(forKey: "qlick.photoInfo") {
         didSet { UserDefaults.standard.set(infoVisible, forKey: "qlick.photoInfo") }

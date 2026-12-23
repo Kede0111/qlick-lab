@@ -93,6 +93,7 @@ struct DevelopToolbar: View {
                 tool("film", "Film Strip (⌥⌘F)", on: model.filmstripOpen) { model.toggleFilmstrip() }
                 // The light table, as on the contact sheet: the photograph on white, or back on black.
                 tool("lightbulb", "Light Table (⌥⇧⌘L)", on: model.lab.sheet.lightTable) { model.lab.sheet.lightTable.toggle() }
+                tool("scribble", "Annotations", on: lab.developAnnotations) { lab.developAnnotations.toggle() }
                 tool("sidebar.right", "Adjustments (⌥⌘I)", on: model.inspectorVisible) { model.togglePane(.adjustments) }
             }
         }

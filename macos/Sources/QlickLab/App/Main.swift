@@ -526,6 +526,12 @@ struct CanvasArea: View {
         .allowsHitTesting(false)
     }
 
+    /// What's drawn on the photograph in the Annotate room, when Develop shows it.
+    private var annotations: [SheetMark] {
+        guard model.lab.developAnnotations, model.lab.workspace == .develop, let item = model.sourceItem else { return [] }
+        return model.lab.projects.annotations(on: item)
+    }
+
     @ViewBuilder private var photograph: some View {
         if model.original == nil, let trial = model.trialImage {
             // A tried stock's tile, enlarged at once until its develop is in (§5.1).
@@ -533,7 +539,7 @@ struct CanvasArea: View {
             PreviewCanvas(image: trial, size: size, rotation: 0, crop: CropSettings(), border: model.border.shown(for: size),
                           filmTexture: model.filmTexture, filmStrip: model.filmStrip, zoomCommand: model.zoomCommand, fit: model.fitImage,
                           scale: model.canvasScale, geometry: geometry, upsideDown: model.upsideDown,
-                          doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) })
+                          doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) }, annotations: annotations)
         } else if let image = model.image {
             canvas(model.original ?? image, size: model.imageSize, rotation: model.imageRotation)
         } else if let standIn = model.standIn {
@@ -541,7 +547,7 @@ struct CanvasArea: View {
             PreviewCanvas(image: standIn, size: Self.standInSize(standIn, photo: model.placeholderSize), rotation: 0, crop: CropSettings(),
                           border: nil, filmTexture: nil, filmStrip: nil, zoomCommand: model.zoomCommand, fit: model.fitImage,
                           scale: model.canvasScale, geometry: geometry, upsideDown: model.upsideDown,
-                          doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) })
+                          doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) }, annotations: annotations)
         } else if let placeholder = model.placeholder {
             canvas(placeholder, size: model.placeholderSize, rotation: model.imageRotation)
         } else {
@@ -606,7 +612,8 @@ struct CanvasArea: View {
                           : image === model.original ? model.shownOriginalDetail.map { ($0.image, $0.rect) } : nil,
                       doubleClick: { [model] in model.doubleClickPhotograph(zoomed: $0) },
                       // The marks stay off while the original is held up.
-                      overlay: model.original == nil ? model.retouch.overlay(masks: model.masks, spots: model.spots, heals: model.heals) : nil)
+                      overlay: model.original == nil ? model.retouch.overlay(masks: model.masks, spots: model.spots, heals: model.heals) : nil,
+                      annotations: annotations)
     }
 }
 

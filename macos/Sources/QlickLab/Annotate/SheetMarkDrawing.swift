@@ -51,6 +51,20 @@ enum SheetMarkDrawing {
         }
     }
 
+    /// `marks` as one picture, for a layer over the photograph, and the place it takes in the photograph's space: what
+    /// they cover of it. `unit` is the photograph's long side in pixels.
+    static func picture(_ marks: [SheetMark], unit: CGFloat = 4096) -> (image: CGImage, rect: CGRect)? {
+        let covered = marks.reduce(CGRect.null) { $0.union(ink($1).bounds) }.intersection(CGRect(x: -0.5, y: -0.5, width: 1, height: 1))
+        guard !covered.isNull, covered.width > 0, covered.height > 0 else { return nil }
+        let k = unit, width = Int((covered.width * k).rounded(.up)), height = Int((covered.height * k).rounded(.up))
+        guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.translateBy(x: 0, y: CGFloat(height))
+        context.scaleBy(x: 1, y: -1)
+        draw(marks, at: CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: -covered.minX * k, ty: -covered.minY * k), in: context)
+        return context.makeImage().map { ($0, CGRect(x: covered.minX, y: covered.minY, width: CGFloat(width) / k, height: CGFloat(height) / k)) }
+    }
+
     /// A mark part-way through its drawing.
     static func draw(_ mark: SheetMark, progress: CGFloat, at place: CGAffineTransform, in context: CGContext) {
         fill(BristleInk.paths(mark.strokes, seed: mark.seed, progress: progress), mark.ink, at: place, in: context)

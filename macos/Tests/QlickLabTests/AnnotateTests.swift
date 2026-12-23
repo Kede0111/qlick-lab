@@ -139,6 +139,21 @@ import XCTest
         XCTAssertEqual(try JSONDecoder().decode(AnnotateOptions.self, from: JSONEncoder().encode(options)).scale, 1)
     }
 
+    /// Develop's picture of the drawings: where they are on the photograph, and only there.
+    func testDevelopShowsWhatIsDrawnOnThePhotograph() throws {
+        XCTAssertNil(SheetMarkDrawing.picture([]))
+        let block = SheetMark(kind: .ring, seed: 7, weight: 0.02, points: [CGPoint(x: 0.1, y: 0.05), CGPoint(x: 0.3, y: 0.25)])
+        let made = try XCTUnwrap(SheetMarkDrawing.picture([block], unit: 1000))
+        XCTAssertEqual(made.rect.midX, 0.2, accuracy: 0.03)
+        XCTAssertEqual(made.rect.midY, 0.15, accuracy: 0.03)
+        XCTAssertEqual(CGFloat(made.image.width), made.rect.width * 1000, accuracy: 1)
+        // A drawing as long as the strip is only drawn where it crosses the photograph.
+        let line = SheetMark(kind: .line, seed: 7, weight: 0.04, points: [CGPoint(x: -3, y: 0), CGPoint(x: 3, y: 0)])
+        XCTAssertEqual(try XCTUnwrap(SheetMarkDrawing.picture([line], unit: 1000)).rect.width, 1, accuracy: 0.002)
+        let away = SheetMark(kind: .cross, seed: 7, weight: 0.02, points: [CGPoint(x: 1, y: 1), CGPoint(x: 1.2, y: 1.2)])
+        XCTAssertNil(SheetMarkDrawing.picture([away]))
+    }
+
     // MARK: The catalogue
 
     func testAMarkIsReadBackAsWritten() throws {

@@ -31,6 +31,8 @@ struct PreviewCanvas: NSViewRepresentable {
     var doubleClick: ((_ zoomed: Bool) -> Void)?
     /// What the spotting and dodge & burn tools draw over the photograph.
     var overlay: RetouchOverlay?
+    /// What's drawn on the photograph in the Annotate room, over its print.
+    var annotations: [SheetMark] = []
 
     func makeNSView(context: Context) -> ImageScrollView {
         let scroll = ImageScrollView()
@@ -74,6 +76,7 @@ struct PreviewCanvas: NSViewRepresentable {
         photo.turned = upsideDown
         photo.showDetail(detail?.image, rect: detail?.rect ?? .zero)
         photo.showOverlay(overlay)
+        photo.showAnnotations(annotations)
         if oldSize != documentSize {
             if commanded || scroll.fitting || oldSize.width == 0 {
                 photo.setFrameSize(documentSize)
@@ -464,6 +467,12 @@ final class PhotographView: NSView {
     /// Over the photograph, in its own layer: what the spotting and dodge & burn tools draw.
     private let marks = CALayer()
     private var overlay: RetouchOverlay?
+    /// Over the print and its border, which the contact sheet shows too, and cut at its edges: what's drawn in the
+    /// Annotate room.
+    private let drawingsClip = CALayer(), drawings = CALayer()
+    private var annotations: [SheetMark] = []
+    private var drawingsRect = CGRect.zero
+    private var drawingsMade: Task<Void, Never>?
     private var borderLayers: BorderLayers!
     private var image: AnyObject?
     private var size = CGSize.zero
@@ -503,7 +512,9 @@ final class PhotographView: NSView {
         detail.isHidden = true
         let none = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "transform": NSNull(), "hidden": NSNull()]
         photo.actions = none; clip.actions = none; turn.actions = none; sharp.actions = none; detail.actions = none
-        marks.actions = none
+        marks.actions = none; drawings.actions = none; drawingsClip.actions = none
+        drawingsClip.masksToBounds = true
+        drawings.minificationFilter = .trilinear
         clip.masksToBounds = true
         photo.addSublayer(detail)
         clip.addSublayer(photo)
@@ -513,6 +524,8 @@ final class PhotographView: NSView {
         turn.addSublayer(clip)
         layer?.addSublayer(turn)
         borderLayers = BorderLayers(in: turn, around: clip)
+        drawingsClip.addSublayer(drawings)
+        turn.addSublayer(drawingsClip)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
@@ -537,6 +550,35 @@ final class PhotographView: NSView {
         placeDetail()
         CATransaction.commit()
     }
+    // MARK: The annotations
+
+    /// Shows `marks` over the print, once drawn off the main thread, or nothing.
+    func showAnnotations(_ marks: [SheetMark]) {
+        guard marks != annotations else { return }
+        annotations = marks
+        drawingsMade?.cancel()
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        drawings.contents = nil
+        CATransaction.commit()
+        guard !marks.isEmpty else { return }
+        drawingsMade = Task { [weak self] in
+            let made = await Task.detached(priority: .userInitiated) { SheetMarkDrawing.picture(marks) }.value
+            guard !Task.isCancelled, let self, let made else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            self.drawings.contents = made.image
+            self.drawingsRect = made.rect
+            self.placeAnnotations()
+            CATransaction.commit()
+        }
+    }
+
+    /// The photograph's space (its centre, its long side) on the print, as the contact sheet lays it. Layers are y-up.
+    private func placeAnnotations() {
+        let long = max(bounds.width, bounds.height), rect = drawingsRect
+        drawingsClip.frame = CGRect(origin: .zero, size: bounds.size)
+        drawings.frame = CGRect(x: bounds.width / 2 + rect.minX * long, y: bounds.height / 2 - rect.maxY * long, width: rect.width * long, height: rect.height * long)
+    }
+
     // MARK: The tools' marks
 
     /// Draws `overlay` over the photograph, or nothing.
@@ -683,6 +725,7 @@ final class PhotographView: NSView {
         Self.layout(clip: clip, photo: photo, size: size, crop: crop, rotation: rotation, center: CGPoint(x: bounds.midX, y: bounds.midY))
         placeDetail()
         placeMarks()
+        placeAnnotations()
         borderLayers.layout(border, photo: displaySize, host: turn, texture: filmTexture, filmStrip: filmStrip)
         refreshSharp()
         CATransaction.commit()

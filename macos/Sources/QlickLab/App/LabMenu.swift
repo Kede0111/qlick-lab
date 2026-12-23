@@ -147,7 +147,9 @@ import AppKit
     @objc private func toggleRawJPEGs() { model.library.hidesRawJPEGs.toggle() }
     @objc private func toggleOriginals() { model.showsOriginals.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }
-    @objc private func toggleAnnotations() { lab.sheet.showAnnotations.toggle() }
+    @objc private func toggleAnnotations() {
+        if lab.workspace == .develop { lab.developAnnotations.toggle() } else { lab.sheet.showAnnotations.toggle() }
+    }
     @objc private func toggleSidebar() { lab.sidebarVisible.toggle() }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
@@ -175,7 +177,10 @@ import AppKit
         case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
         case #selector(toggleOriginals): item.state = model.showsOriginals ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet
-        case #selector(toggleAnnotations): item.state = lab.sheet.showAnnotations ? .on : .off; return sheet && lab.sheet.style != .grid
+        case #selector(toggleAnnotations):
+            let develop = lab.workspace == .develop
+            item.state = (develop ? lab.developAnnotations : lab.sheet.showAnnotations) ? .on : .off
+            return develop || sheet && lab.sheet.style != .grid
         case #selector(toggleSidebar): item.state = lab.sidebarVisible ? .on : .off; return true
         case #selector(togglePhotoInfo):
             item.state = (sheet ? lab.sheet.showInfo : lab.infoVisible) ? .on : .off

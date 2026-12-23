@@ -750,6 +750,7 @@ import AppKit
             else if words.first == "note", words.count == 2 { try? "\(model.cropSession?.angle ?? .nan) \(model.cropSession?.levelNote ?? "")".write(toFile: words[1], atomically: true, encoding: .utf8) }
             else if let degrees = Double(rest), let session = model.cropSession { session.beginStraightening(); session.straighten(to: degrees); session.endStraightening() }
         case "settings": if !rest.isEmpty { UserDefaults.standard.set(rest, forKey: "settingsTab") }; lab.openSettings()
+        case "annotations": lab.developAnnotations = rest != "off"
         case "info": lab.infoVisible = rest != "off"
         case "caption":
             if rest == "off" { lab.caption.visible = false }
