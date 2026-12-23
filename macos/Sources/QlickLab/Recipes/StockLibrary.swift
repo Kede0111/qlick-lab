@@ -78,6 +78,16 @@ enum StockFacts {
         }.last
     }
 
+    /// The stock's name without its maker, nor what's said of it between brackets: "Portra 400", "HP5 Plus".
+    static func short(_ stock: Stock) -> String { String(title(stock).prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces) }
+
+    /// The stock's name without its maker, where the maker is said beside it.
+    static func title(_ stock: Stock) -> String {
+        let title = [maker(stock), "Professional"].reduce(stock.name) { $0.replacingOccurrences(of: $1 + " ", with: "") }
+        // "CineStill 800T": a speed alone is no name.
+        return title.first?.isNumber == true ? stock.name : title
+    }
+
     enum Family: String, CaseIterable, Identifiable {
         case colourNegative, slide, cinema, infrared, blackAndWhite, colourPaper, cinemaPrint, blackAndWhitePaper
         var id: String { rawValue }
@@ -325,12 +335,15 @@ private struct StockCard: View {
                 .buttonStyle(.plain).opacity(favourite || hovered ? 1 : 0)
                 .help(favourite ? "Remove from Favourites" : "Add to Favourites")
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                if inUse { Circle().fill(Theme.accent).frame(width: 5, height: 5).help("Used by the open photograph") }
-                Text(stock.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+            StockTitle(art: { StockArt(stock: stock, family: family, height: StockArt.onCard) }) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    if inUse { Circle().fill(Theme.accent).frame(width: 5, height: 5).help("Used by the open photograph") }
+                    Text(stock.scanner ? stock.name : StockFacts.title(stock)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+                }
+                Text(([lab.isHidden(stock: stock.id) ? "Hidden" : nil, stock.scanner ? nil : StockFacts.maker(stock), family == .blackAndWhite ? family.title : StockFacts.kind(stock, family: family)] as [String?]).compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
             }
-            Text(([lab.isHidden(stock: stock.id) ? "Hidden" : nil, StockFacts.speed(stock).map { "ISO \($0)" }, StockFacts.kind(stock, family: family)] as [String?]).compactMap { $0 }.joined(separator: " · "))
-                .font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
+            .help(stock.name)
         }
         .opacity(lab.isHidden(stock: stock.id) ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -365,6 +378,7 @@ private struct StockDetail: View {
                     Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: .fit)
                         .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
                 }
+                StockArt(stock: stock, family: family, height: 128, leader: 294 - CartridgeArt.width(128))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(alignment: .firstTextBaseline) {
                         Text(stock.name).font(Theme.title(18)).foregroundStyle(Theme.paper).fixedSize(horizontal: false, vertical: true)

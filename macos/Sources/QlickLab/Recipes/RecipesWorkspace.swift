@@ -108,6 +108,7 @@ struct RecipesWorkspace: View {
                                 .font(.system(size: 12.5)).foregroundStyle(Theme.dim).padding(.top, 60)
                         }
                     }
+                    .frame(maxWidth: .infinity)
                     if let current {
                         RecipeDetail(model: model, preset: current, edit: { model.editingRecipe = current }) { name = current.name; renaming = current.url }
                             .frame(width: 330)
@@ -193,16 +194,19 @@ private struct RecipeCard: View {
                 }
                 .buttonStyle(.plain).opacity(favourite || hovered ? 1 : 0)
             }
-            if renaming {
-                TextField("Name", text: $name).textFieldStyle(.roundedBorder).font(.system(size: 12.5)).focused($focused)
-                    .onSubmit(rename).onAppear { focused = true }
-            } else {
-                HStack(spacing: 6) {
-                    if applied { Circle().fill(Theme.accent).frame(width: 5, height: 5).help("Applied to the open photograph") }
-                    Text(preset.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+            let stocks = RecipeFacts.stocks(model, preset)
+            StockTitle(art: { if let film = stocks.film { StockArt(stock: film.stock, family: film.family, height: StockArt.onCard) } }) {
+                if renaming {
+                    TextField("Name", text: $name).textFieldStyle(.roundedBorder).font(.system(size: 12.5)).focused($focused)
+                        .onSubmit(rename).onAppear { focused = true }
+                } else {
+                    HStack(spacing: 6) {
+                        if applied { Circle().fill(Theme.accent).frame(width: 5, height: 5).help("Applied to the open photograph") }
+                        Text(preset.name).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+                    }
                 }
+                Text((hidden ? "Hidden · " : "") + (stocks.film.map { StockFacts.title($0.stock) + " · " + (stocks.print.map { StockFacts.title($0.stock) } ?? "scanned") } ?? RecipeFacts.line(model, preset))).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
             }
-            Text(hidden ? "Hidden · " + RecipeFacts.line(model, preset) : RecipeFacts.line(model, preset)).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(1)
         }
         .opacity(hidden ? 0.55 : 1)
         .contentShape(Rectangle())
@@ -221,6 +225,16 @@ enum RecipeFacts {
     @MainActor static func film(_ model: EditorModel, _ preset: PresetFile) -> String {
         guard case .valid(let film, _, _) = model.presetStatus[preset] else { return "" }
         return model.films.first { $0.id == film }?.name ?? film
+    }
+
+    typealias Entry = (stock: Stock, family: StockFacts.Family)
+
+    /// The recipe's film, and what it's printed on; a scan has no print.
+    @MainActor static func stocks(_ model: EditorModel, _ preset: PresetFile) -> (film: Entry?, print: Entry?) {
+        guard case .valid(let film, let paper, let scan) = model.presetStatus[preset] else { return (nil, nil) }
+        let prints = Set(model.papers.filter(\.isMotionPicturePrint).map(\.id))
+        func entry(_ stock: Stock) -> Entry { (stock, StockFacts.family(stock, cinemaPrints: prints)) }
+        return (model.films.first { $0.id == film }.map(entry), scan ? nil : model.papers.first { $0.id == paper }.map(entry))
     }
 
     @MainActor static func line(_ model: EditorModel, _ preset: PresetFile) -> String {
@@ -248,6 +262,13 @@ private struct RecipeDetail: View {
             VStack(alignment: .leading, spacing: 16) {
                 if let image {
                     Image(decorative: image, scale: 2).resizable().aspectRatio(contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
+                }
+                let stocks = RecipeFacts.stocks(model, preset)
+                if let film = stocks.film {
+                    HStack(alignment: .bottom, spacing: 14) {
+                        StockArt(stock: film.stock, family: film.family, height: 128, leader: 116, tape: preset.name)
+                        if let print = stocks.print { StockArt(stock: print.stock, family: print.family, height: 88) }
+                    }
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     Text(preset.name).font(Theme.title(18)).foregroundStyle(Theme.paper).fixedSize(horizontal: false, vertical: true)

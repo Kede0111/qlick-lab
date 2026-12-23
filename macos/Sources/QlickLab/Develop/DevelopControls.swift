@@ -383,25 +383,6 @@ struct StockPicker: View {
     }
 }
 
-/// A 35 mm canister, drawn: the film's kind in its colour (yellow for colour negative, blue for slide, grey for
-/// black and white).
-struct Canister: View {
-    let stock: Stock
-    var body: some View {
-        let body: Color = stock.bw ? Color(white: 0.55) : stock.positive ? Color(red: 0.2, green: 0.45, blue: 0.85) : Color(red: 0.98, green: 0.74, blue: 0.12)
-        ZStack {
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(white: 0.12)).frame(width: 26, height: 5).offset(y: -17)
-            RoundedRectangle(cornerRadius: 3, style: .continuous).fill(Color(white: 0.12)).frame(width: 26, height: 5).offset(y: 17)
-            RoundedRectangle(cornerRadius: 2, style: .continuous).fill(LinearGradient(colors: [body.opacity(0.75), body, body.opacity(0.7)], startPoint: .leading, endPoint: .trailing))
-                .frame(width: 24, height: 32)
-            Rectangle().fill(Color.black.opacity(0.75)).frame(width: 24, height: 6).offset(y: 6)
-            RoundedRectangle(cornerRadius: 1).fill(Color(white: 0.15)).frame(width: 6, height: 7).offset(x: 13, y: -10)
-        }
-        .frame(width: 34, height: 40)
-        .accessibilityHidden(true)
-    }
-}
-
 private struct PickerRow: View {
     let model: EditorModel
     let paper: Bool
@@ -415,7 +396,10 @@ private struct PickerRow: View {
 
     var body: some View {
         HStack(spacing: 11) {
-            if let canister { Canister(stock: canister) }
+            if let canister {
+                let prints = Set(model.papers.filter(\.isMotionPicturePrint).map(\.id))
+                CartridgeArt(stock: canister, family: StockFacts.family(canister, cinemaPrints: prints), height: 46)
+            }
             if let caption { Text(caption).font(.system(size: 11)).foregroundStyle(Theme.dim).fixedSize() }
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.system(size: paper ? 12 : 15, weight: paper ? .medium : .semibold)).foregroundStyle(paper ? Color(white: 0.85) : Color.white).lineLimit(1)
