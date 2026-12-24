@@ -62,7 +62,8 @@ private struct AnnotateToolbar: View {
     }
 }
 
-/// The tools, at the foot of the sheet; with an element in hand, its versions above them.
+/// The tools, at the foot of the sheet; over them, the versions of the element just taken. The line and the ink are the
+/// next drawing's, and the selected one's.
 struct AnnotatePalette: View {
     /// Black, as the bar above: glass turns the grey of the light table, and the tools on it can't be read.
     static let slate = Color(white: 0.04)
@@ -70,7 +71,7 @@ struct AnnotatePalette: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            if let kind = desk.tool.kind, !kind.freehand {
+            if desk.showsVersions, let kind = desk.tool.kind, InkShapes.count(kind) > 1 {
                 AnnotateVariants(desk: desk, kind: kind)
                     .transition(.opacity)
             }
@@ -79,20 +80,21 @@ struct AnnotatePalette: View {
                 rule
                 tool(.draw(.pencil)); tool(.draw(.brush)); tool(.eraser)
                 rule
+                tool(.draw(.text))
                 ForEach(AnnotateTool.elements, id: \.self) { tool(.draw($0)) }
                 rule
-                HStack(spacing: 7) {
-                    Circle().fill(Color(white: 0.62)).frame(width: 4, height: 4)
-                    Slider(value: $desk.options.scale, in: 0...1) { desk.sizing = $0 }
+                HStack(spacing: 8) {
+                    Capsule().fill(Color(white: 0.62)).frame(width: 12, height: 1)
+                    Slider(value: Binding { desk.options.scale } set: { desk.thickness($0) }, in: 0...1) { desk.size($0) }
                         .controlSize(.mini).tint(Theme.accent).frame(width: 96)
-                        .help("Size ([ ] · ⌃⌥-drag)").accessibilityLabel("Size")
-                    Circle().fill(Color(white: 0.62)).frame(width: 11, height: 11)
+                        .help("Thickness ([ ])").accessibilityLabel("Thickness")
+                    Capsule().fill(Color(white: 0.62)).frame(width: 12, height: 5)
                 }
                 .padding(.horizontal, 6)
-                .disabled(desk.tool.kind == nil).opacity(desk.tool.kind == nil ? 0.35 : 1)
+                .disabled(still).opacity(still ? 0.35 : 1)
                 rule
                 ForEach(SheetMark.Ink.allCases, id: \.self) { ink in
-                    choice(false, ink.rawValue.capitalized) { desk.options.ink = ink } label: {
+                    choice(false, ink.rawValue.capitalized) { desk.dip(ink) } label: {
                         Circle().fill(Color(cgColor: ink.colour)).frame(width: 14, height: 14)
                             .overlay(Circle().strokeBorder(Color.white.opacity(ink == .black ? 0.45 : 0), lineWidth: 1))
                             .padding(3)
@@ -105,14 +107,17 @@ struct AnnotatePalette: View {
             .background(Capsule().fill(Self.slate).overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5)))
         }
         .fixedSize()
-        .animation(Theme.quick, value: desk.tool)
+        .animation(Theme.quick, value: desk.showsVersions)
     }
+
+    /// Nothing in hand has a line to change.
+    private var still: Bool { desk.tool.kind == nil && desk.selected.isEmpty }
 
     private var rule: some View { Rectangle().fill(Color.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 6) }
 
     private func tool(_ tool: AnnotateTool) -> some View {
         let on = desk.tool == tool
-        return choice(on, "\(tool.title) (\(tool.key.uppercased()))") { desk.tool = tool } label: {
+        return choice(on, "\(tool.title) (\(tool.key.uppercased()))") { desk.take(tool) } label: {
             Image(systemName: tool.symbol).font(.system(size: 14, weight: .regular)).foregroundStyle(on ? Theme.paper : Color(white: 0.72))
         }
     }
@@ -136,7 +141,7 @@ private struct AnnotateVariants: View {
     var body: some View {
         let held = desk.variant(kind)
         HStack(spacing: 3) {
-            cell(held == nil, "Another each time") { desk.hold(nil, of: kind) } label: {
+            cell(held == nil, "Another each time (N)") { desk.hold(nil, of: kind) } label: {
                 Image(systemName: "shuffle").font(.system(size: 12)).foregroundStyle(held == nil ? Theme.paper : Color(white: 0.72))
             }
             ForEach(0..<InkShapes.count(kind), id: \.self) { variant in

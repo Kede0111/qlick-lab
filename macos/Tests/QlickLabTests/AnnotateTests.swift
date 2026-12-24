@@ -47,6 +47,7 @@ import XCTest
         defer { desk.options = kept }
         desk.hold(nil, of: .arrow)
         let count = InkShapes.count(.arrow)
+        XCTAssertEqual(InkShapes.everyday(.arrow).count, count)
         XCTAssertEqual(Set((0..<count).map { _ in desk.next(.arrow) }).count, count)
         var last = -1
         for _ in 0..<count * 3 { let next = desk.next(.arrow); XCTAssertNotEqual(next, last); last = next }
@@ -55,7 +56,7 @@ import XCTest
     }
 
     func testTheToolsHaveKeysOfTheirOwn() {
-        XCTAssertEqual(Set(AnnotateTool.all.map(\.key)).count, AnnotateTool.all.count)
+        XCTAssertEqual(Set(AnnotateTool.all.map(\.key) + ["n", "[", "]"]).count, AnnotateTool.all.count + 3)
         XCTAssertEqual(Set(AnnotateTool.all.map(\.title)).count, AnnotateTool.all.count)
         for tool in AnnotateTool.all { XCTAssertNotNil(NSImage(systemSymbolName: tool.symbol, accessibilityDescription: nil), tool.symbol) }
     }
@@ -80,50 +81,85 @@ import XCTest
 
     func testAHandleStretchesFromTheOppositeCorner() {
         let ring = mark(.ring, [CGPoint(x: 0, y: 0), CGPoint(x: 0.2, y: 0.1)])
-        let wide = AnnotateCanvas.resized(ring, box: CGRect(x: 0, y: 0, width: 0.2, height: 0.1), handle: 2, to: CGPoint(x: 0.4, y: 0.3), square: false)
+        let wide = AnnotateCanvas.resized(ring, handle: 2, to: CGPoint(x: 0.4, y: 0.3), square: false)
         XCTAssertEqual(wide.points[0].x, 0, accuracy: 1e-9)
         XCTAssertEqual(wide.points[1].x, 0.4, accuracy: 1e-9)
         XCTAssertEqual(wide.points[1].y, 0.3, accuracy: 1e-9)
         // Pushed past its own corner it stays a thing one can take hold of.
-        let least = AnnotateCanvas.resized(ring, box: CGRect(x: 0, y: 0, width: 0.2, height: 0.1), handle: 2, to: CGPoint(x: -1, y: -1), square: false)
-        XCTAssertGreaterThan(least.points[1].x - least.points[0].x, 0.01)
-        let arrow = AnnotateCanvas.resized(mark(), box: .zero, handle: 1, to: CGPoint(x: 0.4, y: 0.4), square: false)
+        let least = AnnotateCanvas.resized(ring, handle: 2, to: CGPoint(x: -1, y: -1), square: false)
+        XCTAssertGreaterThan(least.points[1].x - least.points[0].x, 0.003)
+        let arrow = AnnotateCanvas.resized(mark(), handle: 1, to: CGPoint(x: 0.4, y: 0.4), square: false)
         XCTAssertEqual(arrow.points, [CGPoint(x: -0.3, y: 0.2), CGPoint(x: 0.4, y: 0.4)])
         // Never longer than what it's given at most.
-        let far = AnnotateCanvas.resized(ring, box: CGRect(x: 0, y: 0, width: 0.2, height: 0.1), handle: 2, to: CGPoint(x: 90, y: 90), square: false, most: 6)
+        let far = AnnotateCanvas.resized(ring, handle: 2, to: CGPoint(x: 90, y: 90), square: false, most: 6)
         XCTAssertEqual(far.points[1].x, 6, accuracy: 1e-6)
         XCTAssertEqual(far.points[1].y, 6, accuracy: 1e-6)
-        let long = AnnotateCanvas.resized(mark(), box: .zero, handle: 1, to: CGPoint(x: 90, y: 0.2), square: false, most: 6)
+        let long = AnnotateCanvas.resized(mark(), handle: 1, to: CGPoint(x: 90, y: 0.2), square: false, most: 6)
         XCTAssertEqual(long.points[1].x - long.points[0].x, 6, accuracy: 1e-6)
+    }
+
+    /// Turned, a box still stretches from the corner opposite the hand, and stays turned.
+    func testATurnedBoxStretchesFromItsCorner() {
+        var ring = mark(.ring, [CGPoint(x: 0, y: 0), CGPoint(x: 0.2, y: 0.1)])
+        ring.turn = 0.6
+        let fixed = CGPoint(x: 0, y: 0).applying(ring.spin), to = CGPoint(x: 0.35, y: 0.4)
+        let wide = AnnotateCanvas.resized(ring, handle: 2, to: to, square: false)
+        let still = CGPoint(x: wide.box.minX, y: wide.box.minY).applying(wide.spin), hand = CGPoint(x: wide.box.maxX, y: wide.box.maxY).applying(wide.spin)
+        XCTAssertEqual(wide.turn, 0.6)
+        XCTAssertEqual(hypot(still.x - fixed.x, still.y - fixed.y), 0, accuracy: 1e-9)
+        XCTAssertEqual(hypot(hand.x - to.x, hand.y - to.y), 0, accuracy: 1e-9)
+    }
+
+    func testADrawingTurnsAboutItsMiddle() {
+        let ring = mark(.ring, [CGPoint(x: 0, y: 0), CGPoint(x: 0.2, y: 0.1)]), turned = AnnotateCanvas.turned(ring, by: .pi / 2)
+        XCTAssertEqual(turned.box.midX, 0.1, accuracy: 1e-9)
+        XCTAssertEqual(turned.box.width, 0.2, accuracy: 1e-9)
+        let ink = SheetMarkDrawing.ink(turned).bounds
+        XCTAssertGreaterThan(ink.height, ink.width)
+        // Four quarters are none.
+        XCTAssertEqual((0..<3).reduce(turned) { mark, _ in AnnotateCanvas.turned(mark, by: .pi / 2) }.turn, 0)
+    }
+
+    // MARK: The words
+
+    func testEveryLetterHasItsStrokes() {
+        let box = CGRect(x: 0, y: 0, width: 10, height: 1)
+        for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZabcxyz0123456789+-×/.,:;!?'\"()&%#*°=→€$£éèêëàâçùûüîïôöñ" {
+            let ink = InkLetters.ink(String(letter), in: box, weight: 0.1, seed: 3)
+            XCTAssertFalse(ink.strokes.isEmpty, String(letter))
+            XCTAssertTrue(ink.outlines.isEmpty, String(letter))
+        }
+        // An accent is one more stroke; a sign the hand lacks is still written.
+        XCTAssertGreaterThan(InkLetters.ink("é", in: box, weight: 0.1, seed: 3).strokes.count, InkLetters.ink("e", in: box, weight: 0.1, seed: 3).strokes.count)
+        XCTAssertFalse(InkLetters.ink("Ж", in: box, weight: 0.1, seed: 3).outlines.isEmpty)
+        XCTAssertEqual(InkLetters.lines("a\nb"), 2)
+    }
+
+    /// Typing on leaves the first letter where it was, and as it was.
+    func testWordsGrowFromTheirFirstLetter() {
+        var word = SheetMark(kind: .text, seed: 9, weight: 0.004, points: [CGPoint(x: 0.1, y: 0.1), CGPoint(x: 0.11, y: 0.15)])
+        word.turn = -.pi / 2
+        let one = word.saying("P"), more = one.saying("Print it\nlarge")
+        let a = CGPoint(x: one.box.minX, y: one.box.minY).applying(one.spin), b = CGPoint(x: more.box.minX, y: more.box.minY).applying(more.spin)
+        XCTAssertEqual(hypot(a.x - b.x, a.y - b.y), 0, accuracy: 1e-9)
+        XCTAssertEqual(one.capital, more.capital, accuracy: 1e-9)
+        for (p, q) in zip(one.strokes[0].points, more.strokes[0].points) { XCTAssertEqual(hypot(p.x - q.x, p.y - q.y), 0, accuracy: 1e-9) }
     }
 
     // MARK: The size
 
-    /// The nib and the elements grow with the one size, from the hand's usual to a strip of film and no further.
-    func testTheLargestSizeIsAStripOfFilm() {
+    /// The line thickens from the hand's usual to the width of the film and no further.
+    func testTheThickestLineIsTheFilms() {
         for down in [false, true] {
             let layout = ContactSheetLayout(style: .classic, count: 24, width: 1640, frameWidth: 240, columns: 6, runsDown: down, length: down ? 1600 : nil)
             let strip = CGSize(width: layout.fullStrip.width / layout.long, height: layout.fullStrip.height / layout.long)
             XCTAssertEqual(layout.fullStrip, layout.strip(0).size)
-            let film = min(strip.width, strip.height), half = CGSize(width: 0.5, height: 1.0 / 3)
+            let film = min(strip.width, strip.height)
             XCTAssertEqual(SheetMark.weight(1, kind: .brush, film: film), film, accuracy: 1e-9)
             for kind in SheetMark.Kind.allCases {
                 let weights = stride(from: 0.0, through: 1, by: 0.1).map { SheetMark.weight($0, kind: kind, film: film) }
                 XCTAssertEqual(weights, weights.sorted(), "\(kind)")
                 XCTAssertLessThanOrEqual(weights.last!, film + 1e-9, "\(kind)")
-            }
-            for kind in AnnotateTool.elements {
-                func size(_ size: Double) -> CGSize {
-                    let p = AnnotateDesk.placed(kind, at: CGPoint(x: 0.1, y: 0.05), half: half, strip: strip, size: size)
-                    return CGSize(width: abs(p[1].x - p[0].x), height: abs(p[1].y - p[0].y))
-                }
-                let most = size(1), more = size(4)
-                XCTAssertEqual(most.width, more.width, accuracy: 1e-9, "\(kind)")
-                XCTAssertLessThanOrEqual(most.width, strip.width + 1e-9, "\(kind)")
-                XCTAssertLessThanOrEqual(most.height, strip.height + 1e-9, "\(kind)")
-                XCTAssertTrue(abs(most.width - strip.width) < 1e-6 || abs(most.height - strip.height) < 1e-6, "\(kind) fills the strip one way")
-                XCTAssertLessThan(size(0).width, size(AnnotateSize.usual).width, "\(kind)")
-                XCTAssertLessThan(size(AnnotateSize.usual).width, most.width, "\(kind)")
             }
         }
     }
@@ -166,6 +202,11 @@ import XCTest
         XCTAssertEqual(back.ink, .white)
         XCTAssertEqual(back.pressure, line.pressure)
         XCTAssertEqual(back.weight, line.weight, accuracy: 1e-5)
+        var word = mark(.text)
+        word.text = "N° 12 → 4×5"; word.turn = -1.25
+        let read = try JSONDecoder().decode(SheetMark.self, from: JSONEncoder().encode(word))
+        XCTAssertEqual(read.text, word.text)
+        XCTAssertEqual(read.turn, word.turn, accuracy: 1e-5)
         for (a, b) in zip(back.points, line.points) { XCTAssertEqual(a.x, b.x, accuracy: 1e-5); XCTAssertEqual(a.y, b.y, accuracy: 1e-5) }
     }
 

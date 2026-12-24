@@ -2,14 +2,14 @@
 import CoreGraphics
 import Foundation
 
-/// The elements ready to lay on the sheet, each drawn as a hand would, in several versions: arrows, crop corners and
-/// boxes, rings, crosses, scribbles, lines, blocks and stars. A version is a way of drawing; the seed changes its bow,
+/// The elements ready to lay on the sheet, each drawn as a hand would, in several versions: arrows, rectangles and
+/// crop corners, rings, crosses, scribbles, lines, blocks and stars. A version is a way of drawing; the seed changes its bow,
 /// its wobble, its pressure and its overshoot, so the same version laid twice is never the same drawing.
 enum InkShapes {
     /// How many versions of `kind` there are.
     static func count(_ kind: SheetMark.Kind) -> Int {
         switch kind {
-        case .pencil, .brush: 1
+        case .pencil, .brush, .text: 1
         case .arrow: 14
         case .frame: 9
         case .ring: 7
@@ -21,6 +21,16 @@ enum InkShapes {
         }
     }
 
+    /// The versions that say the same thing: those that come one after another when none is held. The rest are chosen: a
+    /// rectangle's corners alone, a ring crossed out.
+    static func everyday(_ kind: SheetMark.Kind) -> [Int] {
+        switch kind {
+        case .frame: [0, 1, 8]
+        case .ring: [0, 1, 2, 6]
+        default: Array(0..<count(kind))
+        }
+    }
+
     /// An element from `a` to `b`: the tail and the tip of an arrow, the ends of a line, two opposite corners for the
     /// rest. `w` is the nib's width.
     static func strokes(_ kind: SheetMark.Kind, variant: Int, from a: CGPoint, to b: CGPoint, weight w: CGFloat, seed: UInt32) -> [BristleInk.Stroke] {
@@ -28,7 +38,7 @@ enum InkShapes {
         let variant = ((variant % count(kind)) + count(kind)) % count(kind)
         let box = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: max(abs(b.x - a.x), w), height: max(abs(b.y - a.y), w))
         switch kind {
-        case .pencil, .brush: return []
+        case .pencil, .brush, .text: return []
         case .arrow: return hand.arrow(variant, from: a, to: b)
         case .line: return hand.underline(variant, from: a, to: b)
         case .frame: return hand.frame(variant, box)
@@ -42,7 +52,7 @@ enum InkShapes {
 }
 
 /// A hand holding a nib: every line it draws bows and trembles a little.
-private final class Hand {
+final class Hand {
     var random: RejectCross.Random
     let w: CGFloat
 
@@ -257,7 +267,7 @@ private final class Hand {
         }
     }
 
-    // MARK: Crop marks
+    // MARK: Rectangles
 
     func frame(_ variant: Int, _ r: CGRect) -> [Stroke] {
         let side = min(r.width, r.height), over = side * 0.05

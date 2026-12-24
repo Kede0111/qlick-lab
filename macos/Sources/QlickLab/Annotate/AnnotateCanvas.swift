@@ -7,7 +7,7 @@ import Observation
 /// The film and its frames are the contact sheet's, drawn by the same renderer in the sheet's own units; the view only
 /// moves over them. What's under the hand (the line being drawn, an element being sized, the selection) lies on a
 /// sheet of glass over it (`AnnotateGlass`), so following the mouse never redraws the photographs.
-@MainActor final class AnnotateCanvas: NSView {
+@MainActor final class AnnotateCanvas: NSView, NSMenuItemValidation {
     let model: EditorModel
     let lab: LabState
     private var desk: AnnotateDesk { lab.annotateDesk }
@@ -30,7 +30,7 @@ import Observation
     private var flight: (from: (CGFloat, CGPoint), to: (CGFloat, CGPoint), start: CFTimeInterval)?
     private var timer: Timer?
     /// Room for the tools at the foot, and air round the sheet.
-    static let insets = NSEdgeInsets(top: 18, left: 18, bottom: 104, right: 18)
+    static let insets = NSEdgeInsets(top: 18, left: 18, bottom: 74, right: 18)
 
     // The pictures: thumbnails, and the large previews of the frames seen from close.
     private var thumbnails: [URL: (image: CGImage, size: PhotoThumbnails.Size, edited: EditedThumbnail?)] = [:]
@@ -95,13 +95,12 @@ import Observation
             layout = Self.layout(count: files.count, options: options, view: area.size)
             if home || layout.count == 0 { goHome() } else { clamp() }
         }
-        let drawings = lab.projects.annotations
-        marks = drawings.isEmpty ? Array(repeating: [], count: files.count) : files.map { lab.projects.annotations(on: $0.url) }
+        readMarks()
         let standing = Set(marks.joined().map(\.id))
         if !desk.selected.isSubset(of: standing) { DispatchQueue.main.async { [weak self] in self?.desk.selected.formIntersection(standing) } }
         _ = desk.tool
         _ = desk.selected
-        _ = desk.sizing
+        _ = desk.coming
         _ = model.thumbnailVersions
         _ = model.thumbnailStamp
         _ = model.library.looks
@@ -114,6 +113,16 @@ import Observation
         redraw()
         loadVisible()
         setCursor()
+    }
+
+    private func readMarks() {
+        marks = lab.projects.annotations.isEmpty ? Array(repeating: [], count: files.count) : files.map { lab.projects.annotations(on: $0.url) }
+    }
+
+    /// Changes the drawings, there at once for whatever the hand does next.
+    private func change(_ name: String, _ changes: [String: [SheetMark]]) {
+        lab.annotate(name, changes)
+        readMarks()
     }
 
     /// The strips at a size of their own, whatever the window's: six frames to a strip, as film is cut, lying one
@@ -174,7 +183,7 @@ import Observation
         return (scale, CGPoint(x: axis(offset.x, layout.width * scale, area.minX, area.maxX), y: axis(offset.y, layout.height * scale, area.minY, area.maxY)))
     }
 
-    private func moved() { clamp(); redraw(); loadVisible() }
+    private func moved() { clamp(); redraw(); loadVisible(); look() }
 
     func zoom(by factor: CGFloat, about point: CGPoint) {
         flight = nil
@@ -272,31 +281,10 @@ import Observation
         return SheetMarkDrawing.place(rect, turned: turned)
     }
 
-    /// The nib is the film's: as broad on an upright frame, whose picture is smaller on the strip, as on the others.
-    private func nib(_ index: Int) -> CGFloat {
-        let rect = picture(index).rect
-        return layout.long / max(rect.width, rect.height, 1)
-    }
-
     /// The film's width and a whole strip of it, in the strip's unit (a frame's long side).
     private var filmWidth: CGFloat { min(layout.fullStrip.width, layout.fullStrip.height) / layout.long }
     /// The longest anything drawn between two points can be, on the sheet: a whole strip.
     private var longest: CGFloat { max(layout.fullStrip.width, layout.fullStrip.height) }
-
-    /// The element a click at a point of the sheet lays at the size held: its frame and its two points, in the
-    /// photograph's space.
-    private func placed(_ kind: SheetMark.Kind, at point: CGPoint) -> (frame: Int, points: [CGPoint])? {
-        guard let frame = frame(at: point) else { return nil }
-        let (rect, turned) = picture(frame), long = max(rect.width, rect.height), k = nib(frame)
-        func upright(_ size: CGSize) -> CGSize { turned ? CGSize(width: size.height, height: size.width) : size }
-        let picture = upright(rect.size), strip = upright(layout.fullStrip)
-        let p = point.applying(place(frame).inverted())
-        // At the strip's scale, so an element is as large on an upright frame as on the others.
-        let points = AnnotateDesk.placed(kind, at: kind == .frame ? .zero : CGPoint(x: p.x / k, y: p.y / k),
-                                         half: CGSize(width: picture.width / long / 2 / k, height: picture.height / long / 2 / k),
-                                         strip: CGSize(width: strip.width / layout.long, height: strip.height / layout.long), size: desk.options.scale)
-        return (frame, points.map { CGPoint(x: $0.x * k, y: $0.y * k) })
-    }
 
     /// The frame a point of the sheet is on, or the nearest.
     func frame(at point: CGPoint) -> Int? {
@@ -460,108 +448,271 @@ import Observation
 
     private enum Gesture {
         case none
-        case pan(last: CGPoint, start: CGPoint, moved: Bool)
+        case pan(last: CGPoint)
         /// A line drawn along the hand's way, on a frame.
         case line(frame: Int, last: CGPoint, time: TimeInterval, press: CGFloat)
-        /// An element from the press to the pointer; laid at its own size if the hand never moves.
-        case element(start: CGPoint, mark: SheetMark, moved: Bool)
-        case move(start: CGPoint, moved: Bool)
-        /// A handle of the drawing selected, dragged.
-        case handle(frame: Int, before: SheetMark, handle: Int)
+        /// An element drawn from the press to the pointer; the last one again if the hand never moves.
+        case element(start: CGPoint, id: UUID, whole: Bool, moved: Bool)
+        /// Letters as high as the hand draws, or as high as the last; then typed.
+        case letters(start: CGPoint, moved: Bool)
+        case move(start: CGPoint, copies: [UUID: UUID]?, moved: Bool)
+        /// A handle of the drawing selected, held `grip` away from where it is.
+        case handle(frame: Int, before: SheetMark, handle: Int, grip: CGPoint)
+        case turn(frame: Int, before: SheetMark, middle: CGPoint, from: CGFloat)
+        /// A box drawn round what's to be selected, added to `kept`.
+        case marquee(start: CGPoint, kept: Set<UUID>, moved: Bool)
         case erase
-        /// The size changed by hand (⌃⌥-drag), from where it was pressed.
-        case size(start: CGPoint, scale: Double)
+        /// The size changed by hand (⌃⌥-drag), from where it was pressed: a line's thickness, or the next element's.
+        case size(start: CGPoint, scale: Double, element: CGSize?)
     }
-    private var gesture = Gesture.none
+    private var gesture = Gesture.none { didSet { glass.needsDisplay = true } }
+    private var idle: Bool { if case .none = gesture { return true }; return false }
     private var spaceDown = false, spaceUsed = false
     private var pointer = CGPoint.zero
+    private var modifiers: NSEvent.ModifierFlags = []
     /// The pointer is over the sheet, and hasn't just laid something there.
     private var hovering = false
 
+    /// What the pointer would take hold of where it is.
+    private enum Under: Equatable { case nothing, handle(Int), drawing(UUID) }
+    private var under = Under.nothing
+
+    /// The tool a press uses: ⌘ held is the pointer, whatever's in hand.
+    private var tool: AnnotateTool { modifiers.contains(.command) ? .pointer : desk.tool }
+
     /// The drawings selected, each with its frame.
-    fileprivate var selection: [(frame: Int, mark: SheetMark)] {
+    fileprivate var selection: [Held] {
         guard !desk.selected.isEmpty else { return [] }
         return marks.indices.flatMap { index in marks[index].filter { desk.selected.contains($0.id) }.map { (index, $0) } }
     }
+    typealias Held = (frame: Int, mark: SheetMark)
 
     /// The drawing under a point of the view, the last drawn first.
-    private func hit(_ point: CGPoint, reach: CGFloat = 6) -> (frame: Int, mark: SheetMark)? {
+    private func hit(_ point: CGPoint, reach: CGFloat = 6, among ids: Set<UUID>? = nil) -> Held? {
         for index in marks.indices.reversed() where !marks[index].isEmpty && index < files.count {
             let place = place(index), long = hypot(place.a, place.b) * scale
             let p = sheet(point).applying(place.inverted())
-            for mark in marks[index].reversed() where SheetMarkDrawing.ink(mark).bounds.insetBy(dx: -reach / long, dy: -reach / long).contains(p) {
+            for mark in marks[index].reversed() where ids?.contains(mark.id) ?? true && SheetMarkDrawing.ink(mark).bounds.insetBy(dx: -reach / long, dy: -reach / long).contains(p) {
                 if SheetMarkDrawing.distance(mark, to: p) * long <= reach { return (index, mark) }
             }
         }
         return nil
     }
 
-    /// The handles of a drawing, in the view: the ends of an arrow or a line, else the corners round it.
-    fileprivate func handles(_ frame: Int, _ mark: SheetMark) -> [CGPoint] {
-        let place = place(frame)
-        if mark.kind.directed { return mark.points.map { view($0.applying(place)) } }
-        let r = box(mark)
-        return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map { view($0.applying(place)) }
+    private func toView(_ frame: Int) -> CGAffineTransform { place(frame).concatenating(toView) }
+
+    /// The corners of a drawing in the view, from its own top left.
+    fileprivate func corners(_ frame: Int, _ mark: SheetMark) -> [CGPoint] {
+        let r = Self.box(mark), to = mark.spin.concatenating(toView(frame))
+        return [CGPoint(x: r.minX, y: r.minY), CGPoint(x: r.maxX, y: r.minY), CGPoint(x: r.maxX, y: r.maxY), CGPoint(x: r.minX, y: r.maxY)].map { $0.applying(to) }
     }
 
-    private func box(_ mark: SheetMark) -> CGRect {
-        guard !mark.kind.freehand, mark.points.count == 2 else { return SheetMarkDrawing.ink(mark).bounds }
-        let a = mark.points[0], b = mark.points[1]
-        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    /// The handles of a drawing, a little off its ink so a small one stays in sight: the ends of an arrow or a line, else
+    /// the corners round it and, over its top, the one that turns it.
+    fileprivate func handles(_ frame: Int, _ mark: SheetMark) -> [CGPoint] {
+        func off(_ a: CGPoint, _ b: CGPoint, _ far: CGFloat) -> CGPoint {
+            let d = max(hypot(b.x - a.x, b.y - a.y), 1e-6)
+            return CGPoint(x: b.x + (b.x - a.x) / d * far, y: b.y + (b.y - a.y) / d * far)
+        }
+        if mark.kind.directed, mark.points.count == 2 {
+            let a = mark.points[0].applying(toView(frame)), b = mark.points[1].applying(toView(frame))
+            return [off(b, a, 11), off(a, b, 11)]
+        }
+        let c = corners(frame, mark), out: CGFloat = 7
+        func unit(_ a: CGPoint, _ b: CGPoint, _ spare: CGPoint) -> CGPoint {
+            let d = hypot(b.x - a.x, b.y - a.y)
+            return d < 1e-6 ? spare : CGPoint(x: (b.x - a.x) / d, y: (b.y - a.y) / d)
+        }
+        let u = unit(c[0], c[1], CGPoint(x: 1, y: 0)), v = unit(c[0], c[3], CGPoint(x: 0, y: 1))
+        func at(_ p: CGPoint, _ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: p.x + u.x * x + v.x * y, y: p.y + u.y * x + v.y * y) }
+        return [at(c[0], -out, -out), at(c[1], out, -out), at(c[2], out, out), at(c[3], -out, out),
+                at(CGPoint(x: (c[0].x + c[1].x) / 2, y: (c[0].y + c[1].y) / 2), 0, -out - 20)]
     }
+
+    static func box(_ mark: SheetMark) -> CGRect { mark.kind.freehand || mark.points.count != 2 ? SheetMarkDrawing.ink(mark).bounds : mark.box }
+
+    /// The one drawing selected shows its handles, unless a line is being drawn over it.
+    fileprivate var handled: Held? {
+        guard desk.selected.count == 1, desk.tool != .eraser, typing == nil else { return nil }
+        return selection.first
+    }
+
+    private func handle(at point: CGPoint) -> Int? {
+        guard let one = handled else { return nil }
+        let all = handles(one.frame, one.mark).enumerated().map { ($0.offset, hypot($0.element.x - point.x, $0.element.y - point.y)) }
+        return all.filter { $0.1 < 10 }.min { $0.1 < $1.1 }?.0
+    }
+
+    // MARK: What comes next
+
+    /// The line a tool draws, in points of the view. Seen from closer it's finer on the photograph, as a hand that leans
+    /// in; a small element has a finer one too. The thickest reaches across the film.
+    private func nib(_ kind: SheetMark.Kind, extent: CGFloat = .infinity) -> CGFloat {
+        let seen = layout.long * scale, t = CGFloat(desk.options.scale)
+        let near = pow(min(240 / max(seen, 1), 1), 0.45 * (1 - t * t * t))
+        let small = kind.freehand || kind == .text ? 1 : pow(min(extent / 90, 1), 0.5)
+        return SheetMark.weight(desk.options.scale, kind: kind, film: filmWidth) * seen * near * small
+    }
+
+    /// The size a click lays an element at, on the view: the last one drawn, never past the photograph's edges.
+    private func size(_ kind: SheetMark.Kind, on frame: Int) -> CGSize {
+        let picture = picture(frame).rect, far = min(max(layout.long * scale * 0.24, 34), 130)
+        let usual: CGSize = switch kind {
+        case .arrow: CGSize(width: far * 0.8, height: -far * 0.6)
+        case .line: CGSize(width: far * 1.2, height: 0)
+        case .frame: CGSize(width: far * 1.2, height: far * 0.8)
+        case .ring: CGSize(width: far, height: far * 0.86)
+        case .block: CGSize(width: far * 1.2, height: far * 0.55)
+        case .scribble: CGSize(width: far * 1.1, height: far * 0.7)
+        case .text: CGSize(width: 0, height: min(max(layout.long * scale * 0.07, 14), 30))
+        default: CGSize(width: far * 0.75, height: far * 0.75)
+        }
+        let size = desk.options[kind] ?? usual
+        let k = min(picture.width * scale * 0.94 / max(abs(size.width), 1), picture.height * scale * 0.94 / max(abs(size.height), 1), 1)
+        return CGSize(width: size.width * k, height: size.height * k)
+    }
+
+    /// An element of a kind as it comes next, from `a` to `b` of the view, in the space of `frame`. It stands upright as
+    /// seen, whichever way its photograph lies.
+    private func made(_ kind: SheetMark.Kind, from a: CGPoint, to b: CGPoint, on frame: Int, id: UUID = UUID()) -> SheetMark {
+        let coming = desk.upcoming(kind), to = toView(frame), back = to.inverted(), unit = hypot(to.a, to.b)
+        var mark = SheetMark(id: id, kind: kind, variant: coming.variant, seed: coming.seed, ink: desk.options.ink, weight: 0, points: [])
+        mark.weight = nib(kind, extent: max(abs(b.x - a.x), abs(b.y - a.y))) / unit
+        guard kind.boxed else { mark.points = [a.applying(back), b.applying(back)]; return mark }
+        let middle = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2).applying(back), w = abs(b.x - a.x) / unit / 2, h = abs(b.y - a.y) / unit / 2
+        mark.points = [CGPoint(x: middle.x - w, y: middle.y - h), CGPoint(x: middle.x + w, y: middle.y + h)]
+        mark.turn = SheetMark.wrapped(-atan2(to.b, to.a))
+        return mark
+    }
+
+    /// What a click at a point lays: the last element again, its tip or its middle there; `whole`, round the photograph.
+    private func next(_ kind: SheetMark.Kind, at point: CGPoint, whole: Bool, id: UUID = UUID()) -> Held? {
+        guard let frame = frame(at: sheet(point)) else { return nil }
+        if whole, kind.boxed {
+            let r = picture(frame).rect.insetBy(dx: layout.long * 0.025, dy: layout.long * 0.025)
+            return (frame, made(kind, from: view(r.origin), to: view(CGPoint(x: r.maxX, y: r.maxY)), on: frame, id: id))
+        }
+        let size = size(kind, on: frame), k: CGFloat = kind == .arrow ? 1 : 0.5
+        let a = CGPoint(x: point.x - size.width * k, y: point.y - size.height * k)
+        return (frame, made(kind, from: a, to: CGPoint(x: a.x + size.width, y: a.y + size.height), on: frame, id: id))
+    }
+
+    /// The element drawn between two points of the view: ⇧ keeps it square or its line at a round angle, ⌥ draws it from
+    /// its middle.
+    private func element(_ kind: SheetMark.Kind, from start: CGPoint, to end: CGPoint, id: UUID, modifiers: NSEvent.ModifierFlags) -> Held? {
+        var dx = end.x - start.x, dy = end.y - start.y
+        if modifiers.contains(.shift) {
+            if kind.directed {
+                let turn = (atan2(dy, dx) / (.pi / 12)).rounded() * (.pi / 12), far = hypot(dx, dy)
+                dx = cos(turn) * far; dy = sin(turn) * far
+            } else {
+                let side = max(abs(dx), abs(dy))
+                dx = dx < 0 ? -side : side; dy = dy < 0 ? -side : side
+            }
+        }
+        // Never longer than a whole strip of film.
+        let most = longest * scale, middle = modifiers.contains(.option) && kind != .arrow, times: CGFloat = middle ? 2 : 1
+        let k = min(most / max(kind.directed ? hypot(dx, dy) * times : max(abs(dx), abs(dy)) * times, 1e-6), 1)
+        dx *= k; dy *= k
+        let a = middle ? CGPoint(x: start.x - dx, y: start.y - dy) : start, b = CGPoint(x: start.x + dx, y: start.y + dy)
+        guard let frame = frame(at: sheet(kind == .arrow ? b : CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2))) else { return nil }
+        return (frame, made(kind, from: a, to: b, on: frame, id: id))
+    }
+
+    /// The size just drawn is the next one's.
+    private func remember(_ one: Held) {
+        let to = toView(one.frame), unit = hypot(to.a, to.b), mark = one.mark
+        guard !mark.kind.freehand, mark.points.count == 2 else { return }
+        if mark.kind == .text { desk.options[.text] = CGSize(width: 0, height: mark.capital * unit) }
+        else if mark.kind.directed {
+            let a = mark.points[0].applying(to), b = mark.points[1].applying(to)
+            desk.options[mark.kind] = CGSize(width: b.x - a.x, height: b.y - a.y)
+        } else { desk.options[mark.kind] = CGSize(width: mark.box.width * unit, height: mark.box.height * unit) }
+    }
+
+    // MARK: The mouse
 
     override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
         let point = convert(event.locationInWindow, from: nil)
         pointer = point
+        modifiers = event.modifierFlags
         flight = nil
+        // A press away from the words being typed keeps them, and does nothing else.
+        if typing != nil { endTyping(); return }
+        window?.makeFirstResponder(self)
         guard !files.isEmpty, layout.count > 0 else { return }
-        if desk.tool.kind != nil, event.modifierFlags.contains([.control, .option]) { gesture = .size(start: point, scale: desk.options.scale); return redraw() }
-        if spaceDown { spaceUsed = true; gesture = .pan(last: point, start: point, moved: true); NSCursor.closedHand.set(); return }
-        switch desk.tool {
+        if desk.showsVersions { desk.showsVersions = false }
+        if let kind = desk.tool.kind, event.modifierFlags.contains([.control, .option]) {
+            gesture = .size(start: point, scale: desk.options.scale, element: kind.freehand ? nil : size(kind, on: frame(at: sheet(point)) ?? 0))
+            return
+        }
+        if spaceDown { spaceUsed = true; gesture = .pan(last: point); NSCursor.closedHand.set(); return }
+        if let one = handled, let handle = handle(at: point) {
+            glass.lifted = [one]
+            let c = corners(one.frame, one.mark), middle = CGPoint(x: (c[0].x + c[2].x) / 2, y: (c[0].y + c[2].y) / 2)
+            if handle == 4 { gesture = .turn(frame: one.frame, before: one.mark, middle: middle, from: atan2(point.y - middle.y, point.x - middle.x)) }
+            else {
+                let held = one.mark.kind.directed ? one.mark.points[handle].applying(toView(one.frame)) : c[handle]
+                gesture = .handle(frame: one.frame, before: one.mark, handle: handle, grip: CGPoint(x: point.x - held.x, y: point.y - held.y))
+            }
+            return redraw()
+        }
+        // What's selected is still in hand, whatever the tool.
+        if tool != .pointer, tool != .eraser, let hit = hit(point, among: desk.selected) {
+            if event.clickCount == 2, hit.mark.kind == .text { return write(on: hit.frame, hit.mark, new: false) }
+            return hold(point, copying: event.modifierFlags.contains(.option))
+        }
+        switch tool {
         case .pointer:
-            if selection.count == 1, let one = selection.first,
-               let handle = handles(one.frame, one.mark).firstIndex(where: { hypot($0.x - point.x, $0.y - point.y) < 9 }) {
-                gesture = .handle(frame: one.frame, before: one.mark, handle: handle)
-                glass.lifted = [(one.frame, one.mark)]
-                return redraw()
-            }
+            let adds = event.modifierFlags.contains(.shift)
             if let hit = hit(point) {
-                if event.modifierFlags.contains(.shift) {
-                    if desk.selected.contains(hit.mark.id) { desk.selected.remove(hit.mark.id) } else { desk.selected.insert(hit.mark.id) }
+                if event.clickCount == 2, hit.mark.kind == .text { return write(on: hit.frame, hit.mark, new: false) }
+                if adds {
+                    if desk.selected.contains(hit.mark.id) { desk.selected.remove(hit.mark.id); return } else { desk.selected.insert(hit.mark.id) }
                 } else if !desk.selected.contains(hit.mark.id) { desk.selected = [hit.mark.id] }
-                gesture = .move(start: point, moved: false)
-                return redraw()
+                return hold(point, copying: event.modifierFlags.contains(.option))
             }
-            if event.clickCount == 2 { gesture = .none; return toggleZoom(at: point) }
-            gesture = .pan(last: point, start: point, moved: false)
+            if event.clickCount == 2 { return toggleZoom(at: point) }
+            gesture = .marquee(start: point, kept: adds ? desk.selected : [], moved: false)
         case .eraser:
             gesture = .erase
+            glass.faded = nil
             erase(point)
         case .draw(let kind) where kind.freehand:
             guard let frame = frame(at: sheet(point)) else { return }
-            var mark = desk.mark(kind, [sheet(point).applying(place(frame).inverted())], film: filmWidth)
-            mark.weight *= nib(frame)
-            let press = pressure(event, speed: 0)
+            let to = toView(frame), press = pressure(event, speed: 0)
+            var mark = SheetMark(kind: kind, seed: .random(in: 1...UInt32.max), ink: desk.options.ink, weight: nib(kind) / hypot(to.a, to.b), points: [point.applying(to.inverted())])
             mark.pressure = [press]
+            desk.selected = []
             glass.lifted = [(frame, mark)]
             gesture = .line(frame: frame, last: point, time: event.timestamp, press: press)
-            glass.needsDisplay = true
-        case .draw(let kind):
-            gesture = .element(start: point, mark: desk.mark(kind, [], film: filmWidth), moved: false)
-            glass.needsDisplay = true
+        case .draw(.text):
+            if let hit = hit(point), hit.mark.kind == .text { return write(on: hit.frame, hit.mark, new: false) }
+            desk.selected = []
+            gesture = .letters(start: point, moved: false)
+        case .draw:
+            desk.selected = []
+            gesture = .element(start: point, id: UUID(), whole: event.modifierFlags.contains(.option), moved: false)
         }
+    }
+
+    /// Takes hold of what's selected; `copying`, of another of each.
+    private func hold(_ point: CGPoint, copying: Bool) {
+        gesture = .move(start: point, copies: copying ? Dictionary(uniqueKeysWithValues: desk.selected.map { ($0, UUID()) }) : nil, moved: false)
+        NSCursor.closedHand.set()
+        redraw()
     }
 
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         pointer = point
+        modifiers = event.modifierFlags
+        func away(_ start: CGPoint) -> CGFloat { hypot(point.x - start.x, point.y - start.y) }
         switch gesture {
         case .none: break
-        case .pan(let last, let start, let moved):
-            let moves = moved || hypot(point.x - start.x, point.y - start.y) > 4
-            if moves { pan(point.x - last.x, point.y - last.y); NSCursor.closedHand.set() }
-            gesture = .pan(last: moves ? point : last, start: start, moved: moves)
+        case .pan(let last):
+            pan(point.x - last.x, point.y - last.y); NSCursor.closedHand.set()
+            gesture = .pan(last: point)
         case .line(let frame, let last, let time, let press):
             guard var mark = glass.lifted.first?.mark else { return }
             // The hand's tremor is taken in: the line follows the pointer a little behind, and never by less than a point.
@@ -570,70 +721,95 @@ import Observation
             guard far > 1.4 else { return }
             let speed = far / CGFloat(max(event.timestamp - time, 0.002))
             let pressed = press + (pressure(event, speed: speed) - press) * 0.25
-            mark.points.append(sheet(next).applying(place(frame).inverted()))
+            mark.points.append(next.applying(toView(frame).inverted()))
             mark.pressure.append(pressed)
             glass.lifted = [(frame, mark)]
             gesture = .line(frame: frame, last: next, time: event.timestamp, press: pressed)
-            glass.needsDisplay = true
-        case .element(let start, var mark, let moved):
-            guard moved || hypot(point.x - start.x, point.y - start.y) > 5 else { return }
-            guard let placed = element(mark, from: start, to: point, modifiers: event.modifierFlags) else { return }
-            mark = placed.mark
-            glass.lifted = [placed]
-            gesture = .element(start: start, mark: mark, moved: true)
-            glass.needsDisplay = true
-        case .move(let start, let moved):
-            guard moved || hypot(point.x - start.x, point.y - start.y) > 3 else { return }
-            let from = sheet(start), to = sheet(point)
+        case .element(let start, let id, let whole, let moved):
+            guard moved || away(start) > 3, let kind = desk.tool.kind, let one = element(kind, from: start, to: point, id: id, modifiers: event.modifierFlags) else { return }
+            glass.lifted = [one]
+            gesture = .element(start: start, id: id, whole: whole, moved: true)
+        case .letters(let start, let moved):
+            gesture = .letters(start: start, moved: moved || away(start) > 6)
+        case .move(let start, let copies, let moved):
+            guard moved || away(start) > 3 else { return }
+            var dx = point.x - start.x, dy = point.y - start.y
+            if event.modifierFlags.contains(.shift) { if abs(dx) > abs(dy) { dy = 0 } else { dx = 0 } }
             glass.lifted = selection.map { frame, mark in
-                let back = place(frame).inverted(), a = from.applying(back), b = to.applying(back)
-                return (frame, mark.applying(CGAffineTransform(translationX: b.x - a.x, y: b.y - a.y)))
+                var mark = shifted(mark, on: frame, dx, dy)
+                if let id = copies?[mark.id] { mark.id = id }
+                return (frame, mark)
             }
             if !moved { needsDisplay = true }
-            gesture = .move(start: start, moved: true)
+            gesture = .move(start: start, copies: copies, moved: true)
+        case .handle(let frame, let before, let handle, let grip):
+            let p = CGPoint(x: point.x - grip.x, y: point.y - grip.y).applying(toView(frame).inverted())
+            glass.lifted = [(frame, Self.resized(before, handle: handle, to: p, square: event.modifierFlags.contains(.shift), most: longest / hypot(place(frame).a, place(frame).b)))]
             glass.needsDisplay = true
-        case .handle(let frame, let before, let handle):
-            let p = sheet(point).applying(place(frame).inverted())
-            glass.lifted = [(frame, Self.resized(before, box: box(before), handle: handle, to: p, square: event.modifierFlags.contains(.shift),
-                                                   most: longest / layout.long * nib(frame)))]
+        case .turn(let frame, let before, let middle, let from):
+            let upright = before.turn + atan2(toView(frame).b, toView(frame).a)
+            var turn = upright + atan2(point.y - middle.y, point.x - middle.x) - from
+            // It settles upright and flat, and by twelfths with ⇧.
+            let step: CGFloat = event.modifierFlags.contains(.shift) ? .pi / 12 : .pi / 2, near = (turn / step).rounded() * step
+            if event.modifierFlags.contains(.shift) || abs(turn - near) < 0.05 { turn = near }
+            glass.lifted = [(frame, Self.turned(before, by: turn - upright))]
             glass.needsDisplay = true
+        case .marquee(let start, let kept, let moved):
+            guard moved || away(start) > 3 else { return }
+            gesture = .marquee(start: start, kept: kept, moved: true)
+            let box = CGRect(x: min(start.x, point.x), y: min(start.y, point.y), width: abs(point.x - start.x), height: abs(point.y - start.y))
+            let inside = marks.indices.flatMap { index in marks[index].filter { SheetMarkDrawing.ink($0).bounds.applying(toView(index)).intersects(box) }.map(\.id) }
+            let now = kept.union(inside)
+            if now != desk.selected { desk.selected = now }
         case .erase: erase(point)
-        case .size(let start, let scale):
+        case .size(let start, let scale, let element):
             pointer = start
-            desk.options.scale = scale + Double(point.x - start.x) / 320
+            if let element, let kind = desk.tool.kind {
+                let k = max(pow(2, (point.x - start.x) / 110), 8 / max(abs(element.width), abs(element.height)))
+                desk.options[kind] = CGSize(width: element.width * k, height: element.height * k)
+            } else { desk.options.scale = scale + Double(point.x - start.x) / 320 }
         }
     }
 
     override func mouseUp(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         let ended = gesture, lifted = glass.lifted
+        modifiers = event.modifierFlags
         gesture = .none
         glass.lifted = []
         hovering = false
+        under = .nothing
         defer { redraw(); setCursor() }
         switch ended {
-        case .none, .size: break
-        case .pan(_, _, let moved):
-            guard !moved else { return }
-            desk.selected = []
-            if let index = layout.index(at: sheet(point)), index < files.count { model.click(files[index].url) }
+        case .none, .size, .pan: break
         case .line(let frame, _, _, let press):
             guard var mark = lifted.first?.mark else { return }
             // The line ends where the hand lifted.
-            if mark.points.count > 1 { mark.points.append(sheet(point).applying(place(frame).inverted())); mark.pressure.append(press) }
-            add(mark, to: frame, name: mark.kind == .brush ? "Brush Stroke" : "Pencil Line")
-        case .element(let start, var mark, let moved):
-            if moved {
-                guard let one = lifted.first, one.mark.points.count == 2 else { return }
-                add(one.mark, to: one.frame, name: mark.kind.title)
-            } else {
-                guard let placed = placed(mark.kind, at: sheet(start)) else { return }
-                mark.points = placed.points
-                mark.weight *= nib(placed.frame)
-                add(mark, to: placed.frame, name: mark.kind.title, drawn: true)
-            }
-        case .move(_, let moved): if moved { put(lifted, name: "Move Annotation") }
-        case .handle: put(lifted, name: "Resize Annotation")
+            if mark.points.count > 1 { mark.points.append(point.applying(toView(frame).inverted())); mark.pressure.append(press) }
+            add([(frame, mark)], name: mark.kind == .brush ? "Brush Stroke" : "Pencil Line")
+        case .element(let start, let id, let whole, let moved):
+            guard let kind = desk.tool.kind, let one = moved ? lifted.first : next(kind, at: start, whole: whole, id: id) else { return }
+            if moved { remember(one) }
+            desk.laid(kind)
+            add([one], name: kind.title, drawn: !moved)
+            desk.selected = [id]
+        case .letters(let start, let moved):
+            guard let frame = frame(at: sheet(start)) else { return }
+            var high = size(.text, on: frame).height, top = start.y - high / 2
+            if moved { high = max(abs(point.y - start.y), 8); top = min(start.y, point.y); desk.options[.text] = CGSize(width: 0, height: high) }
+            let left = moved ? min(start.x, point.x) : start.x, size = InkLetters.size("")
+            write(on: frame, made(.text, from: CGPoint(x: left, y: top), to: CGPoint(x: left + size.width * high, y: top + high), on: frame), new: true)
+        case .move(_, let copies, let moved):
+            guard moved else { return }
+            if let copies { add(lifted, name: "Duplicate Annotation", moving: true); desk.selected = Set(copies.values) } else { put(lifted, name: "Move Annotation") }
+        case .handle(let frame, let before, _, _):
+            put(lifted, name: "Resize Annotation")
+            if let one = lifted.first, one.mark != before, desk.tool.kind == before.kind { remember((frame, one.mark)) }
+        case .turn: put(lifted, name: "Turn Annotation")
+        case .marquee(_, let kept, let moved):
+            guard !moved else { return }
+            desk.selected = kept
+            if let index = layout.index(at: sheet(point)), index < files.count { model.click(files[index].url) }
         case .erase:
             let gone = glass.erased
             glass.erased = []
@@ -643,64 +819,56 @@ import Observation
 
     /// Lets go of what's under way, leaving the sheet as it was.
     private func cancel() {
+        endTyping()
         gesture = .none
-        glass.lifted = []; glass.erased = []
+        thickened = nil
+        glass.lifted = []; glass.erased = []; glass.faded = nil
     }
 
-    /// The element between two points of the view, in the space of the frame it points at or lies on.
-    private func element(_ mark: SheetMark, from start: CGPoint, to end: CGPoint, modifiers: NSEvent.ModifierFlags) -> (frame: Int, mark: SheetMark)? {
-        var end = end
-        if modifiers.contains(.shift) {
-            let dx = end.x - start.x, dy = end.y - start.y
-            if mark.kind.directed {
-                let turn = (atan2(dy, dx) / (.pi / 12)).rounded() * (.pi / 12), far = hypot(dx, dy)
-                end = CGPoint(x: start.x + cos(turn) * far, y: start.y + sin(turn) * far)
-            } else {
-                let side = max(abs(dx), abs(dy))
-                end = CGPoint(x: start.x + (dx < 0 ? -side : side), y: start.y + (dy < 0 ? -side : side))
-            }
-        }
-        // Never longer than a whole strip of film.
-        let most = longest * scale, dx = end.x - start.x, dy = end.y - start.y
-        if mark.kind.directed {
-            let k = min(most / max(hypot(dx, dy), 1e-6), 1)
-            end = CGPoint(x: start.x + dx * k, y: start.y + dy * k)
-        } else {
-            end = CGPoint(x: start.x + min(max(dx, -most), most), y: start.y + min(max(dy, -most), most))
-        }
-        let anchor = mark.kind == .arrow ? end : CGPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
-        guard let frame = frame(at: sheet(anchor)) else { return nil }
-        let back = place(frame).inverted()
-        var mark = mark
-        mark.points = [sheet(start).applying(back), sheet(end).applying(back)]
-        // A small element keeps its shape with a broad nib in hand.
-        let a = mark.points[0], b = mark.points[1]
-        mark.weight = min(SheetMark.weight(desk.options.scale, kind: mark.kind, film: filmWidth) * nib(frame), max(abs(b.x - a.x), abs(b.y - a.y)) * 0.25)
-        return (frame, mark)
+    /// The same drawing, that much further in the view.
+    private func shifted(_ mark: SheetMark, on frame: Int, _ dx: CGFloat, _ dy: CGFloat) -> SheetMark {
+        let back = toView(frame).inverted(), a = CGPoint.zero.applying(back), b = CGPoint(x: dx, y: dy).applying(back)
+        return mark.applying(CGAffineTransform(translationX: b.x - a.x, y: b.y - a.y))
     }
 
     /// A drawing with one of its handles brought to `p`: an end moved, or its box stretched from the opposite corner. A
-    /// line drawn by hand keeps its proportions. Nothing gets longer than `most`.
-    static func resized(_ mark: SheetMark, box: CGRect, handle: Int, to p: CGPoint, square: Bool, most: CGFloat = .infinity) -> SheetMark {
+    /// line drawn by hand and a text keep their proportions. Nothing gets longer than `most`.
+    static func resized(_ mark: SheetMark, handle: Int, to p: CGPoint, square: Bool, most: CGFloat = .infinity) -> SheetMark {
         var mark = mark
         if mark.kind.directed {
             guard mark.points.indices.contains(handle), mark.points.count == 2 else { return mark }
-            let other = mark.points[1 - handle], far = hypot(p.x - other.x, p.y - other.y), k = most / max(far, 1e-6)
+            let other = mark.points[1 - handle]
+            var p = p
+            if square {
+                let turn = (atan2(p.y - other.y, p.x - other.x) / (.pi / 12)).rounded() * (.pi / 12), far = hypot(p.x - other.x, p.y - other.y)
+                p = CGPoint(x: other.x + cos(turn) * far, y: other.y + sin(turn) * far)
+            }
+            let far = hypot(p.x - other.x, p.y - other.y), k = most / max(far, 1e-6)
             mark.points[handle] = far <= most ? p : CGPoint(x: other.x + (p.x - other.x) * k, y: other.y + (p.y - other.y) * k)
             return mark
         }
+        let box = box(mark), spin = mark.spin, p = p.applying(spin.inverted())
         let corners = [CGPoint(x: box.minX, y: box.minY), CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.maxX, y: box.maxY), CGPoint(x: box.minX, y: box.maxY)]
         let fixed = corners[(handle + 2) % 4], held = corners[handle]
-        let w = held.x - fixed.x, h = held.y - fixed.y, least: CGFloat = 0.02
+        let w = held.x - fixed.x, h = held.y - fixed.y, least: CGFloat = 0.004, whole = mark.kind.freehand || mark.kind == .text
         var kx = abs(w) < 1e-6 ? 1 : (p.x - fixed.x) / w, ky = abs(h) < 1e-6 ? 1 : (p.y - fixed.y) / h
-        if mark.kind.freehand || square { kx = max(kx, ky); ky = kx }
+        if whole || square { kx = max(kx, ky); ky = kx }
         kx = max(kx, least / max(abs(w), 1e-6)); ky = max(ky, least / max(abs(h), 1e-6))
-        if mark.kind.freehand { kx = max(kx, ky); ky = kx }
+        if whole { kx = max(kx, ky); ky = kx }
         // What's drawn by hand can already be longer: it then only gets smaller.
         let mostX = max(most / max(abs(w), 1e-6), 1), mostY = max(most / max(abs(h), 1e-6), 1)
-        if mark.kind.freehand || square { kx = min(kx, mostX, mostY); ky = min(ky, mostX, mostY) } else { kx = min(kx, mostX); ky = min(ky, mostY) }
+        if whole || square { kx = min(kx, mostX, mostY); ky = min(ky, mostX, mostY) } else { kx = min(kx, mostX); ky = min(ky, mostY) }
         mark.points = mark.points.map { CGPoint(x: fixed.x + ($0.x - fixed.x) * kx, y: fixed.y + ($0.y - fixed.y) * ky) }
-        return mark
+        guard mark.kind.boxed, mark.turn != 0 else { return mark }
+        // Turned about its own middle, which has moved: the opposite corner stays where it's seen.
+        let was = fixed.applying(spin), now = fixed.applying(mark.spin)
+        return mark.applying(CGAffineTransform(translationX: was.x - now.x, y: was.y - now.y))
+    }
+
+    /// A drawing turned about its middle.
+    static func turned(_ mark: SheetMark, by angle: CGFloat) -> SheetMark {
+        let box = box(mark)
+        return mark.applying(CGAffineTransform(translationX: box.midX, y: box.midY).rotated(by: angle).translatedBy(x: -box.midX, y: -box.midY))
     }
 
     /// A pen's own pressure; with a mouse, a quick hand presses less.
@@ -722,18 +890,21 @@ import Observation
     private func key(_ frame: Int) -> String { ProjectStore.annotationKey(files[frame].url) }
     private func drawn(_ frame: Int) -> [SheetMark] { lab.projects.annotations(on: files[frame].url) }
 
-    private func add(_ mark: SheetMark, to frame: Int, name: String, drawn drawsItself: Bool = false) {
-        guard frame < files.count, !mark.points.isEmpty else { return }
+    /// New drawings, on their frames; `drawn`, each draws itself; `moving`, each goes to the frame it lies on.
+    private func add(_ new: [Held], name: String, drawn drawsItself: Bool = false, moving: Bool = false) {
+        let new = new.filter { $0.frame < files.count && !$0.mark.points.isEmpty }
         if drawsItself, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
-            let length = mark.strokes.reduce(0) { $0 + $1.length }
-            glass.drawing.append((frame, mark, CACurrentMediaTime(), min(max(Double(length) * 0.5, 0.22), 0.7)))
+            for one in new {
+                let length = one.mark.strokes.reduce(0) { $0 + $1.length }
+                glass.drawing.append((one.frame, one.mark, CACurrentMediaTime(), min(max(Double(length) * 0.4, 0.12), 0.35)))
+            }
             run()
         }
-        lab.annotate(name, [key(frame): drawn(frame) + [mark]])
+        put(new, name: name, moving: moving)
     }
 
     /// The drawings lifted put down where they are, each on the frame it now lies on.
-    private func put(_ lifted: [(frame: Int, mark: SheetMark)], name: String) {
+    private func put(_ lifted: [Held], name: String, moving: Bool = true) {
         var changes: [String: [SheetMark]] = [:]
         func list(_ frame: Int) -> [SheetMark] { changes[key(frame)] ?? drawn(frame) }
         for (frame, mark) in lifted {
@@ -741,9 +912,11 @@ import Observation
             let anchor = mark.kind == .arrow ? mark.points[1] : CGPoint(x: ink.midX, y: ink.midY)
             // It changes frames only once it's off its own picture.
             let on = anchor.applying(place)
-            let next = picture(frame).rect.contains(on) ? frame : self.frame(at: on) ?? frame
+            let next = !moving || picture(frame).rect.contains(on) ? frame : self.frame(at: on) ?? frame
             if next == frame {
-                changes[key(frame)] = list(frame).map { $0.id == mark.id ? mark : $0 }
+                var all = list(frame)
+                if let index = all.firstIndex(where: { $0.id == mark.id }) { all[index] = mark } else { all.append(mark) }
+                changes[key(frame)] = all
             } else {
                 let there = place.concatenating(self.place(next).inverted())
                 var moved = mark.applying(there)
@@ -752,7 +925,7 @@ import Observation
                 changes[key(next)] = list(next) + [moved]
             }
         }
-        lab.annotate(name, changes)
+        change(name, changes)
     }
 
     private func remove(_ ids: Set<UUID>, name: String) {
@@ -762,7 +935,7 @@ import Observation
             let before = drawn(index), after = before.filter { !ids.contains($0.id) }
             if after.count != before.count { changes[key(index)] = after }
         }
-        lab.annotate(name, changes)
+        change(name, changes)
     }
 
     func removeSelected() { let ids = desk.selected; desk.selected = []; remove(ids, name: "Delete Annotation") }
@@ -770,6 +943,163 @@ import Observation
     /// Every drawing off a frame, or off all those shown.
     private func clear(_ frames: [Int]) {
         remove(Set(frames.flatMap { drawn($0).map(\.id) }), name: "Clear Annotations")
+    }
+
+    /// Changes what's selected (`only` of a kind), or the words being typed.
+    func restyle(_ name: String, only kind: SheetMark.Kind? = nil, _ change: (inout SheetMark) -> Void) {
+        if var typed = typing { change(&typed.mark); typing = typed; return glass.needsDisplay = true }
+        guard idle else { return }
+        put(selection.filter { kind == nil || $0.mark.kind == kind }.map { one in var mark = one.mark; change(&mark); return (one.frame, mark) }, name: name, moving: false)
+    }
+
+    /// The drawings whose line the bar is changing, as they were.
+    private var thickened: (from: Double, marks: [Held])?
+    func holdThickness() {
+        thickened = (desk.options.scale, typing.map { [($0.frame, $0.mark)] } ?? selection)
+        redraw()
+    }
+    func showThickness() {
+        guard let thickened, !thickened.marks.isEmpty else { return glass.needsDisplay = true }
+        let next = thickened.marks.map { frame, mark in
+            var mark = mark
+            mark.weight = mark.line * SheetMark.weight(desk.options.scale, kind: mark.kind, film: filmWidth) / SheetMark.weight(thickened.from, kind: mark.kind, film: filmWidth)
+            return (frame, mark)
+        }
+        if typing != nil { typing?.mark.weight = next[0].1.weight } else { glass.lifted = next }
+        redraw()
+    }
+    func keepThickness() {
+        guard let held = thickened else { return }
+        let lifted = glass.lifted
+        thickened = nil
+        if typing == nil, !held.marks.isEmpty { glass.lifted = []; put(lifted, name: "Annotation Thickness", moving: false) }
+        redraw()
+    }
+
+    // MARK: Copies
+
+    private static let clipboard = NSPasteboard.PasteboardType("be.jackfrom.qlicklab.annotations")
+    private struct Clip: Codable { var frame: Int; var mark: SheetMark }
+
+    @objc func copy(_ sender: Any?) {
+        guard !desk.selected.isEmpty else { return pass(#selector(copy(_:)), sender) }
+        guard let data = try? JSONEncoder().encode(selection.map { Clip(frame: $0.frame, mark: $0.mark) }) else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setData(data, forType: Self.clipboard)
+    }
+    @objc func cut(_ sender: Any?) { copy(sender); removeSelected() }
+
+    private var copied: [Clip] {
+        NSPasteboard.general.data(forType: Self.clipboard).flatMap { try? JSONDecoder().decode([Clip].self, from: $0) } ?? []
+    }
+
+    /// Drawings from one photograph are laid at the same place on the one under the pointer or seen from close; from
+    /// several, or on the same one again, beside themselves.
+    @objc func paste(_ sender: Any?) {
+        let clips = copied.filter { $0.frame < files.count }
+        guard let first = clips.first else { return pass(#selector(paste(_:)), sender) }
+        let here = near ?? (hovering ? layout.index(at: sheet(pointer)) : nil), one = clips.allSatisfy { $0.frame == first.frame }
+        repeated(clips.map { ($0.frame, $0.mark) }, to: one ? here.flatMap { $0 < files.count ? $0 : nil } : nil, name: "Paste Annotation")
+    }
+
+    private func duplicate() { repeated(selection, to: nil, name: "Duplicate Annotation") }
+
+    private func repeated(_ list: [Held], to target: Int?, name: String) {
+        let new = list.map { frame, mark -> Held in
+            let next = target ?? frame
+            var mark = mark
+            if next != frame {
+                // At the same place as seen on the strip, whichever way each photograph lies.
+                let from = picture(frame).rect, to = picture(next).rect, k = max(to.width, to.height) / max(from.width, from.height, 1)
+                let over = CGAffineTransform(translationX: to.midX, y: to.midY).scaledBy(x: k, y: k).translatedBy(x: -from.midX, y: -from.midY)
+                mark = mark.applying(place(frame).concatenating(over).concatenating(place(next).inverted()))
+            }
+            // Beside the one that's already there.
+            let taken = drawn(next).contains { $0.kind == mark.kind && $0.points.count == mark.points.count && zip($0.points, mark.points).allSatisfy { hypot($0.x - $1.x, $0.y - $1.y) < 1e-4 } }
+            return (next, (taken ? shifted(mark, on: next, 16, 16) : mark).copy)
+        }
+        guard !new.isEmpty else { return }
+        add(new, name: name)
+        desk.selected = Set(new.map(\.mark.id))
+    }
+
+    override func selectAll(_ sender: Any?) {
+        // On the frame seen from close, or on the whole sheet.
+        desk.tool = .pointer
+        desk.selected = Set((near.map { marks[$0] } ?? marks.flatMap { $0 }).map(\.id))
+    }
+    @objc func deselectAll(_ sender: Any?) { desk.selected = [] }
+
+    private func pass(_ action: Selector, _ sender: Any?) { _ = nextResponder?.tryToPerform(action, with: sender) }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        switch item.action {
+        case #selector(copy(_:)), #selector(cut(_:)): !desk.selected.isEmpty
+        case #selector(paste(_:)): !copied.isEmpty
+        case #selector(selectAll(_:)): marks.contains { !$0.isEmpty }
+        case #selector(deselectAll(_:)): !desk.selected.isEmpty
+        default: true
+        }
+    }
+
+    // MARK: Words
+
+    /// The words being typed: written on the sheet as they come, by a field that isn't seen.
+    fileprivate var typing: (frame: Int, mark: SheetMark, before: SheetMark?, field: InkField)?
+
+    private func write(on frame: Int, _ mark: SheetMark, new: Bool) {
+        let field = InkField(frame: CGRect(origin: view(CGPoint(x: mark.box.midX, y: mark.box.midY).applying(place(frame))), size: CGSize(width: 2, height: 20)))
+        field.string = mark.text
+        field.changed = { [weak self, weak field] in
+            guard let self, let field, var typed = self.typing else { return }
+            typed.mark = typed.mark.saying(field.string)
+            self.typing = typed
+            field.blink = CACurrentMediaTime()
+            self.glass.needsDisplay = true
+        }
+        field.ended = { [weak self] in self?.endTyping() }
+        desk.selected = []
+        typing = (frame, mark, new ? nil : mark, field)
+        if new { desk.laid(.text) }
+        glass.addSubview(field)
+        window?.makeFirstResponder(field)
+        field.selectedRange = NSRange(location: (mark.text as NSString).length, length: 0)
+        redraw()
+    }
+
+    func endTyping() {
+        guard let done = typing else { return }
+        typing = nil
+        if window?.firstResponder === done.field { window?.makeFirstResponder(self) }
+        done.field.removeFromSuperview()
+        redraw()
+        guard done.frame < files.count else { return }
+        let text = done.mark.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { if let before = done.before { remove([before.id], name: "Delete Annotation") }; return }
+        let mark = text == done.mark.text ? done.mark : done.mark.saying(text)
+        if mark != done.before { put([(done.frame, mark)], name: done.before == nil ? "Text" : "Edit Text", moving: false) }
+        desk.selected = [mark.id]
+    }
+
+    /// Types into the words open, for the lab's automation.
+    func type(_ text: String) { if let field = typing?.field { field.insertText(text, replacementRange: field.selectedRange()) } }
+
+    /// The caret, from its top to its foot, and what's selected in the words, in the view.
+    fileprivate var caret: (line: (CGPoint, CGPoint)?, chosen: [CGPoint])? {
+        guard let typing else { return nil }
+        let mark = typing.mark, k = mark.capital, to = mark.spin.concatenating(toView(typing.frame)), range = typing.field.selectedRange()
+        func at(_ index: Int) -> CGPoint { InkLetters.caret(mark.text, after: String(decoding: Array(mark.text.utf16.prefix(index)), as: UTF16.self).count) }
+        func edge(_ p: CGPoint) -> (CGPoint, CGPoint) {
+            let x = mark.box.minX + p.x * k, y = mark.box.minY + p.y * k
+            return (CGPoint(x: x, y: y - k * 0.12).applying(to), CGPoint(x: x, y: y + k * 1.12).applying(to))
+        }
+        let end = edge(at(NSMaxRange(range)))
+        guard range.length > 0 else {
+            let on = (CACurrentMediaTime() - typing.field.blink).truncatingRemainder(dividingBy: 1.06) < 0.6
+            return (on ? end : nil, [])
+        }
+        let start = edge(at(range.location))
+        return (nil, [start.0, end.0, end.1, start.1])
     }
 
     // MARK: Scrolling, keys, menu, cursor
@@ -791,6 +1121,15 @@ import Observation
     override func magnify(with event: NSEvent) { zoom(by: 1 + event.magnification, about: convert(event.locationInWindow, from: nil)) }
     override func smartMagnify(with event: NSEvent) { toggleZoom(at: convert(event.locationInWindow, from: nil)) }
 
+    /// The keys are the room's before they're the menus'.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, window?.firstResponder === self else { return super.performKeyEquivalent(with: event) }
+        let held = event.modifierFlags.intersection([.command, .control, .option, .shift]), typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        if held == .command, typed == "d", !desk.selected.isEmpty { duplicate(); return true }
+        if held.isDisjoint(with: [.command, .control, .option]), ["n", "[", "]"].contains(typed) || AnnotateTool.all.contains(where: { $0.key == typed }) { keyDown(with: event); return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {
         guard event.modifierFlags.isDisjoint(with: [.command, .control, .option]) else { return super.keyDown(with: event) }
         switch event.keyCode {
@@ -798,20 +1137,32 @@ import Observation
             if !event.isARepeat { spaceDown = true; spaceUsed = false; setCursor() }
             return
         case 53: return escape()
+        case 36, 76: if let one = handled, one.mark.kind == .text { return write(on: one.frame, one.mark, new: false) }
         case 51, 117: if !desk.selected.isEmpty { return removeSelected() }
         case 123, 124, 125, 126:
             if !desk.selected.isEmpty { return nudge(event) }
             if desk.zoomed { return step(event.keyCode == 123 ? -1 : event.keyCode == 124 ? 1 : event.keyCode == 125 ? layout.columns : -layout.columns) }
         default:
             let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
-            if let tool = AnnotateTool.all.first(where: { $0.key == typed }) { desk.tool = tool; return }
+            if let tool = AnnotateTool.all.first(where: { $0.key == typed }) {
+                // The tray stays folded for a hand on the keys; N goes through the versions.
+                desk.tool = tool; desk.showsVersions = false
+                return
+            }
             switch typed {
-            case "[", "-": desk.options.scale -= AnnotateSize.step; return
-            case "]", "+", "=": desk.options.scale += AnnotateSize.step; return
+            case "n": return desk.another()
+            case "[", "-": desk.thickness(desk.options.scale - AnnotateSize.step); return
+            case "]", "+", "=": desk.thickness(desk.options.scale + AnnotateSize.step); return
             default: break
             }
         }
         super.keyDown(with: event)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        modifiers = event.modifierFlags
+        look()
     }
 
     override func keyUp(with event: NSEvent) {
@@ -822,11 +1173,12 @@ import Observation
         setCursor()
     }
 
-    override func resignFirstResponder() -> Bool { spaceDown = false; return super.resignFirstResponder() }
+    override func resignFirstResponder() -> Bool { spaceDown = false; modifiers = []; return super.resignFirstResponder() }
 
     /// One step back at a time: what's under way, the selection, the tool, the frame, then the room.
     private func escape() {
-        if case .none = gesture {} else { let line = marks; cancel(); marks = line; return sync() }
+        if !idle { cancel(); return sync() }
+        if desk.showsVersions { desk.showsVersions = false; return }
         if !desk.selected.isEmpty { desk.selected = [] }
         else if desk.tool != .pointer { desk.tool = .pointer }
         else if desk.zoomed { flyHome() }
@@ -834,23 +1186,24 @@ import Observation
     }
 
     private func nudge(_ event: NSEvent) {
-        let far: CGFloat = (event.modifierFlags.contains(.shift) ? 10 : 1) / scale
+        let far: CGFloat = event.modifierFlags.contains(.shift) ? 10 : 1
         let by = switch event.keyCode { case 123: CGPoint(x: -far, y: 0); case 124: CGPoint(x: far, y: 0); case 125: CGPoint(x: 0, y: far); default: CGPoint(x: 0, y: -far) }
-        put(selection.map { frame, mark in
-            let back = place(frame).inverted(), a = CGPoint.zero.applying(back), b = by.applying(back)
-            return (frame, mark.applying(CGAffineTransform(translationX: b.x - a.x, y: b.y - a.y)))
-        }, name: "Move Annotation")
+        put(selection.map { frame, mark in (frame, shifted(mark, on: frame, by.x, by.y)) }, name: "Move Annotation")
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         // ⌃⌥ with a tool in hand is the size drag, not a right-click.
         if event.type == .leftMouseDown, event.modifierFlags.contains([.control, .option]), desk.tool.kind != nil { return nil }
+        endTyping()
         let point = convert(event.locationInWindow, from: nil)
         guard let index = frame(at: sheet(point)), index < files.count else { return nil }
         let menu = NSMenu()
         menu.appearance = NSAppearance(named: .darkAqua)
         if let hit = hit(point) {
             if !desk.selected.contains(hit.mark.id) { desk.tool = .pointer; desk.selected = [hit.mark.id] }
+            if hit.mark.kind == .text { menu.addItem(ClosureMenuItem("Edit Text") { [weak self] in self?.write(on: hit.frame, hit.mark, new: false) }) }
+            else if !hit.mark.kind.freehand { menu.addItem(ClosureMenuItem("Another Version") { [weak self] in self?.desk.another() }) }
+            menu.addItem(ClosureMenuItem("Duplicate") { [weak self] in self?.duplicate() })
             menu.addItem(ClosureMenuItem("Delete") { [weak self] in self?.removeSelected() })
             menu.addItem(.separator())
         }
@@ -881,11 +1234,37 @@ import Observation
     }
     override func mouseMoved(with event: NSEvent) {
         pointer = convert(event.locationInWindow, from: nil)
+        modifiers = event.modifierFlags
         hovering = isUnderPointer
-        setCursor()
-        if desk.tool.kind != nil { glass.needsDisplay = true }
+        look()
     }
-    override func mouseExited(with event: NSEvent) { hovering = false; glass.needsDisplay = true }
+
+    /// The pointer at a point of the window, for the lab's automation.
+    func hover(at point: CGPoint, _ flags: NSEvent.ModifierFlags = []) { pointer = convert(point, from: nil); modifiers = flags; hovering = true; look() }
+
+    /// What's under the pointer shows it can be taken, or what would be laid there.
+    private func look() {
+        guard idle else { return }
+        var now = Under.nothing
+        if hovering, typing == nil, !spaceDown {
+            if let handle = handle(at: pointer) { now = .handle(handle) }
+            else if tool == .pointer { now = hit(pointer).map { .drawing($0.mark.id) } ?? .nothing }
+            else if tool != .eraser { now = hit(pointer, among: desk.selected).map { .drawing($0.mark.id) } ?? .nothing }
+        }
+        under = now
+        let faded = hovering && tool == .eraser ? hit(pointer, reach: 7) : nil
+        if faded?.mark.id != glass.faded?.mark.id { glass.faded = faded; needsDisplay = true }
+        glass.needsDisplay = true
+        setCursor()
+    }
+    /// The drawing under the pointer that a press would select.
+    fileprivate var offered: Held? {
+        guard idle, case .drawing(let id) = under, !desk.selected.contains(id) else { return nil }
+        for index in marks.indices { if let mark = marks[index].first(where: { $0.id == id }) { return (index, mark) } }
+        return nil
+    }
+
+    override func mouseExited(with event: NSEvent) { hovering = false; look() }
     override func cursorUpdate(with event: NSEvent) { setCursor() }
 
     /// The pointer is over the sheet, and not over the tools laid on it, whose arrow is theirs.
@@ -902,45 +1281,63 @@ import Observation
 
     private var cursor: NSCursor {
         if spaceDown { return .openHand }
-        switch desk.tool {
+        if typing != nil { return .iBeam }
+        switch under {
+        case .handle(4): return .openHand
+        case .handle: return .crosshair
+        case .drawing(let id): if desk.selected.contains(id) { return .openHand }
+        case .nothing: break
+        }
+        switch tool {
         case .pointer: return .arrow
         case .eraser: return Self.ring(14)
-        case .draw(let kind) where kind.freehand && nibOnScreen(kind) <= Self.widestCursor: return Self.ring(nibOnScreen(kind))
+        case .draw(let kind) where kind.freehand && nib(kind) <= Self.widestCursor: return Self.ring(nib(kind))
+        case .draw(.text): return .iBeam
         case .draw: return .crosshair
         }
     }
 
     /// The largest nib the pointer itself shows; a broader one is drawn on the glass.
     private static let widestCursor: CGFloat = 90
-    private func nibOnScreen(_ kind: SheetMark.Kind) -> CGFloat { SheetMark.weight(desk.options.scale, kind: kind, film: filmWidth) * layout.long * scale }
 
-    /// How large the tool in hand draws: the nib too broad for the pointer, or the place an element takes at a click;
-    /// under the pointer, or in the middle of the view while the bar changes the size.
+    /// What a click would lay under the pointer; in the middle of the view while the bar changes the line.
+    fileprivate var ghost: Held? {
+        guard let kind = tool.kind, !kind.freehand, kind != .text, layout.count > 0, !files.isEmpty, !spaceDown, typing == nil else { return nil }
+        switch gesture {
+        case .none:
+            if desk.sizing { return desk.selected.isEmpty ? next(kind, at: CGPoint(x: area.midX, y: area.midY), whole: false) : nil }
+            guard hovering, under == .nothing else { return nil }
+            return next(kind, at: pointer, whole: modifiers.contains(.option))
+        case .size: return next(kind, at: pointer, whole: false)
+        case .element(let start, _, let whole, let moved): return moved ? nil : next(kind, at: start, whole: whole)
+        default: return nil
+        }
+    }
+
+    /// How large the tool in hand draws, in hairlines: the nib too broad for the pointer, the height of the letters.
     fileprivate var outline: CGPath? {
-        guard let kind = desk.tool.kind, layout.count > 0, !files.isEmpty, !spaceDown else { return nil }
+        if case .marquee(let start, _, true) = gesture {
+            return CGPath(rect: CGRect(x: min(start.x, pointer.x), y: min(start.y, pointer.y), width: abs(start.x - pointer.x), height: abs(start.y - pointer.y)), transform: nil)
+        }
+        guard let kind = tool.kind, layout.count > 0, !files.isEmpty, !spaceDown, typing == nil else { return nil }
         var at = pointer, always = false
         switch gesture {
         case .none:
-            if desk.sizing { at = CGPoint(x: area.midX, y: area.midY); always = true } else if !hovering { return nil }
+            if desk.sizing { guard desk.selected.isEmpty else { return nil }; at = CGPoint(x: area.midX, y: area.midY); always = true } else if !hovering { return nil }
         case .size: always = true
-        case .line: break
+        case .letters(let start, true): return CGPath(rect: CGRect(x: min(start.x, at.x), y: min(start.y, at.y), width: max(abs(at.x - start.x), 1), height: abs(at.y - start.y)), transform: nil)
+        case .line, .letters: break
         default: return nil
         }
+        let path = CGMutablePath()
         if kind.freehand {
-            let d = nibOnScreen(kind)
-            return always || d > Self.widestCursor ? CGPath(ellipseIn: CGRect(x: at.x - d / 2, y: at.y - d / 2, width: d, height: d), transform: nil) : nil
-        }
-        guard let placed = placed(kind, at: sheet(at)) else { return nil }
-        let place = place(placed.frame), a = view(placed.points[0].applying(place)), b = view(placed.points[1].applying(place))
-        let box = CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y)), path = CGMutablePath()
-        switch kind {
-        case .ring, .star: path.addEllipse(in: box)
-        case .arrow, .line: path.addLines(between: [a, b])
-        case .cross:
-            path.addLines(between: [box.origin, CGPoint(x: box.maxX, y: box.maxY)])
-            path.addLines(between: [CGPoint(x: box.maxX, y: box.minY), CGPoint(x: box.minX, y: box.maxY)])
-        default: path.addRect(box)
-        }
+            let d = nib(kind)
+            guard always || d > Self.widestCursor else { return nil }
+            path.addEllipse(in: CGRect(x: at.x - d / 2, y: at.y - d / 2, width: d, height: d))
+        } else if kind == .text, under == .nothing, let frame = frame(at: sheet(at)) {
+            let h = size(.text, on: frame).height
+            path.addLines(between: [CGPoint(x: at.x, y: at.y - h / 2), CGPoint(x: at.x, y: at.y + h / 2)])
+        } else { return nil }
         return path
     }
 
@@ -965,20 +1362,27 @@ import Observation
     }
 }
 
-/// What's under the hand, over the sheet: the line being drawn, an element drawing itself, the selection and its handles.
+/// What's under the hand, over the sheet: the line being drawn, what a click would lay, an element drawing itself, the
+/// selection and its handles.
 @MainActor final class AnnotateGlass: NSView {
     weak var canvas: AnnotateCanvas?
     /// The drawings in the hand, as they are now.
-    var lifted: [(frame: Int, mark: SheetMark)] = []
+    var lifted: [AnnotateCanvas.Held] = []
     /// The elements just laid, drawing themselves.
     var drawing: [(frame: Int, mark: SheetMark, start: CFTimeInterval, duration: CFTimeInterval)] = []
     var erased: Set<UUID> = []
+    /// The drawing the eraser would take.
+    var faded: AnnotateCanvas.Held?
+    /// The last ghost's ink: the same drawing follows the pointer.
+    private var ghost: (mark: SheetMark, ink: SheetMarkDrawing.Ink)?
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     /// The sheet leaves these to the glass.
-    func holds(_ id: UUID) -> Bool { erased.contains(id) || lifted.contains { $0.mark.id == id } || drawing.contains { $0.mark.id == id } }
+    func holds(_ id: UUID) -> Bool {
+        erased.contains(id) || faded?.mark.id == id || lifted.contains { $0.mark.id == id } || drawing.contains { $0.mark.id == id } || canvas?.typing?.mark.id == id
+    }
 
     override func draw(_ dirtyRect: NSRect) {
         guard let context = NSGraphicsContext.current?.cgContext, let canvas else { return }
@@ -989,25 +1393,70 @@ import Observation
             let t = CGFloat(min(max((now - one.start) / one.duration, 0), 1))
             SheetMarkDrawing.draw(one.mark, progress: 1 - pow(1 - t, 1.6), at: canvas.place(one.frame), in: context)
         }
-        for one in lifted where one.frame < canvas.files.count {
+        for one in lifted + (canvas.typing.map { [($0.frame, $0.mark)] } ?? []) where one.frame < canvas.files.count {
             SheetMarkDrawing.draw(one.mark, progress: 1, at: canvas.place(one.frame), in: context)
+        }
+        if let faded, faded.frame < canvas.files.count { faint(SheetMarkDrawing.ink(faded.mark), faded, .identity, 0.3, context) }
+        if let next = canvas.ghost {
+            // Its ink is made about its first point, and carried from there.
+            let p = next.mark.points[0]
+            var still = next.mark.applying(CGAffineTransform(translationX: -p.x, y: -p.y))
+            if let ghost, same(ghost.mark, still) { still = ghost.mark } else { ghost = (still, SheetMarkDrawing.Ink(still, plain: false)) }
+            let q = still.points[0]
+            if let ghost { faint(ghost.ink, next, CGAffineTransform(translationX: p.x - q.x, y: p.y - q.y), 0.42, context) }
         }
         context.restoreGState()
         if let outline = canvas.outline { context.addPath(outline); hairline(context) }
+        if let caret = canvas.caret {
+            if let line = caret.line { context.addLines(between: [line.0, line.1]); hairline(context) }
+            if !caret.chosen.isEmpty { context.addLines(between: caret.chosen); context.closePath(); hairline(context) }
+        }
+        if let one = canvas.offered { frame(one, canvas, context) }
+        guard canvas.typing == nil else { return }
         let selection = canvas.selection.map { one in lifted.first { $0.mark.id == one.mark.id } ?? one }
-        for (frame, mark) in selection where frame < canvas.files.count {
-            let handles = canvas.handles(frame, mark)
-            if !mark.kind.directed {
-                context.addLines(between: handles); context.closePath()
-                hairline(context)
+        let handled = canvas.handled != nil
+        for one in selection where one.frame < canvas.files.count {
+            if !one.mark.kind.directed || !handled { frame(one, canvas, context) }
+            guard handled else { continue }
+            let handles = canvas.handles(one.frame, one.mark)
+            if handles.count == 5 {
+                let top = CGPoint(x: (handles[0].x + handles[1].x) / 2, y: (handles[0].y + handles[1].y) / 2)
+                context.addLines(between: [top, handles[4]]); hairline(context)
             }
-            guard selection.count == 1 || mark.kind.directed else { continue }
             for p in handles {
-                let dot = CGRect(x: p.x - 4, y: p.y - 4, width: 8, height: 8)
+                let dot = CGRect(x: p.x - 3.5, y: p.y - 3.5, width: 7, height: 7)
                 context.setFillColor(CGColor(gray: 1, alpha: 1)); context.fillEllipse(in: dot)
                 context.setStrokeColor(CGColor(gray: 0, alpha: 0.85)); context.setLineWidth(1); context.strokeEllipse(in: dot)
             }
         }
+    }
+
+    /// The same drawing, to what no eye can tell.
+    private func same(_ a: SheetMark, _ b: SheetMark) -> Bool {
+        a.kind == b.kind && a.variant == b.variant && a.seed == b.seed && a.ink == b.ink && abs(a.turn - b.turn) < 1e-6 && abs(a.weight - b.weight) < 1e-7
+            && zip(a.points, b.points).allSatisfy { abs($0.x - $1.x) < 1e-6 && abs($0.y - $1.y) < 1e-6 }
+    }
+
+    private func faint(_ ink: SheetMarkDrawing.Ink, _ one: AnnotateCanvas.Held, _ moved: CGAffineTransform, _ alpha: CGFloat, _ context: CGContext) {
+        guard let canvas else { return }
+        let place = moved.concatenating(canvas.place(one.frame))
+        context.saveGState()
+        context.clip(to: ink.bounds.applying(place).insetBy(dx: -2, dy: -2))
+        context.setAlpha(alpha)
+        context.beginTransparencyLayer(auxiliaryInfo: nil)
+        SheetMarkDrawing.fill(ink.paths, one.mark.ink, at: place, in: context)
+        context.endTransparencyLayer()
+        context.restoreGState()
+    }
+
+    /// The hairline round a drawing, or along one with two ends.
+    private func frame(_ one: AnnotateCanvas.Held, _ canvas: AnnotateCanvas, _ context: CGContext) {
+        guard one.frame < canvas.files.count else { return }
+        if one.mark.kind.directed {
+            let to = canvas.place(one.frame).concatenating(canvas.toView), box = SheetMarkDrawing.ink(one.mark).bounds.applying(to)
+            context.addRect(box.insetBy(dx: -3, dy: -3))
+        } else { context.addLines(between: Array(canvas.handles(one.frame, one.mark).prefix(4))); context.closePath() }
+        hairline(context)
     }
 
     private func hairline(_ context: CGContext) {
@@ -1015,5 +1464,58 @@ import Observation
         context.setStrokeColor(CGColor(gray: 1, alpha: 0.7)); context.setLineWidth(2.5); context.strokePath()
         context.addPath(path)
         context.setStrokeColor(CGColor(gray: 0, alpha: 0.85)); context.setLineWidth(0.75); context.strokePath()
+    }
+}
+
+/// Takes what's typed, accents, corrections and all, and shows nothing: the sheet writes it.
+@MainActor final class InkField: NSTextView {
+    var changed: () -> Void = {}, ended: () -> Void = {}
+    /// When the caret last moved: it's lit then, and blinks from there.
+    var blink = CACurrentMediaTime()
+    private let own = UndoManager()
+    private var timer: Timer?
+
+    override var undoManager: UndoManager? { own }
+
+    override convenience init(frame: CGRect) {
+        let storage = NSTextStorage(), layout = NSLayoutManager(), container = NSTextContainer(size: CGSize(width: 10_000, height: 10_000))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        self.init(frame: frame, textContainer: container)
+        kept = storage
+        alphaValue = 0
+        isRichText = false
+        allowsUndo = true
+        isAutomaticQuoteSubstitutionEnabled = false; isAutomaticDashSubstitutionEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false; isAutomaticTextReplacementEnabled = false; isContinuousSpellCheckingEnabled = false
+    }
+    /// A text view doesn't hold what it writes in.
+    private var kept: NSTextStorage?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        timer?.invalidate(); timer = nil
+        guard window != nil else { return }
+        let timer = Timer(timeInterval: 0.2, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.superview?.needsDisplay = true } }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    override func didChangeText() { super.didChangeText(); changed() }
+    override func setSelectedRange(_ range: NSRange, affinity: NSSelectionAffinity, stillSelecting: Bool) {
+        super.setSelectedRange(range, affinity: affinity, stillSelecting: stillSelecting)
+        blink = CACurrentMediaTime()
+        superview?.needsDisplay = true
+    }
+    /// Return ends the words; with ⇧ or ⌥, it starts another line.
+    override func insertNewline(_ sender: Any?) {
+        if NSApp.currentEvent?.modifierFlags.isDisjoint(with: [.shift, .option]) == false { insertText("\n", replacementRange: selectedRange()) } else { ended() }
+    }
+    override func insertTab(_ sender: Any?) { ended() }
+    override func cancelOperation(_ sender: Any?) { ended() }
+    override func resignFirstResponder() -> Bool {
+        let gone = super.resignFirstResponder()
+        if gone { DispatchQueue.main.async { [weak self] in self?.ended() } }
+        return gone
     }
 }

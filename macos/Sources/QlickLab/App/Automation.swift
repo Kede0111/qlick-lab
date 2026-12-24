@@ -647,7 +647,7 @@ import AppKit
                 }
             }
             if let up = event(.leftMouseUp, last) { photo.mouseUp(with: up) }
-        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 | zoom <frame>|out
+        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 tray=1 | hover <frame> u v [alt|cmd] | type <text> | key <code> <character> | zoom <frame>|out
         // | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real mouse events on the canvas)
         // | state <file> | bench <file>
         case "annotate":
@@ -664,9 +664,10 @@ import AppKit
                     switch pair[0] {
                     case "light": desk.options.lightTable = pair[1] == "1"
                     case "flags": desk.options.showsFlags = pair[1] == "1"
-                    case "ink": if let ink = SheetMark.Ink(rawValue: pair[1]) { desk.options.ink = ink }
-                    case "size": if let size = Double(pair[1]) { desk.options.scale = size }
-                    case "sizing": desk.sizing = pair[1] == "1"
+                    case "ink": if let ink = SheetMark.Ink(rawValue: pair[1]) { desk.dip(ink) }
+                    case "size": if let size = Double(pair[1]) { desk.thickness(size) }
+                    case "sizing": desk.size(pair[1] == "1")
+                    case "tray": desk.showsVersions = pair[1] == "1"
                     default: break
                     }
                 }
@@ -695,13 +696,29 @@ import AppKit
                     }
                 }
                 if !words.contains("hold"), let up = event(.leftMouseUp, last) { canvas.mouseUp(with: up) }
+            case "hover":
+                let numbers = words.compactMap(Double.init)
+                guard numbers.count >= 3, let canvas = desk.canvas, let point = canvas.windowPoint(frame: Int(numbers[0]), numbers[1], numbers[2]) else { break }
+                canvas.hover(at: point, modifiers(words))
+            case "type": desk.canvas?.type(words.dropFirst().joined(separator: " ").replacingOccurrences(of: "\\n", with: "\n"))
+            case "key":
+                // key <code> <character> [shift|cmd]: a key on the canvas, or on the words being typed.
+                guard let window, words.count > 1, let code = UInt16(words[1]) else { break }
+                let typed = [36: "\r", 48: "\t", 49: " ", 51: "\u{7f}", 53: "\u{1b}"][code] ?? (words.count > 2 ? words[2] : "")
+                window.makeFirstResponder(window.firstResponder as? InkField ?? desk.canvas)
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    guard let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: modifiers(words), timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                       context: nil, characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code) else { continue }
+                    if type == .keyDown, window.performKeyEquivalent(with: event) { break }
+                    if type == .keyDown { window.firstResponder?.keyDown(with: event) } else { window.firstResponder?.keyUp(with: event) }
+                }
             case "bench": if words.count > 1 { try? String(format: "%.1f ms", desk.canvas?.benchmark() ?? 0).write(toFile: words[1], atomically: true, encoding: .utf8) }
             case "state":
                 guard words.count > 1 else { break }
                 let marks = lab.projects.annotations, seen = desk.canvas?.picturesInView ?? (held: 0, shown: 0, large: 0)
                 var lines = ["tool \(desk.tool.title) zoomed \(desk.zoomed) selected \(desk.selected.count) still \(desk.canvas?.still ?? true) scale \(String(format: "%.3f", desk.canvas?.scale ?? 0)) pictures \(seen.held)/\(seen.shown) large \(seen.large) undo \(window?.undoManager?.undoActionName ?? "")"]
                 for (key, list) in marks.sorted(by: { $0.key < $1.key }) {
-                    lines.append((key as NSString).lastPathComponent + ": " + list.map { "\($0.kind.rawValue)/\($0.variant) \($0.ink.rawValue) \($0.points.count)pt" }.joined(separator: ", "))
+                    lines.append((key as NSString).lastPathComponent + ": " + list.map { "\($0.kind.rawValue)/\($0.variant) \($0.ink.rawValue) \($0.points.count)pt \($0.text) [\($0.points.prefix(2).map { String(format: "%.3f %.3f", $0.x, $0.y) }.joined(separator: " "))] w\(String(format: "%.4f", $0.line)) t\(String(format: "%.2f", $0.turn))" }.joined(separator: ", "))
                 }
                 try? lines.joined(separator: "\n").write(toFile: words[1], atomically: true, encoding: .utf8)
             default: break

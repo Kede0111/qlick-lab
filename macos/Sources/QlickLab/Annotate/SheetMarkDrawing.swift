@@ -12,8 +12,9 @@ enum SheetMarkDrawing {
         let bounds: CGRect
         init(_ mark: SheetMark, plain: Bool) {
             let strokes = mark.strokes
-            paths = BristleInk.paths(strokes, seed: mark.seed, plain: plain)
-            bounds = strokes.reduce(CGRect.null) { $0.union($1.bounds) }
+            let outlines = mark.outlines
+            paths = BristleInk.paths(strokes, seed: mark.seed, plain: plain) + outlines
+            bounds = outlines.reduce(strokes.reduce(CGRect.null) { $0.union($1.bounds) }) { $0.union($1.boundingBoxOfPath) }
         }
     }
 
@@ -67,10 +68,10 @@ enum SheetMarkDrawing {
 
     /// A mark part-way through its drawing.
     static func draw(_ mark: SheetMark, progress: CGFloat, at place: CGAffineTransform, in context: CGContext) {
-        fill(BristleInk.paths(mark.strokes, seed: mark.seed, progress: progress), mark.ink, at: place, in: context)
+        fill(BristleInk.paths(mark.strokes, seed: mark.seed, progress: progress) + (progress >= 1 ? mark.outlines : []), mark.ink, at: place, in: context)
     }
 
-    private static func fill(_ paths: [CGPath], _ ink: SheetMark.Ink, at place: CGAffineTransform, in context: CGContext) {
+    static func fill(_ paths: [CGPath], _ ink: SheetMark.Ink, at place: CGAffineTransform, in context: CGContext) {
         context.saveGState()
         context.concatenate(place)
         context.setFillColor(ink.colour)
@@ -80,6 +81,8 @@ enum SheetMarkDrawing {
 
     /// How far `point` is from the mark's ink, in the photograph's space; nothing inside it.
     static func distance(_ mark: SheetMark, to point: CGPoint) -> CGFloat {
+        // A word is taken hold of anywhere in it.
+        if mark.kind == .text { return mark.box.contains(point.applying(mark.spin.inverted())) ? 0 : .infinity }
         var nearest = CGFloat.infinity
         for stroke in mark.strokes {
             guard let first = stroke.points.first else { continue }

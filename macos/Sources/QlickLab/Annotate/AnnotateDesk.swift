@@ -11,8 +11,8 @@ enum AnnotateTool: Hashable, Sendable {
     case eraser
 
     var kind: SheetMark.Kind? { if case .draw(let kind) = self { return kind }; return nil }
-    static let elements: [SheetMark.Kind] = [.arrow, .frame, .ring, .cross, .scribble, .line, .block, .star]
-    static let all: [AnnotateTool] = [.pointer, .draw(.pencil), .draw(.brush)] + elements.map { .draw($0) } + [.eraser]
+    static let elements: [SheetMark.Kind] = [.arrow, .line, .frame, .ring, .cross, .block, .scribble, .star]
+    static let all: [AnnotateTool] = [.pointer, .draw(.pencil), .draw(.brush), .eraser, .draw(.text)] + elements.map { .draw($0) }
 
     var title: String {
         switch self {
@@ -32,13 +32,14 @@ enum AnnotateTool: Hashable, Sendable {
             case .pencil: "p"
             case .brush: "b"
             case .arrow: "a"
-            case .frame: "c"
+            case .frame: "r"
             case .ring: "o"
             case .cross: "x"
             case .scribble: "s"
             case .line: "l"
             case .block: "k"
-            case .star: "t"
+            case .star: "*"
+            case .text: "t"
             }
         }
     }
@@ -52,13 +53,14 @@ enum AnnotateTool: Hashable, Sendable {
             case .pencil: "pencil"
             case .brush: "paintbrush.pointed"
             case .arrow: "arrow.up.right"
-            case .frame: "viewfinder"
+            case .frame: "rectangle"
             case .ring: "circle"
             case .cross: "xmark"
             case .scribble: "scribble"
-            case .line: "underline"
+            case .line: "line.diagonal"
             case .block: "rectangle.fill"
             case .star: "asterisk"
+            case .text: "textformat"
             }
         }
     }
@@ -70,13 +72,14 @@ extension SheetMark.Kind {
         case .pencil: "Pencil"
         case .brush: "Brush"
         case .arrow: "Arrow"
-        case .frame: "Crop Marks"
+        case .frame: "Rectangle"
         case .ring: "Ring"
         case .cross: "Cross"
         case .scribble: "Scribble"
         case .line: "Line"
         case .block: "Block"
         case .star: "Star"
+        case .text: "Text"
         }
     }
 }
@@ -84,13 +87,20 @@ extension SheetMark.Kind {
 /// The Annotate room's choices, kept between launches.
 struct AnnotateOptions: Codable, Equatable, Sendable {
     var ink = SheetMark.Ink.red
-    /// The size of the nib and of the elements (`AnnotateSize`). Optional so options saved before read as the fine,
+    /// The thickness of the line (`AnnotateSize`). Optional so options saved before read as the fine,
     /// medium or broad nib they held.
     private var reach: Double? = nil
     private var size = 1
     var scale: Double {
         get { reach ?? [0.13, AnnotateSize.usual, 0.44][min(max(size, 0), 2)] }
         set { reach = min(max(newValue, 0), 1) }
+    }
+    /// The last element of each kind drawn, from its first point to its second, in points on the screen: a click lays
+    /// the same again. Optional as `reach` is.
+    private var drawn: [String: [Double]]? = nil
+    subscript(_ kind: SheetMark.Kind) -> CGSize? {
+        get { drawn?[kind.rawValue].flatMap { $0.count == 2 ? CGSize(width: $0[0], height: $0[1]) : nil } }
+        set { drawn = (drawn ?? [:]).merging([kind.rawValue: newValue.map { [$0.width, $0.height] } ?? []]) { $1 } }
     }
     /// The version held of each element; none, and each one laid is another version.
     var variants: [String: Int] = [:]
@@ -109,30 +119,56 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
 }
 
 /// The Annotate room's state: the tool in hand, its ink, and what's selected.
+///
+/// Drawing is one gesture for everything: an element is as large as the hand draws it, where the hand draws it; a click
+/// lays the last one again. What was just laid stays in hand, to stretch, turn, move or change, until the next.
 @MainActor @Observable final class AnnotateDesk {
-    var tool = AnnotateTool.pointer { didSet { if tool != oldValue, tool != .pointer { selected = [] } } }
+    var tool = AnnotateTool.pointer {
+        didSet {
+            guard tool != oldValue else { return }
+            canvas?.endTyping()
+            if tool != .pointer { selected = [] }
+            showsVersions = tool.kind.map { InkShapes.count($0) > 1 } ?? false
+        }
+    }
     var options = AnnotateOptions.load() { didSet { if options != oldValue { options.save() } } }
     var selected: Set<UUID> = []
-    /// The size is being changed in the bar: it shows in the middle of the view.
-    var sizing = false
+    /// The tray of versions is open over the tools; it folds as soon as the hand draws.
+    var showsVersions = false
+    /// The thickness is being changed in the bar: it shows on the selection, or in the middle of the view.
+    private(set) var sizing = false
     /// The view is close enough on a frame to draw in it; the bar offers the whole sheet back.
     var zoomed = false
     /// The frame to open on, asked for from elsewhere (the contact sheet's menu, Develop's photograph).
     @ObservationIgnored var asked: URL?
     @ObservationIgnored weak var canvas: AnnotateCanvas?
+    /// What the next element of each kind will be, shown under the pointer before it's laid.
+    private(set) var coming: [SheetMark.Kind: Coming] = [:]
+    struct Coming: Equatable, Sendable { var variant: Int, seed: UInt32 }
     /// The versions not laid yet, so that every one comes before any comes back.
     @ObservationIgnored private var bags: [SheetMark.Kind: [Int]] = [:]
     @ObservationIgnored private var last: [SheetMark.Kind: Int] = [:]
 
+    /// Takes a tool; the one in hand opens and folds its versions.
+    func take(_ next: AnnotateTool) {
+        if tool == next, let kind = next.kind, InkShapes.count(kind) > 1 { showsVersions.toggle() } else { tool = next }
+    }
+
+    // MARK: Versions
+
     func variant(_ kind: SheetMark.Kind) -> Int? { options.variants[kind.rawValue].flatMap { $0 < InkShapes.count(kind) ? $0 : nil } }
-    func hold(_ variant: Int?, of kind: SheetMark.Kind) { options.variants[kind.rawValue] = variant }
+    func hold(_ variant: Int?, of kind: SheetMark.Kind) {
+        options.variants[kind.rawValue] = variant
+        coming[kind] = nil
+        if let variant { canvas?.restyle("Annotation Version", only: kind) { $0.variant = variant } }
+    }
 
     /// The version the next element is drawn in: the one held, or another than the last.
     func next(_ kind: SheetMark.Kind) -> Int {
         if let held = variant(kind) { return held }
         var bag = bags[kind] ?? []
         if bag.isEmpty {
-            bag = Array(0..<InkShapes.count(kind)).shuffled()
+            bag = InkShapes.everyday(kind).shuffled()
             if bag.count > 1, bag.last == last[kind] { bag.swapAt(0, bag.count - 1) }
         }
         let variant = bag.removeLast()
@@ -140,42 +176,42 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
         return variant
     }
 
-    /// A new mark in the ink and the nib held; `film` is the film's width.
-    func mark(_ kind: SheetMark.Kind, _ points: [CGPoint], film: CGFloat) -> SheetMark {
-        SheetMark(kind: kind, variant: kind.freehand ? 0 : next(kind), seed: .random(in: 1...UInt32.max), ink: options.ink,
-                  weight: SheetMark.weight(options.scale, kind: kind, film: film), points: points)
+    /// The next element of a kind, the same until it's laid.
+    func upcoming(_ kind: SheetMark.Kind) -> Coming {
+        if let one = coming[kind] { return one }
+        let one = Coming(variant: kind.freehand || kind == .text ? 0 : next(kind), seed: .random(in: 1...UInt32.max))
+        coming[kind] = one
+        return one
     }
+    func laid(_ kind: SheetMark.Kind) { coming[kind] = nil }
 
-    /// The two points of an element laid at a click: an arrow's tip there, coming in from the outside; crop marks round
-    /// the picture; anything else centred on it. In the photograph's space, `half` the picture's half size. At the
-    /// largest `size` it fills a whole strip of film (`strip`), as far as its shape goes, and never more.
-    static func placed(_ kind: SheetMark.Kind, at p: CGPoint, half: CGSize, strip: CGSize, size: Double) -> [CGPoint] {
-        let usual = placed(kind, at: p, half: half)
-        guard usual.count == 2 else { return usual }
-        let w = abs(usual[1].x - usual[0].x), h = abs(usual[1].y - usual[0].y)
-        let k = AnnotateSize.times(size, most: min(strip.width / max(w, 1e-6), strip.height / max(h, 1e-6)))
-        let still = kind == .frame ? .zero : p
-        return usual.map { CGPoint(x: still.x + ($0.x - still.x) * k, y: still.y + ($0.y - still.y) * k) }
-    }
-
-    private static func placed(_ kind: SheetMark.Kind, at p: CGPoint, half: CGSize) -> [CGPoint] {
-        func box(_ w: CGFloat, _ h: CGFloat) -> [CGPoint] { [CGPoint(x: p.x - w / 2, y: p.y - h / 2), CGPoint(x: p.x + w / 2, y: p.y + h / 2)] }
-        switch kind {
-        case .pencil, .brush: return [p]
-        case .arrow:
-            // From the side with the most room, a little slanted, as a hand points at something.
-            let right = p.x < 0, below = p.y < 0
-            let angle: CGFloat = .pi / 5, length: CGFloat = 0.3
-            return [CGPoint(x: p.x + (right ? 1 : -1) * cos(angle) * length, y: p.y + (below ? 1 : -1) * sin(angle) * length), p]
-        case .frame:
-            let w = half.width * 0.9, h = half.height * 0.88
-            return [CGPoint(x: -w, y: -h), CGPoint(x: w, y: h)]
-        case .ring: return box(0.26, 0.24)
-        case .cross: return box(0.2, 0.2)
-        case .scribble: return box(0.3, 0.19)
-        case .line: return [CGPoint(x: p.x - 0.19, y: p.y + 0.004), CGPoint(x: p.x + 0.19, y: p.y - 0.004)]
-        case .block: return box(0.3, 0.15)
-        case .star: return box(0.19, 0.19)
+    /// Another version: of what's selected, or of what comes next.
+    func another() {
+        if !selected.isEmpty { canvas?.restyle("Annotation Version") { mark in
+            if !mark.kind.freehand, mark.kind != .text { mark.variant = (mark.variant + 1) % InkShapes.count(mark.kind) }
+            mark.seed = .random(in: 1...UInt32.max)
+        } } else if let kind = tool.kind {
+            if let held = variant(kind) { hold((held + 1) % InkShapes.count(kind), of: kind) } else { laid(kind) }
         }
+    }
+
+    // MARK: Ink and thickness
+
+    func dip(_ ink: SheetMark.Ink) {
+        options.ink = ink
+        canvas?.restyle("Annotation Ink") { $0.ink = ink }
+    }
+
+    func size(_ changing: Bool) {
+        guard sizing != changing else { return }
+        sizing = changing
+        if changing { canvas?.holdThickness() } else { canvas?.keepThickness() }
+    }
+    func thickness(_ scale: Double) {
+        let alone = !sizing
+        if alone { canvas?.holdThickness() }
+        options.scale = scale
+        canvas?.showThickness()
+        if alone { canvas?.keepThickness() }
     }
 }

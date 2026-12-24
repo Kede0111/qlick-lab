@@ -34,9 +34,12 @@
   the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
 - **Annotate**, a room of the Lab: the contact sheet on a light table, to come close to a frame and draw on it with the
-  mouse or a pen. Pencil, brush and eraser in red, white or black, and elements drawn by hand to lay at a click: 14 arrows,
-  crop marks, rings, crosses, scribbles, lines, blocks and stars, another version each time. One size for the nib and the elements, from fine to a whole strip of film. What's drawn moves, resizes
-  and undoes; it shows on the contact sheet (View › Annotations hides it), in Develop with the toolbar's Annotations button, and never changes a pick, a reject or a star.
+  mouse or a pen. Pencil, brush and eraser in red, white or black; words written in wax capitals; and elements drawn by
+  hand: 14 arrows, lines, rectangles, rings, crosses, blocks, scribbles and stars. An element is as large as it's drawn,
+  where it's drawn; it shows under the pointer before it's laid, and a click lays the last one again (⌥-click, round the
+  whole photograph). What was just laid stays selected, to stretch, turn, move, or change its ink, thickness or version
+  (N). ⌘D, ⌘C and ⌘V copy it, from one photograph to another. It shows on the contact sheet (View › Annotations hides
+  it), in Develop with the toolbar's Annotations button, and never changes a pick, a reject or a star.
   Print leaves it out unless Add annotations is on.
 
 ## 0.2.5 — dodge and burn, spotting
