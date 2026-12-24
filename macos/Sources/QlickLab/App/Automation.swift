@@ -647,7 +647,7 @@ import AppKit
                 }
             }
             if let up = event(.leftMouseUp, last) { photo.mouseUp(with: up) }
-        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 tray=1 | hover <frame> u v [alt|cmd] | type <text> | key <code> <character> | zoom <frame>|out
+        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 tray=1 | hover <frame> u v [alt|cmd] | type <text> | key <code> <character> | zoom <frame>|out | alone <frame>|off
         // | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real mouse events on the canvas)
         // | state <file> | bench <file>
         case "annotate":
@@ -672,6 +672,7 @@ import AppKit
                     }
                 }
             case "zoom": if words.count > 1, let index = Int(words[1]) { desk.canvas?.fly(to: index) } else { desk.canvas?.flyHome() }
+            case "alone": if words.count > 1, let index = Int(words[1]) { desk.canvas?.show(index) } else { desk.canvas?.showSheet() }
             case "press":
                 let numbers = words.compactMap(Double.init)
                 guard let window, let canvas = desk.canvas, numbers.count >= 3 else { break }

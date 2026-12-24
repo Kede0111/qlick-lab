@@ -230,7 +230,7 @@ struct LabSheetToggle: View {
     var body: some View {
         let key = "G"
         QSegmented(options: [(Workspace.develop, "Develop", "Develop the photograph (\(key))"), (.contactSheet, "Contact Sheet", "The contact sheet of the same photographs (\(key))"),
-                             (.annotate, "Annotate", "Draw on the contact sheet (⌥⌘9)")],
+                             (.annotate, "Annotate", "Draw on the photographs (⌥⌘9)")],
                    selection: Binding(get: { lab.workspace }, set: { if $0 != lab.workspace { lab.show($0) } }))
             .fixedSize()
             .accessibilityLabel("Develop, contact sheet or annotations")

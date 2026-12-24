@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import SwiftUI
 
-/// The Annotate room: the contact sheet on a light table, looked at from as close as the hand needs and drawn on, with
+/// The Annotate room: the contact sheet on a light table, or one of its photographs alone, drawn on with
 /// the pencil, the brush, and elements drawn by hand ready to lay.
 struct AnnotateWorkspace: View {
     let model: EditorModel
@@ -39,15 +39,25 @@ private struct AnnotateToolbar: View {
         @Bindable var desk = model.lab.annotateDesk
         HStack(spacing: 10) {
             LabSheetToggle(lab: lab)
+            if !lab.frames.isEmpty {
+                QSegmented(options: [(false, "Sheet", "The whole sheet (Space)"), (true, "Photo", "One photograph (Space)")],
+                           selection: Binding(get: { desk.alone != nil }, set: { alone in
+                               guard let canvas = desk.canvas, alone != (desk.alone != nil) else { return }
+                               if alone { canvas.show(canvas.near ?? model.selection.current.flatMap { url in canvas.files.firstIndex { $0.url == url } } ?? 0) } else { canvas.showSheet() }
+                           }))
+                    .fixedSize().accessibilityLabel("Sheet or photograph")
+            }
+            if let url = desk.alone, let index = lab.frames.firstIndex(where: { $0.url == url }) {
+                HStack(spacing: 2) {
+                    QIconButton(symbol: "chevron.left", help: "Previous photograph (←)") { desk.canvas?.step(-1) }.disabled(index == 0)
+                    Text("\(index + 1) / \(lab.frames.count)").font(Theme.caps(11.5)).monospacedDigit().foregroundStyle(Color(white: 0.75)).fixedSize()
+                    QIconButton(symbol: "chevron.right", help: "Next photograph (→)") { desk.canvas?.step(1) }.disabled(index == lab.frames.count - 1)
+                }
+            }
             Spacer(minLength: 8)
             BackgroundActivity(model: model)
-            QIconButton(symbol: desk.zoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right", help: desk.zoomed ? "Whole sheet (Space)" : "Zoom to a frame (Space)") {
-                guard let canvas = desk.canvas else { return }
-                if desk.zoomed { canvas.flyHome() }
-                else { canvas.fly(to: model.selection.current.flatMap { url in canvas.files.firstIndex { $0.url == url } } ?? 0) }
-            }
             QIconButton(symbol: desk.options.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: desk.options.lightTable) { desk.options.lightTable.toggle() }
-            QIconButton(symbol: "flag", help: "Picks and rejects", active: desk.options.showsFlags) { desk.options.showsFlags.toggle() }
+            if desk.alone == nil { QIconButton(symbol: "flag", help: "Picks and rejects", active: desk.options.showsFlags) { desk.options.showsFlags.toggle() } }
             Divider().frame(height: 16).overlay(Color.white.opacity(0.12))
             Button { lab.printing = true } label: { Label("Print…", systemImage: "printer").labelStyle(.titleAndIcon) }
                 .buttonStyle(QPillButtonStyle())

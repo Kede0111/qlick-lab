@@ -33,8 +33,9 @@
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
   the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
-- **Annotate**, a room of the Lab: the contact sheet on a light table, to come close to a frame and draw on it with the
-  mouse or a pen. Pencil, brush and eraser in red, white or black; words written in wax capitals; and elements drawn by
+- **Annotate**, a room of the Lab: the contact sheet on a light table, or one photograph alone, upright and whole, to
+  draw on with the mouse or a pen (Space, a double-click or the Sheet and Photo switch; ← and → go through the
+  photographs). A drawing made on one shows on the other. Pencil, brush and eraser in red, white or black; words written in wax capitals; and elements drawn by
   hand: 14 arrows, lines, rectangles, rings, crosses, blocks, scribbles and stars. An element is as large as it's drawn,
   where it's drawn; it shows under the pointer before it's laid, and a click lays the last one again (⌥-click, round the
   whole photograph). What was just laid stays selected, to stretch, turn, move, or change its ink, thickness or version

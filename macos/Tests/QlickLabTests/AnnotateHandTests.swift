@@ -168,4 +168,33 @@ import XCTest
         canvas.endTyping()
         XCTAssertEqual(marks(1).count, 1)
     }
+
+    /// A photograph alone is upright and whole, and its drawings are the ones on the strip.
+    func testAPhotographAloneIsUprightAndKeepsItsDrawings() throws {
+        let upright = try XCTUnwrap(canvas.files.firstIndex { $0.url.lastPathComponent == "b.jpg" }), other = 1 - upright
+        XCTAssertTrue(canvas.picture(upright).turned)
+        canvas.show(upright)
+        XCTAssertEqual(desk.alone, canvas.files[upright].url)
+        let seen = canvas.picture(upright)
+        XCTAssertFalse(seen.turned)
+        XCTAssertGreaterThan(seen.rect.height, seen.rect.width)
+        XCTAssertNil(canvas.windowPoint(frame: other, 0.5, 0.5))
+        desk.tool = .draw(.frame)
+        press(upright, (0.1, 0.8), (0.2, 0.9))
+        let mark = try XCTUnwrap(marks(upright).first)
+        XCTAssertEqual(mark.box.midX, -0.35 * 2 / 3, accuracy: 0.01)
+        XCTAssertEqual(mark.box.midY, 0.35, accuracy: 0.01)
+        // Off the photograph, the hand draws nothing.
+        press(upright, (-0.6, 0.5), (-0.4, 0.6))
+        XCTAssertEqual(marks(upright).count, 1)
+        // The next one, then the strips: the first keeps what was drawn on it.
+        canvas.step(other - upright)
+        XCTAssertEqual(desk.alone, canvas.files[other].url)
+        press(other, (0.3, 0.3), (0.5, 0.5))
+        XCTAssertEqual(marks(other).count, 1)
+        canvas.showSheet()
+        XCTAssertNil(desk.alone)
+        XCTAssertTrue(canvas.picture(upright).turned)
+        XCTAssertEqual(marks(upright), [mark])
+    }
 }

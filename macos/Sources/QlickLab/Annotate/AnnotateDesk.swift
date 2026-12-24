@@ -137,9 +137,11 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
     var showsVersions = false
     /// The thickness is being changed in the bar: it shows on the selection, or in the middle of the view.
     private(set) var sizing = false
-    /// The view is close enough on a frame to draw in it; the bar offers the whole sheet back.
+    /// The photograph alone on the table; none, and the whole sheet is.
+    var alone: URL?
+    /// The view is close on a frame of the sheet.
     var zoomed = false
-    /// The frame to open on, asked for from elsewhere (the contact sheet's menu, Develop's photograph).
+    /// The photograph to open alone, asked for from elsewhere (the contact sheet's menu, Develop's photograph).
     @ObservationIgnored var asked: URL?
     @ObservationIgnored weak var canvas: AnnotateCanvas?
     /// What the next element of each kind will be, shown under the pointer before it's laid.

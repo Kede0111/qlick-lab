@@ -2,7 +2,8 @@
 import AppKit
 import Observation
 
-/// The strips on a light table, looked at from as far or as close as the hand needs, and drawn on.
+/// The strips on a light table, or one photograph alone on it, upright and whole: looked at from as far or as close as
+/// the hand needs, and drawn on. A drawing is the photograph's, so it shows in both.
 ///
 /// The film and its frames are the contact sheet's, drawn by the same renderer in the sheet's own units; the view only
 /// moves over them. What's under the hand (the line being drawn, an element being sized, the selection) lies on a
@@ -25,7 +26,11 @@ import Observation
     // Where the view is over the sheet: a point of the sheet is at `offset` + point × `scale`.
     private(set) var scale: CGFloat = 1
     private(set) var offset = CGPoint.zero
-    /// The whole sheet is shown, and stays so when the window changes size.
+    /// The photograph alone on the table; none, and the strips are.
+    private(set) var alone: Int?
+    /// Where the view was over the strips when a photograph was taken from them.
+    private var left: (scale: CGFloat, offset: CGPoint, home: Bool)?
+    /// The whole sheet, or the whole photograph, is shown, and stays so when the window changes size.
     private var home = true
     private var flight: (from: (CGFloat, CGPoint), to: (CGFloat, CGPoint), start: CFTimeInterval)?
     private var timer: Timer?
@@ -85,6 +90,7 @@ import Observation
     private func sync() {
         let shown = lab.frames, optionsNow = lab.sheet
         if shown != files || numbers.isEmpty { numbers = ContactSheetView.numbers(model.library) }
+        let open = desk.alone
         let relaid = shown != files || layout.count != shown.count || optionsNow.runsDown != options.runsDown
             || optionsNow.filmDesign != options.filmDesign || optionsNow.fileNames != options.fileNames
         files = shown
@@ -93,9 +99,19 @@ import Observation
         if relaid {
             cancel()
             layout = Self.layout(count: files.count, options: options, view: area.size)
-            if home || layout.count == 0 { goHome() } else { clamp() }
+            alone = open.flatMap { url in files.firstIndex { $0.url == url } }
+            left = nil
+            if home || layout.count == 0 || alone != nil { goHome() } else { clamp() }
         }
+        if alone.map({ files[$0].url }) != open, !files.isEmpty { turnTo(open.flatMap { url in files.firstIndex { $0.url == url } }) }
+        // The photograph alone has left the folder or its filter: the strips are back.
+        if let open, !files.isEmpty, alone == nil { DispatchQueue.main.async { [weak self] in if self?.desk.alone == open { self?.desk.alone = nil } } }
+        let before = marks
         readMarks()
+        // An undo on another photograph than the one alone brings it back.
+        if !relaid, let alone, before.count == marks.count, before[alone] == marks[alone], let other = marks.indices.first(where: { before[$0] != marks[$0] }) {
+            DispatchQueue.main.async { [weak self] in self?.show(other) }
+        }
         let standing = Set(marks.joined().map(\.id))
         if !desk.selected.isSubset(of: standing) { DispatchQueue.main.async { [weak self] in self?.desk.selected.formIntersection(standing) } }
         _ = desk.tool
@@ -108,7 +124,7 @@ import Observation
         if choices.showsFlags { for file in files { _ = model.library.summary(for: file.url).flag } }
         if let url = desk.asked, let index = files.firstIndex(where: { $0.url == url }), bounds.width > 50 {
             desk.asked = nil
-            fly(to: index, animated: false)
+            show(index)
         }
         redraw()
         loadVisible()
@@ -154,22 +170,29 @@ import Observation
         return CGRect(x: i.left, y: i.top, width: max(bounds.width - i.left - i.right, 50), height: max(bounds.height - i.top - i.bottom, 50))
     }
 
-    private var whole: CGFloat { min(area.width / layout.width, area.height / max(layout.height, 1)) }
+    /// What lies on the table: the sheet, or the photograph with a little air round it.
+    private var extent: CGSize {
+        guard let alone else { return CGSize(width: layout.width, height: layout.height) }
+        let rect = picture(alone).rect
+        return CGSize(width: rect.maxX + Self.air, height: rect.maxY + Self.air)
+    }
+    private static let air: CGFloat = 5
+    private var whole: CGFloat { min(area.width / extent.width, area.height / max(extent.height, 1)) }
     /// The sheet as it opens: whole, or as wide as the view when it's a long roll whose frames would be too small to tell.
-    private var homeScale: CGFloat { min(max(whole, 110 / layout.long), max(area.width / layout.width, whole)) }
-    private var scales: ClosedRange<CGFloat> { whole * 0.9...max(bounds.width / layout.long * 5, whole * 2) }
+    private var homeScale: CGFloat { alone != nil ? whole : min(max(whole, 110 / layout.long), max(area.width / layout.width, whole)) }
+    private var scales: ClosedRange<CGFloat> { (alone != nil ? whole : whole * 0.9)...max(bounds.width / layout.long * 5, whole * 2) }
 
     private func goHome() {
         home = true
         flight = nil
         scale = homeScale
-        offset = CGPoint(x: area.midX - layout.width * scale / 2, y: area.minY)
+        offset = CGPoint(x: area.midX - extent.width * scale / 2, y: area.minY)
         clamp()
     }
 
     private func clamp() {
         (scale, offset) = clamped(scale, offset)
-        desk.zoomed = layout.count > 0 && layout.long * scale > min(area.width, area.height) * 0.6
+        desk.zoomed = alone == nil && layout.count > 0 && layout.long * scale > min(area.width, area.height) * 0.6
     }
 
     private func clamped(_ scale: CGFloat, _ offset: CGPoint) -> (CGFloat, CGPoint) {
@@ -180,7 +203,7 @@ import Observation
             let slack = scale > homeScale * 1.05 ? (high - low) * 0.35 : 0
             return min(max(at, high - size - slack), low + slack)
         }
-        return (scale, CGPoint(x: axis(offset.x, layout.width * scale, area.minX, area.maxX), y: axis(offset.y, layout.height * scale, area.minY, area.maxY)))
+        return (scale, CGPoint(x: axis(offset.x, extent.width * scale, area.minX, area.maxX), y: axis(offset.y, extent.height * scale, area.minY, area.maxY)))
     }
 
     private func moved() { clamp(); redraw(); loadVisible(); look() }
@@ -203,9 +226,53 @@ import Observation
         moved()
     }
 
-    /// Close on a frame, filling the view with it.
+    // MARK: One photograph
+
+    /// Takes a photograph from the strips, or another in its place.
+    func show(_ index: Int) {
+        guard files.indices.contains(index) else { return }
+        model.click(files[index].url)
+        desk.alone = files[index].url
+        turnTo(index)
+    }
+
+    /// Puts it back; the strips are as they were left, with that frame in sight.
+    func showSheet() {
+        guard alone != nil else { return flyHome() }
+        desk.alone = nil
+        turnTo(nil)
+    }
+
+    private func turnTo(_ index: Int?) {
+        guard index != alone, layout.count > 0 else { return }
+        cancel()
+        desk.selected = []
+        if window != nil, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let fade = CATransition()
+            fade.type = .fade; fade.duration = 0.16
+            layer?.add(fade, forKey: "turn")
+        }
+        if alone == nil { left = (scale, offset, home) }
+        let was = alone
+        alone = index
+        under = .nothing
+        if index != nil { goHome() }
+        else if let left, !left.home {
+            (scale, offset, home) = left
+            flight = nil
+            if let was, !area.intersects(picture(was).rect.applying(toView)) {
+                let rect = picture(was).rect
+                offset = CGPoint(x: area.midX - rect.midX * scale, y: area.midY - rect.midY * scale)
+            }
+        } else { goHome() }
+        moved()
+    }
+
+    // MARK: From near or far
+
+    /// Close on a frame of the strips, filling the view with it.
     func fly(to index: Int, animated: Bool = true) {
-        guard index >= 0, index < layout.count else { return }
+        guard alone == nil, index >= 0, index < layout.count else { return }
         let rect = picture(index).rect.insetBy(dx: -layout.long * 0.035, dy: -layout.long * 0.035)
         let next = min(area.width / rect.width, area.height / rect.height)
         home = false
@@ -234,21 +301,33 @@ import Observation
         run()
     }
 
-    /// The frame seen from close: the one nearest the middle of the view.
+    /// The photograph alone, or the frame seen from close: the one nearest the middle of the view.
     var near: Int? {
+        if let alone { return alone }
         guard desk.zoomed, layout.count > 0 else { return nil }
         return frame(at: sheet(CGPoint(x: area.midX, y: area.midY)))
     }
 
-    func toggleZoom(at point: CGPoint) {
-        if desk.zoomed { return flyHome() }
-        if let index = frame(at: sheet(point)) { fly(to: index) }
+    /// From the strips to the photograph under a point, and back.
+    func toggle(at point: CGPoint) {
+        if alone != nil { showSheet() } else if let index = frame(at: sheet(point)) { show(index) }
     }
 
-    private func step(_ by: Int) {
+    /// A double click: takes the photograph, then comes close to that place of it, and back.
+    private func approach(at point: CGPoint) {
+        guard alone != nil else { return toggle(at: point) }
+        if !home { return flyHome() }
+        let next = scale * 2.5, p = sheet(point)
+        home = false
+        go(next, CGPoint(x: area.midX - p.x * next, y: area.midY - p.y * next), animated: true)
+    }
+
+    /// Another photograph, that many further.
+    func step(_ by: Int) {
         guard let near, layout.count > 0 else { return }
         let next = min(max(near + by, 0), layout.count - 1)
-        if next != near { fly(to: next) }
+        guard next != near else { return }
+        if alone != nil { show(next) } else { fly(to: next) }
     }
 
     override func setFrameSize(_ newSize: NSSize) {
@@ -271,6 +350,11 @@ import Observation
     /// Where a frame's picture lies on the sheet.
     func picture(_ index: Int) -> (rect: CGRect, turned: Bool) {
         let url = files[index].url
+        if index == alone {
+            // Upright, its long side a frame's: a drawing has the same line on both.
+            let ratio = thumbnails[url].map { CGFloat($0.image.width) / CGFloat(max($0.image.height, 1)) } ?? model.aspects.ratio(of: url), long = layout.long
+            return (CGRect(x: Self.air, y: Self.air, width: ratio >= 1 ? long : long * ratio, height: ratio >= 1 ? long / ratio : long), false)
+        }
         let aspect = thumbnails[url].map { CGFloat($0.image.width) / CGFloat(max($0.image.height, 1)) } ?? model.aspects.ratio(of: url)
         return ContactSheetLayout.fit(aspect: aspect, in: layout.picture(index), sideways: options.sidewaysVerticals)
     }
@@ -286,8 +370,18 @@ import Observation
     /// The longest anything drawn between two points can be, on the sheet: a whole strip.
     private var longest: CGFloat { max(layout.fullStrip.width, layout.fullStrip.height) }
 
+    /// Well away from the photograph alone: a drawing begun there would lie over its neighbours on the strip.
+    private func offPhoto(_ point: CGPoint) -> Bool {
+        guard let alone else { return false }
+        return !picture(alone).rect.insetBy(dx: -layout.long * 0.07, dy: -layout.long * 0.07).contains(sheet(point))
+    }
+
+    /// The frames there are to draw on.
+    private var shown: [Int] { alone.map { [$0] } ?? Array(0..<min(marks.count, files.count)) }
+
     /// The frame a point of the sheet is on, or the nearest.
     func frame(at point: CGPoint) -> Int? {
+        if let alone { return alone }
         if let index = layout.index(at: point) { return index }
         func away(_ index: Int) -> CGFloat {
             let rect = layout.picture(index)
@@ -298,7 +392,7 @@ import Observation
 
     /// Where a fraction of a frame's picture (from its top left, as it lies) is in the window, for the lab's automation.
     func windowPoint(frame index: Int, _ u: CGFloat, _ v: CGFloat) -> CGPoint? {
-        guard index >= 0, index < min(layout.count, files.count) else { return nil }
+        guard index >= 0, index < min(layout.count, files.count), alone == nil || alone == index else { return nil }
         let rect = picture(index).rect
         return convert(view(CGPoint(x: rect.minX + rect.width * u, y: rect.minY + rect.height * v)), to: nil)
     }
@@ -316,18 +410,25 @@ import Observation
         context.concatenate(toView)
         let clip = CGRect(x: (dirtyRect.minX - offset.x) / scale, y: (dirtyRect.minY - offset.y) / scale, width: dirtyRect.width / scale, height: dirtyRect.height / scale)
         var contents: [(Int, SheetFrameContent)] = []
-        for row in layout.rows(in: clip.insetBy(dx: 0, dy: -layout.long * 0.3)) where layout.strip(row).insetBy(dx: -layout.gap, dy: -layout.gap).intersects(clip) {
-            renderer.drawStrip(context, row: row)
-            for index in layout.frames(inRow: row) where index < files.count && layout.cell(index).intersects(clip) {
-                let file = files[index], summary = model.library.summary(for: file.url)
-                let content = SheetFrameContent(name: file.name, number: numbers[file.url] ?? "", image: image(index), flag: choices.showsFlags ? summary.flag : nil,
-                                                rating: choices.showsFlags ? summary.rating : 0)
-                renderer.drawFrame(context, index: index, content)
-                contents.append((index, content))
+        if let alone {
+            let rect = picture(alone).rect
+            context.setFillColor(CGColor(gray: choices.lightTable ? 0.8 : 0.1, alpha: 1))
+            context.fill(rect)
+            if let image = image(alone) { ContactSheetRenderer.draw(image, in: rect, context) }
+        } else {
+            for row in layout.rows(in: clip.insetBy(dx: 0, dy: -layout.long * 0.3)) where layout.strip(row).insetBy(dx: -layout.gap, dy: -layout.gap).intersects(clip) {
+                renderer.drawStrip(context, row: row)
+                for index in layout.frames(inRow: row) where index < files.count && layout.cell(index).intersects(clip) {
+                    let file = files[index], summary = model.library.summary(for: file.url)
+                    let content = SheetFrameContent(name: file.name, number: numbers[file.url] ?? "", image: image(index), flag: choices.showsFlags ? summary.flag : nil,
+                                                    rating: choices.showsFlags ? summary.rating : 0)
+                    renderer.drawFrame(context, index: index, content)
+                    contents.append((index, content))
+                }
             }
         }
         for (index, content) in contents { renderer.drawMark(context, index: index, content) }
-        for index in marks.indices where !marks[index].isEmpty && index < files.count {
+        for index in shown where !marks[index].isEmpty {
             SheetMarkDrawing.draw(marks[index].filter { !glass.holds($0.id) }, at: place(index), scale: scale, clip: clip, in: context)
         }
         context.restoreGState()
@@ -347,7 +448,8 @@ import Observation
     private func loadVisible() {
         guard window != nil, !files.isEmpty, bounds.width > 1 else { return }
         let from = sheet(.zero), clip = CGRect(x: from.x, y: from.y, width: bounds.width / scale, height: bounds.height / scale)
-        let seen = layout.indices(in: clip).filter { $0 < files.count }
+        // Alone, a photograph has the ones before and after it ready.
+        let seen = alone.map { at in [at, at + 1, at - 1].filter(files.indices.contains) } ?? layout.indices(in: clip).filter { $0 < files.count }
         let urls = Set(seen.map { files[$0].url })
         for file in files where urls.contains(file.url) != onScreen.contains(file.url) { model.thumbnailShown(file, urls.contains(file.url)) }
         onScreen = urls
@@ -367,6 +469,7 @@ import Observation
                 guard let image else { return }
                 self.thumbnails[url] = (image, size, edited)
                 self.model.aspects.note(url, image: image)
+                if self.home, self.alone.map({ self.files[$0].url == url }) == true { self.goHome() }
                 self.redraw()
             }
         }
@@ -483,13 +586,13 @@ import Observation
     /// The drawings selected, each with its frame.
     fileprivate var selection: [Held] {
         guard !desk.selected.isEmpty else { return [] }
-        return marks.indices.flatMap { index in marks[index].filter { desk.selected.contains($0.id) }.map { (index, $0) } }
+        return shown.flatMap { index in marks[index].filter { desk.selected.contains($0.id) }.map { (index, $0) } }
     }
     typealias Held = (frame: Int, mark: SheetMark)
 
     /// The drawing under a point of the view, the last drawn first.
     private func hit(_ point: CGPoint, reach: CGFloat = 6, among ids: Set<UUID>? = nil) -> Held? {
-        for index in marks.indices.reversed() where !marks[index].isEmpty && index < files.count {
+        for index in shown.reversed() where !marks[index].isEmpty {
             let place = place(index), long = hypot(place.a, place.b) * scale
             let p = sheet(point).applying(place.inverted())
             for mark in marks[index].reversed() where ids?.contains(mark.id) ?? true && SheetMarkDrawing.ink(mark).bounds.insetBy(dx: -reach / long, dy: -reach / long).contains(p) {
@@ -662,6 +765,7 @@ import Observation
             if event.clickCount == 2, hit.mark.kind == .text { return write(on: hit.frame, hit.mark, new: false) }
             return hold(point, copying: event.modifierFlags.contains(.option))
         }
+        if tool.kind != nil, offPhoto(point) { desk.selected = []; return }
         switch tool {
         case .pointer:
             let adds = event.modifierFlags.contains(.shift)
@@ -672,7 +776,7 @@ import Observation
                 } else if !desk.selected.contains(hit.mark.id) { desk.selected = [hit.mark.id] }
                 return hold(point, copying: event.modifierFlags.contains(.option))
             }
-            if event.clickCount == 2 { return toggleZoom(at: point) }
+            if event.clickCount == 2 { return approach(at: point) }
             gesture = .marquee(start: point, kept: adds ? desk.selected : [], moved: false)
         case .eraser:
             gesture = .erase
@@ -758,7 +862,7 @@ import Observation
             guard moved || away(start) > 3 else { return }
             gesture = .marquee(start: start, kept: kept, moved: true)
             let box = CGRect(x: min(start.x, point.x), y: min(start.y, point.y), width: abs(point.x - start.x), height: abs(point.y - start.y))
-            let inside = marks.indices.flatMap { index in marks[index].filter { SheetMarkDrawing.ink($0).bounds.applying(toView(index)).intersects(box) }.map(\.id) }
+            let inside = shown.flatMap { index in marks[index].filter { SheetMarkDrawing.ink($0).bounds.applying(toView(index)).intersects(box) }.map(\.id) }
             let now = kept.union(inside)
             if now != desk.selected { desk.selected = now }
         case .erase: erase(point)
@@ -809,7 +913,7 @@ import Observation
         case .marquee(_, let kept, let moved):
             guard !moved else { return }
             desk.selected = kept
-            if let index = layout.index(at: sheet(point)), index < files.count { model.click(files[index].url) }
+            if alone == nil, let index = layout.index(at: sheet(point)), index < files.count { model.click(files[index].url) }
         case .erase:
             let gone = glass.erased
             glass.erased = []
@@ -1119,7 +1223,7 @@ import Observation
     }
 
     override func magnify(with event: NSEvent) { zoom(by: 1 + event.magnification, about: convert(event.locationInWindow, from: nil)) }
-    override func smartMagnify(with event: NSEvent) { toggleZoom(at: convert(event.locationInWindow, from: nil)) }
+    override func smartMagnify(with event: NSEvent) { approach(at: convert(event.locationInWindow, from: nil)) }
 
     /// The keys are the room's before they're the menus'.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -1140,7 +1244,9 @@ import Observation
         case 36, 76: if let one = handled, one.mark.kind == .text { return write(on: one.frame, one.mark, new: false) }
         case 51, 117: if !desk.selected.isEmpty { return removeSelected() }
         case 123, 124, 125, 126:
-            if !desk.selected.isEmpty { return nudge(event) }
+            // With a tool in hand they go on to the next photograph; the pointer moves what it holds.
+            if !desk.selected.isEmpty, desk.tool == .pointer || near == nil { return nudge(event) }
+            if alone != nil { return step(event.keyCode == 123 || event.keyCode == 126 ? -1 : 1) }
             if desk.zoomed { return step(event.keyCode == 123 ? -1 : event.keyCode == 124 ? 1 : event.keyCode == 125 ? layout.columns : -layout.columns) }
         default:
             let typed = event.charactersIgnoringModifiers?.lowercased() ?? ""
@@ -1168,8 +1274,8 @@ import Observation
     override func keyUp(with event: NSEvent) {
         guard event.keyCode == 49, spaceDown else { return super.keyUp(with: event) }
         spaceDown = false
-        // Space alone comes close to the frame under the pointer, and goes back; held, it's the hand.
-        if !spaceUsed { toggleZoom(at: pointer == .zero ? CGPoint(x: area.midX, y: area.midY) : pointer) }
+        // Space alone takes the photograph under the pointer, and puts it back; held, it's the hand.
+        if !spaceUsed { toggle(at: pointer == .zero ? CGPoint(x: area.midX, y: area.midY) : pointer) }
         setCursor()
     }
 
@@ -1181,6 +1287,7 @@ import Observation
         if desk.showsVersions { desk.showsVersions = false; return }
         if !desk.selected.isEmpty { desk.selected = [] }
         else if desk.tool != .pointer { desk.tool = .pointer }
+        else if alone != nil { showSheet() }
         else if desk.zoomed { flyHome() }
         else { lab.show(.contactSheet) }
     }
@@ -1207,7 +1314,13 @@ import Observation
             menu.addItem(ClosureMenuItem("Delete") { [weak self] in self?.removeSelected() })
             menu.addItem(.separator())
         }
-        menu.addItem(ClosureMenuItem(desk.zoomed ? "Whole Sheet" : "Zoom to Frame") { [weak self] in self?.toggleZoom(at: point) })
+        menu.addItem(ClosureMenuItem(alone != nil ? "Show Sheet" : "Show Photo") { [weak self] in self?.toggle(at: point) })
+        if alone == nil {
+            menu.addItem(ClosureMenuItem(desk.zoomed ? "Whole Sheet" : "Zoom to Frame") { [weak self] in
+                guard let self else { return }
+                if self.desk.zoomed { self.flyHome() } else { self.fly(to: index) }
+            })
+        }
         menu.addItem(ClosureMenuItem("Open in Develop") { [weak self] in
             guard let self else { return }
             self.model.click(self.files[index].url)
@@ -1215,9 +1328,10 @@ import Observation
         })
         menu.addItem(.separator())
         menu.autoenablesItems = false
-        let one = ClosureMenuItem("Clear Frame") { [weak self] in self?.clear([index]) }
+        let one = ClosureMenuItem(alone != nil ? "Clear Photo" : "Clear Frame") { [weak self] in self?.clear([index]) }
         one.isEnabled = !marks[index].isEmpty
         menu.addItem(one)
+        guard alone == nil else { return menu }
         let all = ClosureMenuItem("Clear Sheet") { [weak self] in guard let self else { return }; self.clear(Array(self.files.indices)) }
         all.isEnabled = marks.contains { !$0.isEmpty }
         menu.addItem(all)
@@ -1286,7 +1400,7 @@ import Observation
         case .handle(4): return .openHand
         case .handle: return .crosshair
         case .drawing(let id): if desk.selected.contains(id) { return .openHand }
-        case .nothing: break
+        case .nothing: if tool.kind != nil, offPhoto(pointer) { return .arrow }
         }
         switch tool {
         case .pointer: return .arrow
@@ -1306,7 +1420,7 @@ import Observation
         switch gesture {
         case .none:
             if desk.sizing { return desk.selected.isEmpty ? next(kind, at: CGPoint(x: area.midX, y: area.midY), whole: false) : nil }
-            guard hovering, under == .nothing else { return nil }
+            guard hovering, under == .nothing, !offPhoto(pointer) else { return nil }
             return next(kind, at: pointer, whole: modifiers.contains(.option))
         case .size: return next(kind, at: pointer, whole: false)
         case .element(let start, _, let whole, let moved): return moved ? nil : next(kind, at: start, whole: whole)
@@ -1323,7 +1437,7 @@ import Observation
         var at = pointer, always = false
         switch gesture {
         case .none:
-            if desk.sizing { guard desk.selected.isEmpty else { return nil }; at = CGPoint(x: area.midX, y: area.midY); always = true } else if !hovering { return nil }
+            if desk.sizing { guard desk.selected.isEmpty else { return nil }; at = CGPoint(x: area.midX, y: area.midY); always = true } else if !hovering || offPhoto(pointer) { return nil }
         case .size: always = true
         case .letters(let start, true): return CGPath(rect: CGRect(x: min(start.x, at.x), y: min(start.y, at.y), width: max(abs(at.x - start.x), 1), height: abs(at.y - start.y)), transform: nil)
         case .line, .letters: break

@@ -477,8 +477,9 @@ struct SheetOptions: Codable, Equatable, Sendable {
         case .contactSheet:
             if model.source != nil, model.mode != .grid { model.showGrid() }
         case .annotate:
-            // From the photograph in Develop, close on it; from the sheet, the sheet.
+            // From the photograph in Develop, that photograph; from the sheet, the sheet.
             if workspace == .develop, model.mode == .photo { annotateDesk.asked = model.sourceItem }
+            else if workspace == .contactSheet { annotateDesk.alone = nil }
             if model.source != nil, model.mode != .grid { model.showGrid() }
         case .develop, .print:
             if model.mode == .grid { model.editCurrent() }
@@ -623,6 +624,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             guard let item = model.sourceItem else { return [Crumb(text: "Qlick Lab")] }
             crumbs = folder + [Crumb(text: model.library.name(of: item))]
         case .contactSheet: crumbs = folder.isEmpty ? [room] : folder
+        case .annotate where annotateDesk.alone != nil: crumbs = folder + [Crumb(text: annotateDesk.alone.map(model.library.name(of:)) ?? "")]
         case .compare, .annotate: crumbs = folder.isEmpty ? [room] : folder + [room]
         default: crumbs = [room]
         }
