@@ -289,9 +289,7 @@ extension EditorModel {
         return await changeEditsInBatches(items, title: nil) { item, base in
             guard let found = balances[item.photoFile] else { return base }
             var next = base
-            next.params["io.raw_white_balance.mode"] = .string("custom")
-            next.params["io.raw_white_balance.temperature"] = .number((found.temperature / 10).rounded() * 10)
-            next.params["io.raw_white_balance.tint"] = .number(found.tint)
+            next.setBalance(found)
             return next
         }
     }
@@ -309,9 +307,7 @@ extension EditorModel {
             guard let found, self.autoBalancePending.remove(photo) != nil else { return }
             if self.sourceItem?.photoFile == photo {
                 var next = self.state
-                next.params["io.raw_white_balance.mode"] = .string("custom")
-                next.params["io.raw_white_balance.temperature"] = .number((found.temperature / 10).rounded() * 10)
-                next.params["io.raw_white_balance.tint"] = .number(found.tint)
+                next.setBalance(found)
                 self.apply(next, action: "Auto White Balance")
             } else {
                 // Left before it was found: written to its edits as the batch would.
@@ -339,11 +335,7 @@ extension EditorModel {
         func adjusted(_ base: EditState, balance: (temperature: Double, tint: Double)?) -> EditState {
             var next = base
             exposure?.apply(to: &next)
-            if let balance {
-                next.params["io.raw_white_balance.mode"] = .string("custom")
-                next.params["io.raw_white_balance.temperature"] = .number((balance.temperature / 10).rounded() * 10)
-                next.params["io.raw_white_balance.tint"] = .number(balance.tint)
-            }
+            if let balance { next.setBalance(balance) }
             return next
         }
         // The open photograph alone: an edit of its own, in its history.
@@ -441,9 +433,7 @@ extension EditorModel {
         // Open in front of you: an edit of its own, which undo takes back, rather than a sidecar changed under it.
         if let open = sourceItem, open.photoFile == photo.photoFile, let found = balances[photo.photoFile] {
             var next = state
-            next.params["io.raw_white_balance.mode"] = .string("custom")
-            next.params["io.raw_white_balance.temperature"] = .number((found.temperature / 10).rounded() * 10)
-            next.params["io.raw_white_balance.tint"] = .number(found.tint)
+            next.setBalance(found)
             apply(next, action: "Auto White Balance")
             return
         }

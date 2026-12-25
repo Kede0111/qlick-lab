@@ -406,16 +406,13 @@ extension EditorModel {
             do {
                 let (_, result) = try await engine.request(command)
                 guard self.sourceGeneration == generation else { return }
-                let temperature = (result["temperature"].double / 10).rounded() * 10, tint = result["tint"].double
-                self.setParams([("io.raw_white_balance.mode", .string("custom")), ("io.raw_white_balance.temperature", .number(temperature)),
-                                ("io.raw_white_balance.tint", .number(min(max(tint, 0.05), 4)))])
+                self.setParams(EditState.customBalance((result["temperature"].double, min(max(result["tint"].double, 0.05), 4))))
                 self.lab.pickingWhite = false
             } catch {
                 self.error = error.localizedDescription
             }
         }
     }
-
 
     /// Once a RAW's first frame is in, the helper reads it again in Daylight, reduced, and fits As Shot
     /// as a matrix (`prepare_balance`): from then on every canvas-size frame takes its white balance from a matrix,

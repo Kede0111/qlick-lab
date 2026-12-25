@@ -59,9 +59,7 @@ extension EditorModel {
                 if marks.rotation % 4 != 0 { state.params["io.rotate_cw"] = .number(Double(((marks.rotation % 4) + 4) % 4)) }
                 if recipe != nil {
                     if let balance, Self.rawExtensions.contains(photo.pathExtension.lowercased()) {
-                        state.params["io.raw_white_balance.mode"] = .string("custom")
-                        state.params["io.raw_white_balance.temperature"] = .number((balance.temperature / 10).rounded() * 10)
-                        state.params["io.raw_white_balance.tint"] = .number(balance.tint)
+                        state.setBalance(balance)
                     }
                 }
                 // A recipe applying its brightness keeps it: no auto exposure on top.

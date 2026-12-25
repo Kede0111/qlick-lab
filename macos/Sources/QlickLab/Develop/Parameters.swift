@@ -295,3 +295,15 @@ struct EditState: Codable, Equatable, Sendable {
         return state
     }
 }
+
+extension EditState {
+    /// A white balance found for the photograph (Auto's, the eyedropper's), as its Custom one: to the nearest 10 K.
+    static func customBalance(_ found: (temperature: Double, tint: Double)) -> [(String, JSONValue)] {
+        [("io.raw_white_balance.mode", .string("custom")),
+         ("io.raw_white_balance.temperature", .number((found.temperature / 10).rounded() * 10)),
+         ("io.raw_white_balance.tint", .number(found.tint))]
+    }
+    mutating func setBalance(_ found: (temperature: Double, tint: Double)) {
+        for (path, value) in Self.customBalance(found) { params[path] = value }
+    }
+}
