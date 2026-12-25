@@ -1,6 +1,6 @@
 // Qlick Lab — GPL-3.0-only.
 
-/// The commands the engine's helper understands: `enum Command` in crates/spektrafilm-native/src/main.rs, which
+/// The commands the engine's helper understands: `enum Command` in crates/spektrafilm-native/src/protocol.rs, which
 /// reads `{"id": …, "command": "<name>", …fields}`. `crates/spektrafilm-native/commands.txt` lists them, and a test
 /// on each side (`EngineContractTests`, `commands_match_the_shared_list`) checks its own list against that file, so a
 /// command renamed or added on one side only fails the tests instead of failing at run time.

@@ -39,7 +39,7 @@ extension JSONValue {
     }
 }
 
-/// `render`'s reply (`Command::Render` in crates/spektrafilm-native/src/main.rs).
+/// `render`'s reply (`Command::Render` in crates/spektrafilm-native/src/protocol.rs).
 struct RenderReply: EngineReply, Equatable, Sendable {
     /// The preview buffer's pixels.
     var width: Double, height: Double

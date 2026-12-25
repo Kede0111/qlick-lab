@@ -1,5 +1,5 @@
 # The commands of the engine's helper, as the app names them: one per line, in `enum Command`'s order
-# (crates/spektrafilm-native/src/main.rs). The app's `EngineCommand` (macos/Sources/QlickLab/Engine/EngineCommand.swift)
+# (crates/spektrafilm-native/src/protocol.rs). The app's `EngineCommand` (macos/Sources/QlickLab/Engine/EngineCommand.swift)
 # must list the same; a test on each side checks its own list against this file.
 balance_print
 catalog
