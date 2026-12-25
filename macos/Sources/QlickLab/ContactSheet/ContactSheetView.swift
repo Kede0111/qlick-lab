@@ -475,14 +475,16 @@ import SwiftUI
         }
     }
 
+    #if DEBUG
     /// How many of the frames in view have their picture, for the automation's `state`.
     var picturesInView: (held: Int, shown: Int) {
         let shown = layout.indices(in: visibleRect).filter { $0 < files.count }
         return (shown.count { pictures.image(files[$0].url) != nil }, shown.count)
     }
 
-    /// The thumbnails held now, for the printed sheet's first pass.
+    /// The thumbnail held now, for the same.
     func heldImage(_ url: URL) -> CGImage? { pictures.image(url) }
+    #endif
 
     // MARK: Drawing
 

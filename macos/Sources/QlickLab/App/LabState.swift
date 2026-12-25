@@ -1026,34 +1026,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
         model.setFlag(all ? nil : flag)
     }
 
-    enum MarkFilter: Equatable { case all, picks, rejects, unmarked, other }
-
-    var markFilter: MarkFilter {
-        get {
-            let filter = model.library.filter
-            guard filter.rating == .any, !filter.editedOnly, filter.labels.isEmpty, !filter.unlabelled, filter.keyword == nil else { return .other }
-            switch filter.flags {
-            case []: return .all
-            case [.pick]: return .picks
-            case [.reject]: return .rejects
-            case [.unflagged]: return .unmarked
-            default: return .other
-            }
-        }
-        set {
-            // The search, the period, film, camera and lens stay: they're not marks.
-            let old = model.library.filter
-            var filter = LibraryFilter(search: old.search, period: old.period, film: old.film, camera: old.camera, lens: old.lens)
-            switch newValue {
-            case .all, .other: break
-            case .picks: filter.flags = [.pick]
-            case .rejects: filter.flags = [.reject]
-            case .unmarked: filter.flags = [.unflagged]
-            }
-            model.library.filter = filter
-        }
-    }
-
     // MARK: Compare
 
     /// Lays the selected photographs side by side; with one or none, the current one beside the next.

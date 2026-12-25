@@ -157,6 +157,7 @@ extension EditorModel {
                 // The oldest go once a session.
                 store.prune()
                 archive.prune()
+                EmbeddedThumbnails.prune()
                 return stamp
             }.value
             guard let self, !self.closing else { return }
@@ -189,79 +190,11 @@ extension EditorModel {
         thumbnailsChecked[item] = (look, true)
         thumbnailVersions[item, default: 0] += 1
         prefetchThumbnails()
-        settleWantedThumbnails()
     }
 
-
-    /// Build Thumbnails. First each photograph's own picture (a RAW's embedded JPEG, a JPEG or PNG) is
-    /// read and kept on this Mac, several at a time, so the whole selection shows at once even from another
-    /// computer (`EmbeddedThumbnails`). Then their thumbnails are developed before the rest of the folder, whether
-    /// they're on screen or not, their proxies first.
-    func buildThumbnails(_ items: [URL]) {
-        guard !items.isEmpty else { return }
-        thumbnailsHeldIn = nil
-        embeddedTask?.cancel()
-        let asked = Set(items)
-        let photos = library.items.filter { asked.contains($0.url) }
-        embeddedRead = (0, photos.count)
-        let progress: @Sendable (Int) async -> Void = { [weak self] done in await self?.noteEmbeddedRead(done) }
-        embeddedTask = Task { [weak self] in
-            await EmbeddedThumbnails.extract(photos, progress: progress)
-            guard !Task.isCancelled, let self else { return }
-            self.embeddedRead = (0, 0)
-            self.embeddedTask = nil
-            self.developThumbnails(items)
-        }
-    }
-
-    func noteEmbeddedRead(_ done: Int) {
-        if embeddedRead.total > 0 { embeddedRead.done = done }
-    }
-
-    /// Stops reading the photographs' own pictures ahead (those read stay kept).
-    func stopReadingThumbnails() {
-        embeddedTask?.cancel()
-        embeddedTask = nil
-        embeddedRead = (0, 0)
-    }
-
-    /// These photographs' thumbnails developed before the rest of the folder, their proxies first.
-    func developThumbnails(_ items: [URL]) {
-        let asked = Set(items)
-        if thumbnailsWanted.isEmpty { thumbnailsAsked = (0, 0) }
-        thumbnailsWanted = items + thumbnailsWanted.filter { !asked.contains($0) }
-        thumbnailsAsked.total = thumbnailsAsked.done + thumbnailsWanted.count
-        lab.proxyMaker.make(items, first: true)
-        settleWantedThumbnails()
-        if thumbnailsWanted.isEmpty {
-            libraryNote = LibraryNote(text: items.count == 1 ? "Its thumbnail is already there" : "All \(items.count) thumbnails are already there",
-                                      detail: nil, count: items.count, serial: (libraryNote?.serial ?? 0) + 1)
-        }
-        pumpThumbnails()
-    }
-
-    /// Those asked for that are there now, or can't be made, are done.
-    func settleWantedThumbnails() {
-        guard !thumbnailsWanted.isEmpty else { return }
-        let open = mode == .grid ? nil : sourceItem
-        let before = thumbnailsWanted.count, listed = Set(library.items.map(\.url))
-        thumbnailsWanted.removeAll { item in
-            if item == open || !listed.contains(item) { return true }
-            guard let look = thumbnailLook(for: item) else { return library.summariesLoaded }
-            if thumbnailFailures[item] == look { return true }
-            return thumbnailsChecked[item].map { $0.look == look && $0.present } ?? false
-        }
-        guard thumbnailsWanted.count != before else { return }
-        thumbnailsAsked.done += before - thumbnailsWanted.count
-        if thumbnailsWanted.isEmpty { thumbnailsAsked = (0, 0) }
-    }
-
-    /// Stops developing thumbnails in the background: those asked for, and the rest of the folder off
-    /// screen. The ones developing off screen stop now (their helpers are quit); those on screen still develop.
+    /// Stops developing the folder's thumbnails off screen, in the background. The ones developing off screen stop now (their helpers are quit); those on screen still develop.
     func stopThumbnails() {
         thumbnailsHeldIn = library.directory
-        stopReadingThumbnails()
-        thumbnailsWanted = []; thumbnailsAsked = (0, 0)
         let onScreen = thumbnailsOnScreen
         var stopped: [EngineClient] = []
         for (slot, job) in thumbnailsDeveloping where !onScreen.contains(job.item) {
@@ -349,7 +282,7 @@ extension EditorModel {
             let items = self.library.items, open = self.mode == .grid ? nil : self.sourceItem, onScreen = self.thumbnailsOnScreen, looks = self.thumbnailLooks
             let failures = self.thumbnailFailures, checked = self.thumbnailsChecked, emptied = self.thumbnailsEmptied
             let developing = Set(self.thumbnailsDeveloping.values.map(\.item)), onlyOnScreen = self.lowPowerMode || self.thumbnailsHeld || !self.thumbnailsAhead
-            let wanted = self.thumbnailsWanted, wantedSet = Set(wanted), direction = self.aheadDirection
+            let direction = self.aheadDirection
             // With proxies made ahead, a RAW's thumbnail waits for its proxy (the camera's JPEG shows
             // meanwhile): developed from it, it takes milliseconds instead of seconds.
             let pendingProxies = PreviewStorage.buildsProxiesAhead ? self.lab.proxyMaker.pending : []
@@ -362,7 +295,6 @@ extension EditorModel {
             // noted. In Low Power Mode, those on screen only.
             let found = await Task.detached(priority: .utility) { () -> (present: [(URL, String)], next: [(file: PhotoFile, look: String)], missing: Int) in
                 var shown: [(file: PhotoFile, look: String)] = [], rest: [(index: Int, file: PhotoFile, look: String)] = []
-                var asked: [URL: (file: PhotoFile, look: String)] = [:]
                 var onScreenIndices: [Int] = [], openIndex: Int?
                 for (index, file) in items.enumerated() {
                     if file.url == open { openIndex = index; continue }
@@ -371,12 +303,11 @@ extension EditorModel {
                     if pendingProxies.contains(file.url.photoFile) { continue }
                     if let checked = checked[file.url], checked.look == look, checked.present { continue }
                     if onScreen.contains(file.url) { shown.append((file, look)) }
-                    else if wantedSet.contains(file.url) { asked[file.url] = (file, look) }
                     else if !onlyOnScreen { rest.append((index, file, look)) }
                 }
                 let centre = Self.thumbnailCentre(onScreen: onScreenIndices, open: openIndex)
-                // On screen first, then those asked for, in the order asked, then outward.
-                let ordered = shown + wanted.compactMap { asked[$0] } + Self.outward(rest.map { ($0.index, (file: $0.file, look: $0.look)) }, from: centre, direction: direction)
+                // On screen first, then outward.
+                let ordered = shown + Self.outward(rest.map { ($0.index, (file: $0.file, look: $0.look)) }, from: centre, direction: direction)
                 var present: [(URL, String)] = [], next: [(file: PhotoFile, look: String)] = [], missing = 0
                 // Every one is looked at, to count those still missing for the sidebar.
                 for (file, look) in ordered {
@@ -395,7 +326,6 @@ extension EditorModel {
                 return self.pumpThumbnails()
             }
             for (item, look) in found.present { self.thumbnailsChecked[item] = (look, true) }
-            self.settleWantedThumbnails()
             if self.thumbnailsLeft != found.missing { self.thumbnailsLeft = found.missing }
             for (slot, (file, look)) in zip(free, found.next) {
                 self.thumbnailIdle?.cancel(); self.thumbnailIdle = nil
@@ -405,7 +335,7 @@ extension EditorModel {
                     let made = await self.developThumbnail(file, look: look, lookup: lookup, paths: paths, slot: slot)
                     // Stopped (`stopThumbnails`): not the photograph's failure, and its slot is free already.
                     guard !Task.isCancelled else { return }
-                    if !made { self.thumbnailFailures[file.url] = look; self.settleWantedThumbnails() }
+                    if !made { self.thumbnailFailures[file.url] = look }
                     self.thumbnailsDeveloping[slot] = nil
                     if slot >= self.thumbnailHelpersNow { self.stopSpareThumbnailEngines() }
                     self.pumpThumbnails()

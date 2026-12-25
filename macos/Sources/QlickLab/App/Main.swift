@@ -105,7 +105,9 @@ import SwiftUI
         } else {
             editor?.showWindow(nil)
         }
+        #if DEBUG
         LabAutomation.start(model: model, window: editor?.window)
+        #endif
         #if DEBUG || SPEKTRAFILM_BENCHMARK
         LaunchBenchmark.windowShown()
         #endif

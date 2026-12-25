@@ -14,17 +14,14 @@ final class EmbeddedThumbnailsTests: XCTestCase {
         return url
     }
 
-    func testAPhotographsPictureIsKeptAndReadFromTheCopy() async throws {
+    func testAPhotographsPictureIsKeptAndReadFromTheCopy() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("qlick-embedded-test-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let photos = try (0..<6).map { PhotoFile(url: try fixture(in: dir, "p\($0).png")) }
 
         XCTAssertNil(EmbeddedThumbnails.cached(photos[0], maxPixels: 384), "nothing kept before it's read")
-        let counted = Counter()
-        await EmbeddedThumbnails.extract(photos + [photos[0]]) { await counted.set($0) }
-        let finished = await counted.value
-        XCTAssertEqual(finished, 6, "each photograph once")
+        for photo in photos { EmbeddedThumbnails.store(try XCTUnwrap(EmbeddedThumbnails.read(photo)), for: photo) }
 
         // The copy answers without the file: gone, its picture still shows, at the size asked.
         try FileManager.default.removeItem(at: photos[1].url)
@@ -45,7 +42,7 @@ final class EmbeddedThumbnailsTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
         let photos = try (0..<3).map { PhotoFile(url: try fixture(in: dir, "q\($0).png")) }
         for (index, photo) in photos.enumerated() {
-            XCTAssertTrue(EmbeddedThumbnails.extract(photo))
+            EmbeddedThumbnails.store(try XCTUnwrap(EmbeddedThumbnails.read(photo)), for: photo)
             let copy = try XCTUnwrap(EmbeddedThumbnails.file(for: photo))
             try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(Double(index) * 10 - 1000)], ofItemAtPath: copy.path)
         }
@@ -57,9 +54,4 @@ final class EmbeddedThumbnailsTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(EmbeddedThumbnails.file(for: photos[0])).path), "the oldest goes")
         XCTAssertTrue(FileManager.default.fileExists(atPath: try XCTUnwrap(EmbeddedThumbnails.file(for: photos[2])).path))
     }
-}
-
-private actor Counter {
-    var value = 0
-    func set(_ value: Int) { self.value = value }
 }

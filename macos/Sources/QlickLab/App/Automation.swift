@@ -1,9 +1,10 @@
 // Qlick Lab — GPL-3.0-only.
+#if DEBUG
 import AppKit
 
 /// A development aid: drives the lab from a named pipe, so its rooms and gestures can be exercised and captured
-/// without the mouse, the keyboard or the front of the screen (`scripts/drive.sh`). Off unless the
-/// `QLICK_AUTOMATION` environment variable names the pipe; nothing here runs in normal use.
+/// without the mouse, the keyboard or the front of the screen (`scripts/drive.sh`). In development builds only, and off
+/// unless the `QLICK_AUTOMATION` environment variable names the pipe.
 ///
 /// One command a line, e.g. `room contactSheet`, `click 4`, `drag 6 11 alt`, `sheet style=compact`, `winid /tmp/id`.
 @MainActor final class LabAutomation {
@@ -459,7 +460,7 @@ import AppKit
                 // import state <file>: what the room holds, for a test to read.
                 let run = session.run
                 let lines = ["source=\(session.source?.name ?? "-")", "frames=\(session.frames.count)", "shown=\(session.shown.count)", "dates=\(session.datesReady)",
-                             "included=\(session.includedCount)", "known=\(session.known.count)", "plan=\(session.plan.toCopy.count)", "bytes=\(session.plan.bytes)",
+                             "included=\(session.frames.count { session.included($0.id) })", "known=\(session.known.count)", "plan=\(session.plan.toCopy.count)", "bytes=\(session.plan.bytes)",
                              "folders=\(session.plan.folders.map { "\($0.path):\($0.count)" }.joined(separator: ","))", "blocker=\(session.blocker ?? "-")",
                              "run=\(run.map { "\($0.done)/\($0.total) failed=\($0.failed) finished=\($0.finished) stopped=\($0.stopped)" } ?? "-")",
                              "figures=\(run?.figures ?? "-")", "notes=\(run?.notes.joined(separator: " | ") ?? "-")", "unfinished=\(session.unfinished?.remaining ?? 0)",
@@ -582,7 +583,6 @@ import AppKit
         case "stopall": BackgroundWork.stopAll(model)
         case "workpanel": lab.workPanelAsked += 1
         case "stopwork": BackgroundWork.tasks(model).first { $0.kind.rawValue == rest }?.stop?()
-        case "buildthumbnails": model.buildThumbnails(rest == "all" ? model.library.items.map(\.url) : model.ratingTargets)
         case "rate": if let stars = Int(rest) { model.setRating(stars) }
         case "flag": model.setFlag(rest == "pick" ? .pick : rest == "reject" ? .reject : nil)
         // retouch spotting|dodge|off | shape <card…> | brush heal|spot — the retouching tools.
@@ -974,11 +974,55 @@ import AppKit
             try? text.write(toFile: rest, atomically: true, encoding: .utf8)
         case "state":
             let counts = lab.counts
-            let text = "pictures=\(sheet.map { "\($0.picturesInView.held)/\($0.picturesInView.shown)" } ?? "-") read=\(lab.sheetPictures.reads) held=\(lab.sheetPictures.count)/\(lab.sheetPictures.bytes >> 20)MB previews=\(lab.previewBuilder.done)/\(lab.previewBuilder.total)\(lab.previewBuilder.running ? "+" : "") proxies=\(lab.proxyMaker.done)/\(lab.proxyMaker.total)\(lab.proxyMaker.busy ? "+" : "") leftout=\(lab.proxyMaker.leftOut.count) thumbnails=\(model.thumbnailsAsked.done)/\(model.thumbnailsAsked.total) left=\(model.thumbnailsLeft) work=[\(BackgroundWork.tasks(model).map { "\($0.kind.rawValue):\($0.figure.replacingOccurrences(of: " ", with: "_"))" }.joined(separator: ","))] kept=\(model.showsKeptRender) catalog=\(lab.catalogName) open=\(lab.store.isOpen) listed=\(model.library.files.count) source=\(model.source?.lastPathComponent ?? "-") archives=\(lab.store.archives.count) boxes=\(lab.store.allBoxes.count) gamut=\(lab.gamutCheck.map { String(format: "%.4f/%d", $0.fraction, $0.cloud.count) } ?? "-") shelf=\(lab.shelf.favourites.count)/\(lab.shelf.hidden.count) current=\(model.selection.current?.lastPathComponent ?? "-") dragging=\(lab.dragging.map { String(describing: $0).replacingOccurrences(of: " ", with: "_") } ?? "-") compared=\(lab.compare.items.count) overview=\(lab.overview.map { "\($0)" } ?? "-") room=\(lab.workspace.rawValue) strip=\(model.stripShown)/\(model.filmstripVisible)/\(model.mode) part=\(lab.part.rawValue) frames=\(lab.frames.count) picks=\(counts.picks) rejects=\(counts.rejects) selected=\(model.selection.selected.count) "
-                + "current=\(model.selection.current?.lastPathComponent ?? "-") order=\(lab.frames.map { $0.url.lastPathComponent }.joined(separator: ",")) sort=\(lab.sort.key.rawValue) stacks=\(lab.store.stacks.map { "\($0.frames.count)\($0.open ? "o" : "c")" }.joined(separator: ",")) advance=\(model.advanceAfterRating) mode=\(model.mode) ready=\(model.ready) preview=\(model.previewCurrent) "
-                + "status=[\(model.status)] film=\(model.film) panes=\(lab.compareModel.panes.count) images=\(lab.compareModel.images.values.map { "\($0.width)x\($0.height)" }.joined(separator: ",")) undo=\(window?.undoManager?.canUndo ?? false) "
-                + "printtone=\(model.value(PrintTone.mode).string)/contrast:\(model.value(PrintTone.contrast).double)/stops:\(String(format: "%.2f", PrintTone.stops(ofMultiplier: model.value(PrintTone.printExposure).double)))/brightness:\(model.value(PrintTone.brightness).double)/auto:\(model.canAutoPrint ? "on" : "off")\(model.printMeterAsked == nil ? "" : "+metering") "
-                + "presets=[\(model.presets.map(\.name).joined(separator: "|"))] wb=\(model.value("io.raw_white_balance.mode").string)/\(Int(model.value("io.raw_white_balance.temperature").double))/\(model.value("io.raw_white_balance.tint").double) match=\(model.state.brightnessMatch?.ev.map { String(format: "%.2f", $0) } ?? (model.state.brightnessMatch == nil ? "off" : "pending")) pane=\(model.inspectorPane) responder=\(window.map { w in (w.firstResponder as? NSTextView).flatMap { $0.delegate as? NSTextField }.map { "field:\($0.stringValue.replacingOccurrences(of: " ", with: "_")):hidden=\($0.isHiddenOrHasHiddenAncestor)" } ?? String(describing: w.firstResponder.map { Swift.type(of: $0) }) } ?? "-")\n"
+            var words: [String] = []
+            words.append("pictures=\(sheet.map { "\($0.picturesInView.held)/\($0.picturesInView.shown)" } ?? "-")")
+            words.append("read=\(lab.sheetPictures.reads)")
+            words.append("held=\(lab.sheetPictures.count)/\(lab.sheetPictures.bytes >> 20)MB")
+            words.append("previews=\(lab.previewBuilder.done)/\(lab.previewBuilder.total)\(lab.previewBuilder.running ? "+" : "")")
+            words.append("proxies=\(lab.proxyMaker.done)/\(lab.proxyMaker.total)\(lab.proxyMaker.busy ? "+" : "")")
+            words.append("leftout=\(lab.proxyMaker.leftOut.count)")
+            words.append("left=\(model.thumbnailsLeft)")
+            words.append("work=[\(BackgroundWork.tasks(model).map { "\($0.kind.rawValue):\($0.figure.replacingOccurrences(of: " ", with: "_"))" }.joined(separator: ","))]")
+            words.append("kept=\(model.showsKeptRender)")
+            words.append("catalog=\(lab.catalogName)")
+            words.append("open=\(lab.store.isOpen)")
+            words.append("listed=\(model.library.files.count)")
+            words.append("source=\(model.source?.lastPathComponent ?? "-")")
+            words.append("archives=\(lab.store.archives.count)")
+            words.append("boxes=\(lab.store.allBoxes.count)")
+            words.append("gamut=\(lab.gamutCheck.map { String(format: "%.4f/%d", $0.fraction, $0.cloud.count) } ?? "-")")
+            words.append("shelf=\(lab.shelf.favourites.count)/\(lab.shelf.hidden.count)")
+            words.append("current=\(model.selection.current?.lastPathComponent ?? "-")")
+            words.append("dragging=\(lab.dragging.map { String(describing: $0).replacingOccurrences(of: " ", with: "_") } ?? "-")")
+            words.append("compared=\(lab.compare.items.count)")
+            words.append("overview=\(lab.overview.map { "\($0)" } ?? "-")")
+            words.append("room=\(lab.workspace.rawValue)")
+            words.append("strip=\(model.stripShown)/\(model.filmstripVisible)/\(model.mode)")
+            words.append("part=\(lab.part.rawValue)")
+            words.append("frames=\(lab.frames.count)")
+            words.append("picks=\(counts.picks)")
+            words.append("rejects=\(counts.rejects)")
+            words.append("selected=\(model.selection.selected.count)")
+            words.append("current=\(model.selection.current?.lastPathComponent ?? "-")")
+            words.append("order=\(lab.frames.map { $0.url.lastPathComponent }.joined(separator: ","))")
+            words.append("sort=\(lab.sort.key.rawValue)")
+            words.append("stacks=\(lab.store.stacks.map { "\($0.frames.count)\($0.open ? "o" : "c")" }.joined(separator: ","))")
+            words.append("advance=\(model.advanceAfterRating)")
+            words.append("mode=\(model.mode)")
+            words.append("ready=\(model.ready)")
+            words.append("preview=\(model.previewCurrent)")
+            words.append("status=[\(model.status)]")
+            words.append("film=\(model.film)")
+            words.append("panes=\(lab.compareModel.panes.count)")
+            words.append("images=\(lab.compareModel.images.values.map { "\($0.width)x\($0.height)" }.joined(separator: ","))")
+            words.append("undo=\(window?.undoManager?.canUndo ?? false)")
+            words.append("printtone=\(model.value(PrintTone.mode).string)/contrast:\(model.value(PrintTone.contrast).double)/stops:\(String(format: "%.2f", PrintTone.stops(ofMultiplier: model.value(PrintTone.printExposure).double)))/brightness:\(model.value(PrintTone.brightness).double)/auto:\(model.canAutoPrint ? "on" : "off")\(model.printMeterAsked == nil ? "" : "+metering")")
+            words.append("presets=[\(model.presets.map(\.name).joined(separator: "|"))]")
+            words.append("wb=\(model.value("io.raw_white_balance.mode").string)/\(Int(model.value("io.raw_white_balance.temperature").double))/\(model.value("io.raw_white_balance.tint").double)")
+            words.append("match=\(model.state.brightnessMatch?.ev.map { String(format: "%.2f", $0) } ?? (model.state.brightnessMatch == nil ? "off" : "pending"))")
+            words.append("pane=\(model.inspectorPane)")
+            words.append("responder=\(window.map { w in (w.firstResponder as? NSTextView).flatMap { $0.delegate as? NSTextField }.map { "field:\($0.stringValue.replacingOccurrences(of: " ", with: "_")):hidden=\($0.isHiddenOrHasHiddenAncestor)" } ?? String(describing: w.firstResponder.map { Swift.type(of: $0) }) } ?? "-")")
+            let text = words.joined(separator: " ") + "\n"
             try? text.write(toFile: rest, atomically: true, encoding: .utf8)
         case "quit": NSApp.terminate(nil)
         default: note("unknown command: \(line)")
@@ -1019,3 +1063,38 @@ import AppKit
 
     private func note(_ text: String) { FileHandle.standardError.write(Data("automation: \(text)\n".utf8)) }
 }
+
+extension LabState {
+    enum MarkFilter: Equatable { case all, picks, rejects, unmarked, other }
+
+    var markFilter: MarkFilter {
+        get {
+            let filter = model.library.filter
+            guard filter.rating == .any, !filter.editedOnly, filter.labels.isEmpty, !filter.unlabelled, filter.keyword == nil else { return .other }
+            switch filter.flags {
+            case []: return .all
+            case [.pick]: return .picks
+            case [.reject]: return .rejects
+            case [.unflagged]: return .unmarked
+            default: return .other
+            }
+        }
+        set {
+            // The search, the period, film, camera and lens stay: they're not marks.
+            let old = model.library.filter
+            var filter = LibraryFilter(search: old.search, period: old.period, film: old.film, camera: old.camera, lens: old.lens)
+            switch newValue {
+            case .all, .other: break
+            case .picks: filter.flags = [.pick]
+            case .rejects: filter.flags = [.reject]
+            case .unmarked: filter.flags = [.unflagged]
+            }
+            model.library.filter = filter
+        }
+    }
+}
+#else
+
+/// The app that ships can't be driven: its window is always on screen.
+@MainActor enum LabAutomation { static var offscreen: Bool { false } }
+#endif

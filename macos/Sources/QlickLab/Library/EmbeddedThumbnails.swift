@@ -9,14 +9,12 @@ import UniformTypeIdentifiers
 /// the network for every cell shown; once kept, a cell shows at once, and the file is read again only when it
 /// changes (its path, size and date name the copy).
 ///
-/// Cells read them as they're shown (`PhotoThumbnails`), so only what's on screen is ever read; Build Thumbnails
-/// reads a whole selection ahead (`extract`), several files at a time. Past `limit`, the least recently used go.
+/// Cells read them as they're shown (`PhotoThumbnails`), so only what's on screen is ever read. Past `limit`, the least
+/// recently used go, once a session.
 enum EmbeddedThumbnails {
     /// The grid's largest size: the smaller are read from this copy.
     static let side = PhotoThumbnails.Size.large.rawValue
     static let limit = 1024 * 1024 * 1024
-    /// How many files Build Thumbnails reads at once: a network volume answers several requests in the time of one.
-    static let width = 4
 
     /// The app's; under XCTest a temporary folder, never the user's Caches.
     static let directory: URL = {
@@ -77,38 +75,6 @@ enum EmbeddedThumbnails {
         if (try? FileManager.default.replaceItemAt(url, withItemAt: temporary)) == nil {
             try? FileManager.default.removeItem(at: temporary)
         }
-    }
-
-    /// Reads and keeps `photo`'s copy unless it's kept already. False if the file has no picture to give.
-    @discardableResult
-    static func extract(_ photo: PhotoFile) -> Bool {
-        guard let url = file(for: photo) else { return false }
-        if FileManager.default.fileExists(atPath: url.path) { return true }
-        guard let image = read(photo) else { return false }
-        store(image, for: photo)
-        return true
-    }
-
-    /// Reads `photos`' copies, `width` at a time, off the main actor; `progress` gets how many are done. Stops when
-    /// the task is cancelled.
-    static func extract(_ photos: [PhotoFile], progress: @escaping @Sendable (Int) async -> Void) async {
-        var seen = Set<URL>()
-        let photos = photos.map(\.photo).filter { seen.insert($0.url).inserted }
-        var next = 0, done = 0
-        await withTaskGroup(of: Void.self) { group in
-            func start() {
-                guard next < photos.count, !Task.isCancelled else { return }
-                let photo = photos[next]; next += 1
-                group.addTask(priority: .utility) { _ = extract(photo) }
-            }
-            for _ in 0..<width { start() }
-            while await group.next() != nil {
-                done += 1
-                await progress(done)
-                start()
-            }
-        }
-        prune()
     }
 
     /// Past `limit`, removes the least recently used copies.

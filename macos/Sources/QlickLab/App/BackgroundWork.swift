@@ -6,8 +6,8 @@ import SwiftUI
 /// not only its progress.
 struct BackgroundTask: Identifiable {
     enum Kind: String, CaseIterable {
-        case export, importing, recipe, reading, proxies, thumbnails, previews, saving
-        /// The four that ready the photographs to be seen, said as one (`BackgroundWork.shown`).
+        case export, importing, recipe, proxies, thumbnails, previews, saving
+        /// The three that ready the photographs to be seen, said as one (`BackgroundWork.shown`).
         case preparing
         /// One word, where there's little room (`BackgroundTask.brief`).
         var word: String {
@@ -15,7 +15,6 @@ struct BackgroundTask: Identifiable {
             case .export: "Export"
             case .importing: "Import"
             case .recipe: "Recipe"
-            case .reading: "Thumbnails"
             case .proxies: "Proxies"
             case .thumbnails: "Thumbnails"
             case .previews: "Previews"
@@ -24,7 +23,7 @@ struct BackgroundTask: Identifiable {
             }
         }
         /// What the lab makes ahead so the photographs open at once.
-        var readies: Bool { self == .reading || self == .proxies || self == .thumbnails || self == .previews }
+        var readies: Bool { self == .proxies || self == .thumbnails || self == .previews }
     }
     let kind: Kind
     var id: String { kind.rawValue }
@@ -77,12 +76,6 @@ struct BackgroundTask: Identifiable {
             tasks.append(BackgroundTask(kind: .recipe, title: work.title, detail: nil, done: work.done, total: work.total,
                                         stop: { model.stopApplying() }, stopHelp: "Stop"))
         }
-        if model.embeddedRead.total > 0 {
-            tasks.append(BackgroundTask(kind: .reading, title: "Reading thumbnails", detail: "From the files, kept on this Mac",
-                                        done: model.embeddedRead.done, total: model.embeddedRead.total,
-                                        stop: { model.stopReadingThumbnails() },
-                                        stopHelp: "Stop reading"))
-        }
         let proxies = lab.proxyMaker
         if proxies.total > 0, proxies.busy {
             let names = proxies.current.map(\.lastPathComponent).sorted()
@@ -94,11 +87,7 @@ struct BackgroundTask: Identifiable {
                                         stop: { proxies.stop() },
                                         stopHelp: "Stop making proxies"))
         }
-        if model.thumbnailsAsked.total > 0 {
-            tasks.append(BackgroundTask(kind: .thumbnails, title: "Building thumbnails", detail: nil, done: model.thumbnailsAsked.done,
-                                        total: model.thumbnailsAsked.total, stop: { model.stopThumbnails() },
-                                        stopHelp: "Stop building thumbnails"))
-        } else if model.thumbnailsLeft > 0 {
+        if model.thumbnailsLeft > 0 {
             tasks.append(BackgroundTask(kind: .thumbnails, title: "Developing thumbnails", detail: nil, done: 0, total: nil,
                                         left: model.thumbnailsLeft, stop: model.thumbnailsHeld ? nil : { model.stopThumbnails() },
                                         stopHelp: "Stop developing thumbnails"))

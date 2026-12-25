@@ -897,13 +897,8 @@ import UserNotifications
     @ObservationIgnored var thumbnailsDeveloping: [Int: (item: URL, task: Task<Void, Never>)] = [:]
     /// The folder's thumbnails still to develop, as the pump last counted them (those developing too).
     var thumbnailsLeft = 0
-    /// The thumbnails asked for (Build Thumbnails), in the order asked: developed before the rest of the
-    /// folder, on screen or not, in Low Power Mode too.
-    @ObservationIgnored var thumbnailsWanted: [URL] = []
-    /// How many of those asked for are done, of how many.
-    var thumbnailsAsked = (done: 0, total: 0)
     /// The folder whose thumbnails off screen were stopped: only those on screen are developed there
-    /// until another folder opens or thumbnails are asked for.
+    /// until another folder opens.
     @ObservationIgnored var thumbnailsHeldIn: URL?
     /// Work the lab does in the background that the sidebar shows, with how far it got.
     var backgroundWork: (title: String, done: Int, total: Int)?
@@ -921,9 +916,6 @@ import UserNotifications
     @ObservationIgnored var gridThumbnailSize = PhotoThumbnails.Size.medium
     @ObservationIgnored var prefetchRound = 0
     @ObservationIgnored var prefetching: Task<Void, Never>?
-    /// The photographs' own pictures being read ahead by Build Thumbnails, how many of how many.
-    var embeddedRead = (done: 0, total: 0)
-    @ObservationIgnored var embeddedTask: Task<Void, Never>?
     /// Where deleted photographs go.
     @ObservationIgnored var trash = PhotoTrash.system
     /// The open photograph was deleted while the grid showed. Leaving the

@@ -495,7 +495,6 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         }
         return tally
     }
-    var includedCount: Int { frames.reduce(0) { $0 + (included($1.id) ? 1 : 0) } }
 
     private func refreshKnown() {
         let ledger = ledger

@@ -44,6 +44,7 @@ import AppKit
         }
     }
 
+    #if DEBUG
     /// Where the open lab panel is: "none", "sheet on <window title>" or "free" (for the lab's automation).
     static var whereShown: String {
         guard let panel = open else { return "none" }
@@ -53,6 +54,7 @@ import AppKit
 
     /// Cancels the open lab panel, as its Cancel button would.
     static func cancel() { open?.cancel(nil) }
+    #endif
 
     /// The window the sheet comes down on: the lab's key window (the lab's own, or Settings when asked from there),
     /// else the lab's window.
