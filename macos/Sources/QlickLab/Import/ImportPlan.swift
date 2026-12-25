@@ -244,18 +244,18 @@ struct ImportOptions: Codable, Equatable, Sendable {
     var copyright = ""
     var caption = ""
     /// The Archive the folders join, by name: required (an import never leaves photographs outside the library).
-    var project = ""
+    var archive = ""
     /// The same Archive by its identity, so renaming it doesn't make a new one at the next import. Nil when the
     /// name was typed (a new Archive) or for options saved before it.
-    var projectID: UUID? = nil
+    var archiveID: UUID? = nil
     /// Auto WB: each RAW the import develops (given a recipe, or with the import's film or Auto Exposure) gets its
     /// own white balance, as Auto White Balance gives it. The key keeps its first name, so saved settings still read.
     var balanceEach = false
-    /// A Box, or a Roll of it (`boxRollID`), the imported photographs are also put in. Optional, as every
+    /// A Box, or a Roll of it (`rollID`), the imported photographs are also put in. Optional, as every
     /// field added since the first options, so what was saved before still reads.
     var boxID: UUID? = nil
-    var boxRollID: UUID? = nil
-    /// The card of each Folder the import makes (`RollCardFile`): the film loaded, the camera, notes.
+    var rollID: UUID? = nil
+    /// The card of each Folder the import makes (`FolderCardFile`): the film loaded, the camera, notes.
     var film: String? = nil
     var camera: String? = nil
     var notes: String? = nil
@@ -267,18 +267,25 @@ struct ImportOptions: Codable, Equatable, Sendable {
     /// photographs open with (Settings › Photographs), undeveloped unless something else is chosen.
     var developFilm: String? = nil
 
+    /// The names in the settings and the journals written: the Archive is still `project` there, as when it was first.
+    private enum CodingKeys: String, CodingKey {
+        case mode, destination, folders, rename, job, sequenceStart, clockOffset, dayStart, pairs, skipDuplicates, skipRejected, verify, secondCopy
+        case ejectAfter, keywords, creator, copyright, caption, archive = "project", archiveID = "projectID", balanceEach, boxID, rollID = "boxRollID"
+        case film, camera, notes, stackBursts, autoExposure, developFilm
+    }
+
     /// What the import develops besides recipes.
     var develop: ImportDevelop { ImportDevelop(self) }
 
     /// The Box or Roll chosen, if any.
     var holder: Holder? {
         guard let boxID else { return nil }
-        return boxRollID.map { .roll($0, box: boxID) } ?? .box(boxID)
+        return rollID.map { .roll($0, box: boxID) } ?? .box(boxID)
     }
 
     /// The Folder card the import writes, or nil when nothing was typed.
-    var card: RollCardFile? {
-        let card = RollCardFile(film: (film ?? "").trimmingCharacters(in: .whitespaces), camera: (camera ?? "").trimmingCharacters(in: .whitespaces),
+    var card: FolderCardFile? {
+        let card = FolderCardFile(film: (film ?? "").trimmingCharacters(in: .whitespaces), camera: (camera ?? "").trimmingCharacters(in: .whitespaces),
                                 notes: (notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
         return card.isBlank ? nil : card
     }
@@ -395,7 +402,7 @@ enum ImportTemplate {
         var job = ""
         var camera = ""
         var lens = ""
-        var project = ""
+        var archive = ""
         var card = ""
     }
 
@@ -435,7 +442,7 @@ enum ImportTemplate {
         case "camera": return v.camera
         case "lens": return v.lens
         // `{project}`, its name before 0.4, still reads.
-        case "archive", "project": return v.project
+        case "archive", "project": return v.archive
         case "card": return v.card
         default: return nil
         }
@@ -622,7 +629,7 @@ struct ImportPlan: Equatable, Sendable {
             guard let first = sources.first else { continue }
             let time = frame.time?.shifted(minutes: options.clockOffset)
             var values = ImportTemplate.Values(time: time?.filingDay(startingAt: options.dayStart), name: first.stem, sequence: sequence,
-                                               job: options.job, camera: frame.camera ?? "", lens: frame.lens ?? "", project: options.project, card: card)
+                                               job: options.job, camera: frame.camera ?? "", lens: frame.lens ?? "", archive: options.archive, card: card)
             let parts = ImportTemplate.folders(options.folders, values)
             let folder = parts.reduce(root) { $0.appendingPathComponent($1, isDirectory: true) }
             // The name carries the real time, the folder the filing day.

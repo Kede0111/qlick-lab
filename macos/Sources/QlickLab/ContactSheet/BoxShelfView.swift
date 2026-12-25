@@ -180,7 +180,7 @@ struct ShelfObject: View {
     }
 }
 
-/// A drop on a shelf object: planned as a drop on its row of the sidebar (`ProjectStore.plan`), done the same way.
+/// A drop on a shelf object: planned as a drop on its row of the sidebar (`CatalogStore.plan`), done the same way.
 struct ShelfDrop: DropDelegate {
     let lab: LabState
     let target: SidebarTarget
@@ -195,7 +195,7 @@ struct ShelfDrop: DropDelegate {
     func dropUpdated(info: DropInfo) -> DropProposal? {
         guard let item = item(info) else { plan = nil; return DropProposal(operation: .forbidden) }
         // Into it, never beside it: the middle of the row.
-        let next = lab.projects.plan(item, onto: target, at: 0.5, copying: copying)
+        let next = lab.store.plan(item, onto: target, at: 0.5, copying: copying)
         if next != plan { plan = next }
         switch next?.operation {
         case .copy?: return DropProposal(operation: .copy)
@@ -208,7 +208,7 @@ struct ShelfDrop: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         defer { plan = nil }
-        guard let item = item(info), let plan = lab.projects.plan(item, onto: target, at: 0.5, copying: copying), plan.operation != .refused else { return false }
+        guard let item = item(info), let plan = lab.store.plan(item, onto: target, at: 0.5, copying: copying), plan.operation != .refused else { return false }
         lab.dragging = nil
         lab.perform(plan)
         return true

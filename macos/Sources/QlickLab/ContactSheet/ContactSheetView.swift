@@ -269,9 +269,9 @@ import SwiftUI
         if options.style == .detail { _ = lab.facts.facts }
         needsDisplay = true
         // With the tool in hand, its glass over the sheet draws them.
-        annotated = !lab.annotatesSheet && options.showAnnotations && !lab.projects.annotations.isEmpty
+        annotated = !lab.annotatesSheet && options.showAnnotations && !lab.store.annotations.isEmpty
             ? files.indices.compactMap { index in
-                let marks = lab.projects.annotations(on: files[index].url)
+                let marks = lab.store.annotations(on: files[index].url)
                 return marks.isEmpty ? nil : (index, marks)
             } : []
         let current = model.selection.current
@@ -309,7 +309,7 @@ import SwiftUI
         return heading
     }
 
-    private var edgeLabel: String { lab.current?.roll.film ?? "" }
+    private var edgeLabel: String { lab.current?.entry.film ?? "" }
 
     private var renderer: ContactSheetRenderer {
         var renderer = ContactSheetRenderer(layout: layout, palette: .of(options.lightTable ? .lightTable : .dark, design: options.filmDesign), sidewaysVerticals: options.sidewaysVerticals,
@@ -498,7 +498,7 @@ import SwiftUI
                                         edited: summary.edited, selected: selection.selected.contains(url) && selection.selected.count > 1,
                                         current: selection.current == url)
         content.label = summary.label
-        content.stack = lab.projects.stackBadge(url)
+        content.stack = lab.store.stackBadge(url)
         if options.style == .detail { content.caption = lab.facts.get(url)?.caption }
         if let start = markAnimations[url] {
             let t = min(max((CACurrentMediaTime() - start) / Self.markDuration, 0), 1)

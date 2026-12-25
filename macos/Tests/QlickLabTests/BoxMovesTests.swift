@@ -40,7 +40,7 @@ import XCTest
     func testDropsOnTheHeadingsMakeBoxesAndArchives() throws {
         let a = try photos("Madrid", ["M1.DNG", "M2.DNG"])
         let before = try disk()
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let urls = ["M1.DNG", "M2.DNG"].map { a.appendingPathComponent($0) }
 
         let photosPlan = try XCTUnwrap(store.plan(.photos(urls, from: nil), onto: .boxes, at: 0.5, copying: false))
@@ -51,8 +51,8 @@ import XCTest
         let folderPlan = try XCTUnwrap(store.plan(.finder, onto: .archives, at: 0.5, copying: false))
         XCTAssertEqual(folderPlan.verb, "New Archive")
         XCTAssertTrue(store.apply(.newArchive(folders: [a.path], from: nil)))
-        XCTAssertEqual(store.projects.map(\.name), ["Madrid"])
-        XCTAssertEqual(store.projects.first?.rolls.map(\.folder), [a.standardizedFileURL.path])
+        XCTAssertEqual(store.archives.map(\.name), ["Madrid"])
+        XCTAssertEqual(store.archives.first?.folders.map(\.folder), [a.standardizedFileURL.path])
 
         let box = try XCTUnwrap(store.boxes.first)
         let roll = try XCTUnwrap(store.createRoll(named: "Night", in: box.id, frames: [urls[0]]))
@@ -61,7 +61,7 @@ import XCTest
         XCTAssertTrue(store.apply(try XCTUnwrap(rollPlan.action)))
         XCTAssertEqual(store.listedBoxes.map(\.name), ["Madrid"])
         XCTAssertEqual(store.looseRolls.map(\.name), ["Night"])
-        let boxPlan = try XCTUnwrap(store.plan(.roll(roll.id, box: ProjectStore.looseID), onto: .boxes, at: 0.5, copying: true))
+        let boxPlan = try XCTUnwrap(store.plan(.roll(roll.id, box: CatalogStore.looseID), onto: .boxes, at: 0.5, copying: true))
         XCTAssertTrue(store.apply(try XCTUnwrap(boxPlan.action)))
         XCTAssertEqual(store.listedBoxes.map(\.name), ["Madrid", "Night"])
         XCTAssertEqual(store.listedBoxes.last?.rolls.map(\.name), ["Night"])
@@ -72,9 +72,9 @@ import XCTest
     /// A whole Archive dropped on a Box makes a Roll of its photographs; on the Boxes, a Box of them.
     func testAWholeArchiveOnABoxMakesARoll() throws {
         let a = try photos("Leica", ["L1.DNG", "L2.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let archive = store.create(named: "Leica M11")
-        store.addRolls([a], to: archive.id)
+        store.addFolders([a], to: archive.id)
         let voyage = try XCTUnwrap(store.createBox(named: "Voyage"))
         let before = try disk()
         let plan = try XCTUnwrap(store.plan(.archive(archive.id), onto: .box(voyage.id), at: 0.5, copying: false))
@@ -90,7 +90,7 @@ import XCTest
 
     func testPhotographsFromAnArchiveAreAddedOnceWithTheCopyWording() throws {
         let a = try photos("A", ["A1.DNG", "A2.DNG", "A3.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let rue = try XCTUnwrap(store.createBox(named: "Rue", frames: [a.appendingPathComponent("A1.DNG")]))
         let urls = ["A1.DNG", "A2.DNG", "A3.DNG"].map { a.appendingPathComponent($0) }
 
@@ -108,7 +108,7 @@ import XCTest
 
     func testFromOneBoxToAnotherMovesAndWithOptionCopies() throws {
         let a = try photos("A", ["A1.DNG", "A2.DNG", "A3.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let urls = ["A1.DNG", "A2.DNG"].map { a.appendingPathComponent($0) }
         let spain = try XCTUnwrap(store.createBox(named: "Spain"))
         let day = try XCTUnwrap(store.createRoll(named: "Day 1", in: spain.id, frames: urls + [a.appendingPathComponent("A3.DNG")]))
@@ -137,7 +137,7 @@ import XCTest
 
     func testMovingIntoARollInsideTheSourceBoxKeepsThem() throws {
         let a = try photos("A", ["A1.DNG", "A2.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let urls = ["A1.DNG", "A2.DNG"].map { a.appendingPathComponent($0) }
         let spain = try XCTUnwrap(store.createBox(named: "Spain", frames: urls))
         let madrid = try XCTUnwrap(store.createRoll(named: "Madrid", in: spain.id))
@@ -149,9 +149,9 @@ import XCTest
 
     func testArchivesAndFoldersRefusePhotographs() throws {
         let a = try photos("A", ["A1.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let archive = store.create(named: "Leica M11")
-        store.addRolls([a], to: archive.id)
+        store.addFolders([a], to: archive.id)
         let item = LabDragItem.photos([a.appendingPathComponent("A1.DNG")], from: nil)
         for target in [SidebarTarget.archive(archive.id), .folder(a.standardizedFileURL.path, archive: archive.id)] {
             let plan = try XCTUnwrap(store.plan(item, onto: target, at: 0.5, copying: false))
@@ -165,9 +165,9 @@ import XCTest
         let spainFolder = try photos("Spain", [])
         try photos("Spain/Madrid", ["M1.DNG", "M2.DNG"])
         try photos("Spain/Madrid/Night", ["N1.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let archive = store.create(named: "Trip")
-        store.addRolls([spainFolder], to: archive.id)
+        store.addFolders([spainFolder], to: archive.id)
         let box = try XCTUnwrap(store.createBox(named: "Portfolio"))
         let madrid = spainFolder.appendingPathComponent("Madrid").standardizedFileURL.path
 
@@ -187,16 +187,16 @@ import XCTest
     func testOpeningAFolderWhosePhotographsAreAllBelowListsThem() throws {
         let spainFolder = try photos("Spain", [])
         try photos("Spain/Madrid", ["M1.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let archive = store.create(named: "Trip")
-        store.addRolls([spainFolder], to: archive.id)
+        store.addFolders([spainFolder], to: archive.id)
         // The tree isn't read (the tests don't start the watcher): the disk is asked.
         let list = store.viewFolder(for: .folder(spainFolder.standardizedFileURL.path, archive: archive.id))
         XCTAssertEqual(try PhotoFolder.listing(in: list).photos.map(\.name), ["M1.DNG"])
     }
 
     func testABoxNeverGoesInsideItselfAndBoxesAndRollsMoveAndReorder() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let spain = try XCTUnwrap(store.createBox(named: "Spain"))
         let madrid = try XCTUnwrap(store.createBox(named: "Madrid", in: spain.id))
         let night = try XCTUnwrap(store.createBox(named: "Night", in: madrid.id))
@@ -239,29 +239,29 @@ import XCTest
     }
 
     func testArchivesKeepTheOrderTheyreDraggedTo() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let first = store.create(named: "First"), second = store.create(named: "Second"), third = store.create(named: "Third")
         let plan = try XCTUnwrap(store.plan(.archive(third.id), onto: .archive(first.id), at: 0.3, copying: false))
         XCTAssertEqual(plan.label, "Place “Third” before “First”")
         store.apply(try XCTUnwrap(plan.action))
-        XCTAssertEqual(store.projects.map(\.name), ["Third", "First", "Second"])
-        XCTAssertEqual(ProjectStore(directory: catalogue).projects.map(\.name), ["Third", "First", "Second"], "kept in the catalogue")
+        XCTAssertEqual(store.archives.map(\.name), ["Third", "First", "Second"])
+        XCTAssertEqual(CatalogStore(directory: catalogue).archives.map(\.name), ["Third", "First", "Second"], "kept in the catalogue")
         store.apply(.placeArchive(third.id, at: 3))
-        XCTAssertEqual(store.projects.map(\.name), ["First", "Second", "Third"])
+        XCTAssertEqual(store.archives.map(\.name), ["First", "Second", "Third"])
         _ = second
     }
 
     func testAFolderDroppedOnAnotherArchiveJoinsIt() throws {
         let a = try photos("A", ["A1.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let one = store.create(named: "One"), two = store.create(named: "Two")
-        store.addRolls([a], to: one.id)
+        store.addFolders([a], to: one.id)
         let path = a.standardizedFileURL.path
         let plan = try XCTUnwrap(store.plan(.folder(path, archive: one.id), onto: .archive(two.id), at: 0.5, copying: false))
         XCTAssertEqual(plan.operation, .move)
         store.apply(try XCTUnwrap(plan.action))
-        XCTAssertEqual(store.archive(two.id)?.rolls.map(\.folder), [path])
-        XCTAssertEqual(store.archive(one.id)?.rolls.count, 0)
+        XCTAssertEqual(store.archive(two.id)?.folders.map(\.folder), [path])
+        XCTAssertEqual(store.archive(one.id)?.folders.count, 0)
         XCTAssertEqual(try disk(), ["A", "A/A1.DNG"])
     }
 
@@ -269,42 +269,42 @@ import XCTest
         let a = try photos("A", ["A1.DNG", "A2.DNG"])
         let model = EditorModel()
         let lab = model.lab
-        lab.projects.open(directory: catalogue)
+        lab.store.open(directory: catalogue)
         let undo = UndoManager()
         undo.groupsByEvent = false
         model.undoManager = undo
         let urls = ["A1.DNG", "A2.DNG"].map { a.appendingPathComponent($0) }
-        let spain = try XCTUnwrap(lab.projects.createBox(named: "Spain", frames: urls))
-        let rue = try XCTUnwrap(lab.projects.createBox(named: "Rue"))
+        let spain = try XCTUnwrap(lab.store.createBox(named: "Spain", frames: urls))
+        let rue = try XCTUnwrap(lab.store.createBox(named: "Rue"))
 
         // A drop: one step back, one step forward.
-        let plan = try XCTUnwrap(lab.projects.plan(.photos(urls, from: .box(spain.id)), onto: .box(rue.id), at: 0.5, copying: false))
+        let plan = try XCTUnwrap(lab.store.plan(.photos(urls, from: .box(spain.id)), onto: .box(rue.id), at: 0.5, copying: false))
         undo.beginUndoGrouping(); lab.perform(plan); undo.endUndoGrouping()
         XCTAssertEqual(undo.undoActionName, "Move 2 Photographs")
-        XCTAssertEqual(names(lab.projects.frames(of: .box(rue.id))), ["A1.DNG", "A2.DNG"])
-        XCTAssertTrue(lab.projects.frames(of: .box(spain.id)).isEmpty)
+        XCTAssertEqual(names(lab.store.frames(of: .box(rue.id))), ["A1.DNG", "A2.DNG"])
+        XCTAssertTrue(lab.store.frames(of: .box(spain.id)).isEmpty)
         undo.undo()
-        XCTAssertEqual(names(lab.projects.frames(of: .box(spain.id))), ["A1.DNG", "A2.DNG"])
-        XCTAssertTrue(lab.projects.frames(of: .box(rue.id)).isEmpty)
-        XCTAssertEqual(shape(BoxesFile.read(inCatalog: catalogue)), shape(lab.projects.boxes), "the undo is written too")
+        XCTAssertEqual(names(lab.store.frames(of: .box(spain.id))), ["A1.DNG", "A2.DNG"])
+        XCTAssertTrue(lab.store.frames(of: .box(rue.id)).isEmpty)
+        XCTAssertEqual(shape(BoxesFile.read(inCatalog: catalogue)), shape(lab.store.boxes), "the undo is written too")
         undo.redo()
-        XCTAssertEqual(names(lab.projects.frames(of: .box(rue.id))), ["A1.DNG", "A2.DNG"])
+        XCTAssertEqual(names(lab.store.frames(of: .box(rue.id))), ["A1.DNG", "A2.DNG"])
         undo.undo()
 
         // Paste adds, never moves.
         lab.copiedPhotos = [urls[0]]
         undo.beginUndoGrouping(); lab.pastePhotos(into: .box(rue.id)); undo.endUndoGrouping()
-        XCTAssertEqual(names(lab.projects.frames(of: .box(rue.id))), ["A1.DNG"])
-        XCTAssertEqual(names(lab.projects.frames(of: .box(spain.id))), ["A1.DNG", "A2.DNG"], "still where it was")
+        XCTAssertEqual(names(lab.store.frames(of: .box(rue.id))), ["A1.DNG"])
+        XCTAssertEqual(names(lab.store.frames(of: .box(spain.id))), ["A1.DNG", "A2.DNG"], "still where it was")
         XCTAssertEqual(undo.undoActionName, "Paste Photograph")
         undo.undo()
-        XCTAssertTrue(lab.projects.frames(of: .box(rue.id)).isEmpty)
+        XCTAssertTrue(lab.store.frames(of: .box(rue.id)).isEmpty)
 
         // Reordering and nesting are steps too.
-        undo.beginUndoGrouping(); lab.perform(try XCTUnwrap(lab.projects.plan(.box(rue.id), onto: .box(spain.id), at: 0.5, copying: false))); undo.endUndoGrouping()
-        XCTAssertEqual(lab.projects.boxPath(rue.id)?.map(\.name), ["Spain", "Rue"])
+        undo.beginUndoGrouping(); lab.perform(try XCTUnwrap(lab.store.plan(.box(rue.id), onto: .box(spain.id), at: 0.5, copying: false))); undo.endUndoGrouping()
+        XCTAssertEqual(lab.store.boxPath(rue.id)?.map(\.name), ["Spain", "Rue"])
         undo.undo()
-        XCTAssertEqual(lab.projects.boxes.map(\.name), ["Spain", "Rue"])
+        XCTAssertEqual(lab.store.boxes.map(\.name), ["Spain", "Rue"])
         XCTAssertEqual(try disk(), ["A", "A/A1.DNG", "A/A2.DNG"])
     }
 }

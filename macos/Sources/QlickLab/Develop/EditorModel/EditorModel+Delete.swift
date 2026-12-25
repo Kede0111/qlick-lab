@@ -98,10 +98,10 @@ extension EditorModel {
             // Those that left the disk leave the catalogue's Boxes too: a Box never counts a file that's gone, and one
             // that couldn't be deleted keeps its place.
             if !moved.gone.isEmpty {
-                let projects = self.lab.projects, boxesBefore = projects.snapshot
-                projects.takeOutOfBoxes(moved.gone)
-                if projects.snapshot != boxesBefore {
-                    record.boxes = (boxesBefore, projects.snapshot)
+                let store = self.lab.store, boxesBefore = store.snapshot
+                store.takeOutOfBoxes(moved.gone)
+                if store.snapshot != boxesBefore {
+                    record.boxes = (boxesBefore, store.snapshot)
                     self.lab.libraryChanged()
                 }
             }
@@ -164,7 +164,7 @@ extension EditorModel {
         Task { [weak self] in
             await record.task?.value
             if let boxes = record.boxes {
-                self?.lab.projects.revert(from: boxes.after, to: boxes.before)
+                self?.lab.store.revert(from: boxes.after, to: boxes.before)
                 record.boxes = nil
             }
             let moves = record.moves

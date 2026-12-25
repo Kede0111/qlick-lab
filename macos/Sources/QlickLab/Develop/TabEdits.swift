@@ -30,14 +30,14 @@ struct TabEdit: Identifiable, Equatable {
     /// tab shows them. Always as many as `count(tab, model)`.
     static func edits(_ tab: InspectorTab, _ model: EditorModel) -> [TabEdit] {
         switch tab {
-        case .prep: prepEdits(model)
-        case .lab: InspectorSection.allCases.flatMap { labEdits($0, model) } + EffectsTab.edits(model)
+        case .develop: developEdits(model)
+        case .emulsion: InspectorSection.allCases.flatMap { emulsionEdits($0, model) } + EffectsTab.edits(model)
         case .effects: EffectsTab.edits(model)
         case .output: outputEdits(model)
         }
     }
 
-    private static func prepEdits(_ model: EditorModel) -> [TabEdit] {
+    private static func developEdits(_ model: EditorModel) -> [TabEdit] {
         var out: [TabEdit] = []
         func path(_ title: String, _ path: String) {
             if model.isModified(path) { out.append(TabEdit(title: title, value: display(model.value(path), path), target: .param(path))) }
@@ -71,7 +71,7 @@ struct TabEdit: Identifiable, Equatable {
         return out
     }
 
-    private static func labEdits(_ section: InspectorSection, _ model: EditorModel) -> [TabEdit] {
+    private static func emulsionEdits(_ section: InspectorSection, _ model: EditorModel) -> [TabEdit] {
         var out: [TabEdit] = []
         func path(_ title: String, _ path: String, unit: String = "") {
             if model.isModified(path) { out.append(TabEdit(title: title, value: display(model.value(path), path) + unit, target: .param(path))) }
@@ -175,7 +175,7 @@ struct ResetEditsBar: View {
     var body: some View {
         // Only what Reset Edits resets: Print's output settings (the export colour space) are not counted, as
         // Reset Edits keeps them.
-        let edits = [InspectorTab.prep, .lab].map { InspectorEdits.count($0, model) }.reduce(0, +)
+        let edits = [InspectorTab.develop, .emulsion].map { InspectorEdits.count($0, model) }.reduce(0, +)
         let edited = model.source != nil && (model.openPhotographEdited || model.appliedPreset != nil)
         HStack(spacing: 10) {
             if edits > 0 {

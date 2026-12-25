@@ -321,7 +321,7 @@ private struct ImportAccount: View {
         let good = run.done - run.failed
         let left = run.total - run.done
         let checked = session.options.verify
-        let project = session.chosenProject?.name ?? session.options.project.trimmingCharacters(in: .whitespaces)
+        let archive = session.chosenArchive?.name ?? session.options.archive.trimmingCharacters(in: .whitespaces)
         ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(spacing: 12) {
@@ -330,7 +330,7 @@ private struct ImportAccount: View {
                     VStack(alignment: .leading, spacing: 3) {
                         if run.adding {
                             Text("\(run.done) \(run.done == 1 ? "photograph" : "photographs") added").font(Theme.title(18)).foregroundStyle(Theme.paper)
-                            Text("in \(ImportRun.duration(run.elapsed)), from \(run.folders.count) \(run.folders.count == 1 ? "folder" : "folders")\(project.isEmpty ? "" : ", in “\(project)”")").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
+                            Text("in \(ImportRun.duration(run.elapsed)), from \(run.folders.count) \(run.folders.count == 1 ? "folder" : "folders")\(archive.isEmpty ? "" : ", in “\(archive)”")").font(.system(size: 12.5)).foregroundStyle(Theme.dim)
                         } else {
                             Text("\(good) \(good == 1 ? "photograph" : "photographs") copied\(checked ? " and checked" : "")").font(Theme.title(18)).foregroundStyle(Theme.paper)
                             Text("in \(ImportRun.duration(run.elapsed)), to \(run.folders.count) \(run.folders.count == 1 ? "folder" : "folders")").font(.system(size: 12.5)).foregroundStyle(Theme.dim)

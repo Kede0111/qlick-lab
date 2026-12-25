@@ -330,9 +330,9 @@ private struct ArchiveChooser: View {
     @State private var newBox: String?
 
     var body: some View {
-        let projects = model.lab.projects
-        let chosen = session.chosenProject
-        let typed = session.options.project.trimmingCharacters(in: .whitespaces)
+        let store = model.lab.store
+        let chosen = session.chosenArchive
+        let typed = session.options.archive.trimmingCharacters(in: .whitespaces)
         let isNew = chosen == nil && !typed.isEmpty
         let suggested = session.suggestedArchiveName
         VStack(alignment: .leading, spacing: 8) {
@@ -340,9 +340,9 @@ private struct ArchiveChooser: View {
                 Text("Archive").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
                 Menu {
                     Button("New Archive “\(suggested)”") { session.chooseNewArchive(named: suggested) }
-                    if !projects.projects.isEmpty {
+                    if !store.archives.isEmpty {
                         Divider()
-                        ForEach(recent(projects)) { project in Button(project.name) { session.choose(project: project) } }
+                        ForEach(recent(store)) { archive in Button(archive.name) { session.choose(archive: archive) } }
                     }
                 } label: {
                     PanelRowLabel(symbol: "archivebox", text: chosen?.name ?? (isNew ? typed : "Choose an Archive…"), placeholder: chosen == nil && !isNew,
@@ -353,22 +353,22 @@ private struct ArchiveChooser: View {
                       ?? (isNew ? "A new Archive, made when the import starts." : "The Archive the import joins"))
             }
             if isNew {
-                PanelField("Name of the new Archive", text: Binding(get: { session.options.project }, set: { session.chooseNewArchive(named: $0) }))
+                PanelField("Name of the new Archive", text: Binding(get: { session.options.archive }, set: { session.chooseNewArchive(named: $0) }))
             }
 
             HStack(spacing: 8) {
                 Text("Also in").font(.system(size: 11.5)).foregroundStyle(Theme.dim).frame(width: 46, alignment: .leading)
                 Menu {
                     Button("No Box") { setHolder(nil); newBox = nil }
-                    Button("New Box…") { newBox = projects.uniqueBoxName("New Box") }
-                    if !projects.boxes.isEmpty { Divider() }
-                    ImportBoxItems(boxes: projects.boxes, choose: { setHolder($0); newBox = nil })
+                    Button("New Box…") { newBox = store.uniqueBoxName("New Box") }
+                    if !store.boxes.isEmpty { Divider() }
+                    ImportBoxItems(boxes: store.boxes, choose: { setHolder($0); newBox = nil })
                 } label: {
                     PanelRowLabel(symbol: session.chosenHolder.map { if case .roll = $0 { "film" } else { "shippingbox" } } ?? "shippingbox",
-                                  text: session.chosenHolder.flatMap(projects.name(of:)) ?? "No Box", placeholder: session.chosenHolder == nil, quiet: true)
+                                  text: session.chosenHolder.flatMap(store.name(of:)) ?? "No Box", placeholder: session.chosenHolder == nil, quiet: true)
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
-                .disabled(!projects.isOpen)
+                .disabled(!store.isOpen)
                 .help("Also put the photographs in a Box or a Roll")
             }
             if let name = newBox {
@@ -391,7 +391,7 @@ private struct ArchiveChooser: View {
         let lab = model.lab
         var made: LabBox?
         lab.undoable("New Box") {
-            made = lab.projects.createBox(named: name)
+            made = lab.store.createBox(named: name)
             return made != nil
         }
         if let made { setHolder(.box(made.id)) }
@@ -400,15 +400,15 @@ private struct ArchiveChooser: View {
 
     private func setHolder(_ holder: Holder?) {
         switch holder {
-        case .box(let id): session.options.boxID = id; session.options.boxRollID = nil
-        case .roll(let id, let box): session.options.boxID = box; session.options.boxRollID = id
-        case nil: session.options.boxID = nil; session.options.boxRollID = nil
+        case .box(let id): session.options.boxID = id; session.options.rollID = nil
+        case .roll(let id, let box): session.options.boxID = box; session.options.rollID = id
+        case nil: session.options.boxID = nil; session.options.rollID = nil
         }
     }
 
     /// The Archives most recently added to first.
-    private func recent(_ projects: ProjectStore) -> [LabProject] {
-        projects.projects.sorted { ($0.rolls.map(\.addedAt).max() ?? $0.createdAt) > ($1.rolls.map(\.addedAt).max() ?? $1.createdAt) }
+    private func recent(_ store: CatalogStore) -> [Archive] {
+        store.archives.sorted { ($0.folders.map(\.addedAt).max() ?? $0.createdAt) > ($1.folders.map(\.addedAt).max() ?? $1.createdAt) }
     }
 }
 

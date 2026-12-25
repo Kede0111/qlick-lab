@@ -213,14 +213,14 @@ import XCTest
     func testTheCatalogueKeepsThemAndTheyFollowAFolder() {
         let directory = catalogue()
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = ProjectStore(directory: directory)
+        let store = CatalogStore(directory: directory)
         let photo = URL(fileURLWithPath: "/Volumes/NAS/Roll/a.DNG", isDirectory: false)
-        store.setAnnotations([ProjectStore.annotationKey(photo): [mark()]])
-        XCTAssertEqual(ProjectStore(directory: directory).annotations(on: photo).count, 1)
+        store.setAnnotations([CatalogStore.annotationKey(photo): [mark()]])
+        XCTAssertEqual(CatalogStore(directory: directory).annotations(on: photo).count, 1)
         store.relocate(from: "/Volumes/NAS/Roll", to: "/Volumes/Backup/Roll")
         XCTAssertTrue(store.annotations(on: photo).isEmpty)
         XCTAssertEqual(store.annotations(on: URL(fileURLWithPath: "/Volumes/Backup/Roll/a.DNG", isDirectory: false)).count, 1)
-        store.setAnnotations([ProjectStore.annotationKey(URL(fileURLWithPath: "/Volumes/Backup/Roll/a.DNG", isDirectory: false)): []])
+        store.setAnnotations([CatalogStore.annotationKey(URL(fileURLWithPath: "/Volumes/Backup/Roll/a.DNG", isDirectory: false)): []])
         XCTAssertTrue(store.annotations.isEmpty)
     }
 
@@ -231,7 +231,7 @@ import XCTest
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let later = Data(#"{"qlick":{"schema":99,"marks":{}}}"#.utf8)
         try later.write(to: AnnotationsFile.url(inCatalog: directory))
-        let store = ProjectStore(directory: directory)
+        let store = CatalogStore(directory: directory)
         store.setAnnotations(["/a.DNG": [mark()]])
         XCTAssertEqual(try Data(contentsOf: AnnotationsFile.url(inCatalog: directory)), later)
     }
@@ -244,19 +244,19 @@ import XCTest
         let undo = UndoManager()
         undo.groupsByEvent = false
         model.undoManager = undo
-        let lab = model.lab, photo = URL(fileURLWithPath: "/tmp/annotate-\(UUID().uuidString).DNG", isDirectory: false), key = ProjectStore.annotationKey(photo)
+        let lab = model.lab, photo = URL(fileURLWithPath: "/tmp/annotate-\(UUID().uuidString).DNG", isDirectory: false), key = CatalogStore.annotationKey(photo)
         let before = model.library.summary(for: photo)
         undo.beginUndoGrouping()
         lab.annotate("Ring", [key: [mark(.ring), mark(.cross)]])
         undo.endUndoGrouping()
-        XCTAssertEqual(lab.projects.annotations(on: photo).count, 2)
+        XCTAssertEqual(lab.store.annotations(on: photo).count, 2)
         XCTAssertEqual(model.library.summary(for: photo).flag, before.flag)
         XCTAssertEqual(model.library.summary(for: photo).rating, before.rating)
         XCTAssertEqual(undo.undoActionName, "Ring")
         undo.undo()
-        XCTAssertTrue(lab.projects.annotations(on: photo).isEmpty)
+        XCTAssertTrue(lab.store.annotations(on: photo).isEmpty)
         undo.redo()
-        XCTAssertEqual(lab.projects.annotations(on: photo).count, 2)
+        XCTAssertEqual(lab.store.annotations(on: photo).count, 2)
         undo.undo()
     }
 

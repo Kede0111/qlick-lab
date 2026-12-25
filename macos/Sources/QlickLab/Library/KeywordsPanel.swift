@@ -122,7 +122,7 @@ struct PhotoWordsEditor: View {
                 FlowLayout(spacing: 5) {
                     ForEach(held, id: \.word) { entry in
                         KeywordChip(word: entry.word, partial: entry.count < targets.count ? "\(entry.count)/\(targets.count)" : nil,
-                                    add: { added([entry.word], targets) }, remove: { model.removeKeyword(entry.word, targets: targets); lab.projects.recount(holding: targets) })
+                                    add: { added([entry.word], targets) }, remove: { model.removeKeyword(entry.word, targets: targets); lab.store.recount(holding: targets) })
                     }
                 }
             }
@@ -148,7 +148,7 @@ struct PhotoWordsEditor: View {
     private func added(_ words: [String], _ targets: [URL]) {
         guard !words.isEmpty else { return }
         model.addKeywords(words, targets: targets)
-        lab.projects.recount(holding: targets)
+        lab.store.recount(holding: targets)
     }
 
     /// The keywords the photographs hold, each with how many of them hold it, in the order first met.
@@ -166,7 +166,7 @@ struct PhotoWordsEditor: View {
     // MARK: The catalogue's keywords
 
     private func catalogue(_ targets: [URL]) -> some View {
-        let all = Self.merged(lab.projects.keywordCounts(), listed: model.library.items.map { model.library.summary(for: $0.url).words.keywords })
+        let all = Self.merged(lab.store.keywordCounts(), listed: model.library.items.map { model.library.summary(for: $0.url).words.keywords })
         let filtered = model.library.filter.keyword
         return VStack(alignment: .leading, spacing: 5) {
             CapsLabel("In the Catalog", size: 9.5)
@@ -175,7 +175,7 @@ struct PhotoWordsEditor: View {
             }
             ForEach(all.prefix(60), id: \.word) { entry in
                 HStack(spacing: 6) {
-                    Button { if !targets.isEmpty { model.toggleKeyword(entry.word, targets: targets); lab.projects.recount(holding: targets) } } label: {
+                    Button { if !targets.isEmpty { model.toggleKeyword(entry.word, targets: targets); lab.store.recount(holding: targets) } } label: {
                         HStack(spacing: 6) {
                             Text(entry.word).font(.system(size: 12)).foregroundStyle(Theme.paper).lineLimit(1)
                             Spacer(minLength: 4)

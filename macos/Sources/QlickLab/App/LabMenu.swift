@@ -14,7 +14,7 @@ import AppKit
 
     /// File › New.
     func addNewItems(to menu: NSMenu) {
-        add(menu, "Archive…", #selector(newProject), "n", [.command, .shift])
+        add(menu, "Archive…", #selector(newArchive), "n", [.command, .shift])
         add(menu, "Box…", #selector(newBox))
         add(menu, "Roll…", #selector(newRoll))
         menu.addItem(.separator())
@@ -107,11 +107,12 @@ import AppKit
 
     @objc private func choosePart(_ item: NSMenuItem) { if let part = (item.representedObject as? String).flatMap(LabPart.init) { lab.choose(part) } }
     @objc private func showRoom(_ item: NSMenuItem) { if let room = (item.representedObject as? String).flatMap(Workspace.init) { lab.show(room) } }
-    @objc private func newProject() { lab.newArchive(); if lab.workspace == .develop { lab.show(.library) } }
+    /// Its Objective-C name is its first one: a shortcut chosen for the command is kept under it (`MenuShortcuts`).
+    @objc(newProject) private func newArchive() { lab.newArchive(); if lab.workspace == .develop { lab.show(.library) } }
     @objc private func newBox() { lab.newBox(with: lab.workspace == .contactSheet || lab.workspace == .develop ? lab.selectionTargets : []) }
     /// In the Box open, else at the top of the Boxes; it holds the photographs selected, as a new Box does.
     @objc private func newRoll() {
-        var parent = ProjectStore.looseID
+        var parent = CatalogStore.looseID
         if case .box(let id)? = lab.openHolder { parent = id }
         lab.newRoll(in: parent, with: lab.workspace == .contactSheet || lab.workspace == .develop ? lab.selectionTargets : [])
     }
@@ -129,7 +130,7 @@ import AppKit
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === recentCatalogs else { return }
         menu.removeAllItems()
-        let current = lab.projects.isOpen ? lab.projects.directory.labStandardized : nil
+        let current = lab.store.isOpen ? lab.store.directory.labStandardized : nil
         for url in [CatalogList.defaultDirectory] + lab.catalogs.recent {
             let item = menu.addItem(withTitle: CatalogList.name(of: url), action: #selector(openRecentCatalog(_:)), keyEquivalent: "")
             item.representedObject = url; item.target = self
@@ -167,8 +168,8 @@ import AppKit
             item.state = room == lab.workspace ? .on : .off
             return !model.cropping || room == .develop
         case #selector(closeCatalog), #selector(saveCatalog), #selector(saveCatalogAs):
-            return lab.projects.isOpen && !model.cropping && !lab.importer.isBusy
-        case #selector(newProject), #selector(newBox), #selector(newRoll), #selector(importFolder): return lab.projects.isOpen
+            return lab.store.isOpen && !model.cropping && !lab.importer.isBusy
+        case #selector(newArchive), #selector(newBox), #selector(newRoll), #selector(importFolder): return lab.store.isOpen
         case #selector(goBack): return lab.canGoBack && !model.cropping
         case #selector(goForward): return lab.canGoForward && !model.cropping
         case #selector(printSheet): return photo && !model.library.files.isEmpty

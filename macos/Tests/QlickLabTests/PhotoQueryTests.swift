@@ -134,7 +134,7 @@ import XCTest
         XCTAssertEqual([m11, film].filter { none.matches($0) }.map(\.name), ["scan_007.tif"])
 
         let catalogue = root.appendingPathComponent("catalogue.qlicklab", isDirectory: true)
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let box = try XCTUnwrap(store.createBox(named: "Best"))
         let roll = try XCTUnwrap(store.createSmartRoll(named: "Four stars", in: box.id, rules: rules))
         let read = try XCTUnwrap(BoxesFile.read(inCatalog: catalogue))
@@ -149,8 +149,8 @@ import XCTest
         let plan = store.plan(.photos([URL(fileURLWithPath: "/photos/Roll 12/scan_007.tif")], from: nil), onto: .roll(roll.id, box: box.id), at: 0.5, copying: false)
         XCTAssertEqual(plan?.operation, .refused, "nothing is dropped into a Smart Roll")
         store.changeSmartRoll(roll.id, in: box.id, name: "Three", rules: RuleGroup(match: .any))
-        XCTAssertEqual(store.boxRoll(roll.id, in: box.id)?.roll.name, "Three")
-        XCTAssertEqual(store.boxRoll(roll.id, in: box.id)?.roll.rules, RuleGroup(match: .any))
+        XCTAssertEqual(store.roll(roll.id, in: box.id)?.roll.name, "Three")
+        XCTAssertEqual(store.roll(roll.id, in: box.id)?.roll.rules, RuleGroup(match: .any))
     }
 
     func testTheFilterBecomesRules() {
@@ -214,7 +214,7 @@ import XCTest
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let catalogue = root.appendingPathComponent("catalogue.qlicklab", isDirectory: true)
         let model = EditorModel()
-        model.lab.projects.open(directory: catalogue)
+        model.lab.store.open(directory: catalogue)
         var paths: [String] = []
         for (index, day) in ["2026-09-19 10:00", "2026-09-19 18:00", "2026-09-20 08:00"].enumerated() {
             let path = folder.appendingPathComponent("F\(index).jpg").path
@@ -224,17 +224,17 @@ import XCTest
             model.lab.catalog.insert(photo)
         }
         model.lab.newRollsByDay(named: "Trip", paths: paths)
-        let box = try XCTUnwrap(model.lab.projects.boxes.first { $0.name == "Trip" })
+        let box = try XCTUnwrap(model.lab.store.boxes.first { $0.name == "Trip" })
         XCTAssertEqual(box.rolls.map(\.name), ["19 Sep 2026", "20 Sep 2026"])
         XCTAssertEqual(box.rolls.map(\.frames.count), [2, 1])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [], "nothing on disk")
     }
 
     func testLibrarySearchShowsTheFoldersHoldingMatches() {
-        let a = LabRoll(name: "A", folder: "/p/A"), b = LabRoll(name: "B", folder: "/p/B")
-        let archive = LabProject(name: "M11", rolls: [a, b])
-        let results = LibrarySearch.folders(holding: ["/p/A/1.dng", "/p/A/x/2.dng"], projects: [archive], roots: { $0.rolls.map(\.url) })
-        XCTAssertEqual(results.first?.rolls.map(\.name), ["A"])
+        let a = ArchiveFolder(name: "A", folder: "/p/A"), b = ArchiveFolder(name: "B", folder: "/p/B")
+        let archive = Archive(name: "M11", folders: [a, b])
+        let results = LibrarySearch.folders(holding: ["/p/A/1.dng", "/p/A/x/2.dng"], archives: [archive], roots: { $0.folders.map(\.url) })
+        XCTAssertEqual(results.first?.entries.map(\.name), ["A"])
         XCTAssertEqual(results.first?.reasons[a.id], "2 photographs match")
         XCTAssertTrue(LibrarySearch.fielded(PhotoQuery.parse("iso:>800")))
         XCTAssertFalse(LibrarySearch.fielded(PhotoQuery.parse("brooklyn")))

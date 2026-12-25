@@ -79,12 +79,12 @@ extension LabState {
         catalog.inputs = { [weak self] in
             guard let self else { return nil }
             var seen: Set<String> = []
-            let folders = projects.projects.flatMap { self.projects.photoFolders(of: $0) }.filter { seen.insert($0.labStandardized.path).inserted }
+            let folders = store.archives.flatMap { self.store.photoFolders(of: $0) }.filter { seen.insert($0.labStandardized.path).inserted }
             return CatalogIndex.Inputs(folders: folders, store: model.sidecarLookup?.store ?? model.sidecars, imported: importer.ledger.importDates())
         }
         catalog.changed = { [weak self] in self?.indexChanged() }
-        projects.smartFrames = { [weak self] rules in self?.smartFrames(rules) ?? [] }
-        projects.listedFrames = { [weak self] view in self?.listedFrames(view) ?? [] }
+        store.smartFrames = { [weak self] rules in self?.smartFrames(rules) ?? [] }
+        store.listedFrames = { [weak self] view in self?.listedFrames(view) ?? [] }
         model.library.recordFilter = { [weak self] item, rules in
             guard let self else { return true }
             return rules.matches(self.record(for: item))
@@ -92,7 +92,7 @@ extension LabState {
         // A folder opens, its frames take their shapes and the sidebar counts from what the index read.
         model.library.knownSidecar = { [weak self] photo, sidecar in self?.catalog.reads(for: photo, sidecar: sidecar) }
         model.aspects.known = { [weak self] file in self?.catalog.ratio(of: file) }
-        projects.knownStats = { [weak self] folders in
+        store.knownStats = { [weak self] folders in
             guard let self, self.catalog.ready else { return [:] }
             let photos = self.catalog.photos, order = self.catalog.order, listed = self.catalog.listed
             // A disk that doesn't answer is counted from the disk: missing.
@@ -101,7 +101,7 @@ extension LabState {
                 CatalogIndex.stats(of: folders, photos: photos, order: order, listed: listed)
             }.value
         }
-        catalog.open(catalog: projects.directory, cache: NSClassFromString("XCTestCase") == nil)
+        catalog.open(catalog: store.directory, cache: NSClassFromString("XCTestCase") == nil)
         followCatalogue()
         followSummaries()
     }
@@ -109,19 +109,19 @@ extension LabState {
     /// What changes the index's folders: the Archives, their trees on disk, what's removed, another catalogue.
     private func followCatalogue() {
         withObservationTracking {
-            _ = projects.projects; _ = projects.folders.trees; _ = projects.removed; _ = projects.directory
+            _ = store.archives; _ = store.folders.trees; _ = store.removed; _ = store.directory
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self else { return }
-                if self.catalogDirectory != self.projects.directory.labStandardized.path {
-                    self.catalogDirectory = self.projects.directory.labStandardized.path
-                    self.catalog.open(catalog: self.projects.directory, cache: NSClassFromString("XCTestCase") == nil)
+                if self.catalogDirectory != self.store.directory.labStandardized.path {
+                    self.catalogDirectory = self.store.directory.labStandardized.path
+                    self.catalog.open(catalog: self.store.directory, cache: NSClassFromString("XCTestCase") == nil)
                 }
                 self.catalog.refresh()
                 self.followCatalogue()
             }
         }
-        if catalogDirectory == nil { catalogDirectory = projects.directory.labStandardized.path; catalog.refresh(after: .milliseconds(300)) }
+        if catalogDirectory == nil { catalogDirectory = store.directory.labStandardized.path; catalog.refresh(after: .milliseconds(300)) }
     }
 
     /// The marks given on screen go to the index at once; what they don't say (films, edit dates) a moment after,
@@ -143,10 +143,10 @@ extension LabState {
 
     /// The index read again found changes: a list drawn from it that's open is listed again, and the sidebar counts.
     private func indexChanged() {
-        projects.countAll(onlyKnown: true)
+        store.countAll(onlyKnown: true)
         switch openView {
         case .all?, .lastImport?, .picks?, .day?, .found?: libraryChanged()
-        case .roll(let id, let box)? where projects.boxRoll(id, in: box)?.roll.isSmart == true: libraryChanged()
+        case .roll(let id, let box)? where store.roll(id, in: box)?.roll.isSmart == true: libraryChanged()
         case .box?: libraryChanged()
         default: break
         }
@@ -246,19 +246,19 @@ extension LabState {
         if let known = memo[path] { return known }
         var facts = FolderFacts()
         // The deepest Folder holding it, both paths spelled alike (a link such as /tmp and /private/tmp aside).
-        var best: (archive: LabProject, entry: LabRoll, folder: String)?
-        for archive in projects.projects {
-            for roll in archive.rolls {
-                let folder = URL(fileURLWithPath: roll.folder, isDirectory: true).labStandardized.path
+        var best: (archive: Archive, entry: ArchiveFolder, folder: String)?
+        for archive in store.archives {
+            for entry in archive.folders {
+                let folder = URL(fileURLWithPath: entry.folder, isDirectory: true).labStandardized.path
                 guard folder == path || path.hasPrefix(folder + "/"), best.map({ folder.count > $0.folder.count }) ?? true else { continue }
-                best = (archive, roll, folder)
+                best = (archive, entry, folder)
             }
         }
         if let best {
             facts.archive = best.archive.name
             facts.added = best.entry.addedAt
             // The Folder's own card, or the card of the Folder holding it.
-            let own = best.archive.rolls.first { URL(fileURLWithPath: $0.folder, isDirectory: true).labStandardized.path == path }
+            let own = best.archive.folders.first { URL(fileURLWithPath: $0.folder, isDirectory: true).labStandardized.path == path }
             facts.film = (own ?? best.entry).film
         }
         memo[path] = facts
@@ -283,7 +283,7 @@ extension LabState {
 
     /// The cache, worked out again when the index or the Archives changed.
     private func cached() -> FindingCache {
-        let stamp = catalog.generation &* 31 &+ projects.projects.hashValue &* 7 &+ lastImportStamp
+        let stamp = catalog.generation &* 31 &+ store.archives.hashValue &* 7 &+ lastImportStamp
         if finding.stamp == stamp { return finding }
         var cache = FindingCache(stamp: stamp)
         cache.picks = catalog.order.filter { catalog.photos[$0]?.flag == PhotoSidecar.Flag.pick.rawValue }
@@ -302,9 +302,9 @@ extension LabState {
     func lastImportPaths() -> [String] {
         var cache = cached()
         if let known = cache.lastImport { return known }
-        let file = LastImportFile.read(inCatalog: projects.directory)
+        let file = LastImportFile.read(inCatalog: store.directory)
         let paths = file?.photos ?? importer.ledger.lastImport()
-        let removed = projects.removed
+        let removed = store.removed
         let listed = paths.filter { !removed.contains($0) }
         // Shown at once as the import left them; the disks are asked off the main thread which are still there.
         cache.lastImport = listed
@@ -361,7 +361,7 @@ extension LabState {
     /// The import just made: Last Import shows it.
     func noteImported(_ photos: [URL]) {
         guard !photos.isEmpty else { return }
-        LastImportFile.write(photos, inCatalog: projects.directory)
+        LastImportFile.write(photos, inCatalog: store.directory)
         lastImportStamp += 1
         catalog.refresh(after: .milliseconds(300))
     }
@@ -370,13 +370,13 @@ extension LabState {
 
     /// The rule editor, for a new Smart Roll (in `box`, or in the Box “Smart Rolls”) or one to change.
     func newSmartRoll(in box: UUID? = nil, rules: RuleGroup? = nil, name: String = "Smart Roll") {
-        guard projects.isOpen else { return NSSound.beep() }
+        guard store.isOpen else { return NSSound.beep() }
         let rules = rules ?? RuleGroup(match: .all, rules: [PhotoField.rating.startingRule])
         smartRollDraft = SmartRollDraft(editing: nil, name: name, rules: rules, box: box)
     }
 
     func editSmartRoll(_ id: UUID, in box: UUID) {
-        guard let roll = projects.boxRoll(id, in: box)?.roll, let rules = roll.rules else { return }
+        guard let roll = store.roll(id, in: box)?.roll, let rules = roll.rules else { return }
         smartRollDraft = SmartRollDraft(editing: (id, box), name: roll.name, rules: rules, box: box)
     }
 
@@ -385,7 +385,7 @@ extension LabState {
         var rules = model.library.filter.asRules
         // What's open narrows it: an Archive's or a Folder's photographs only.
         switch openView {
-        case .archive(let id)?: if let archive = projects.archive(id) { rules.rules.insert(SmartRule(field: .archive, op: .is, value: archive.name), at: 0) }
+        case .archive(let id)?: if let archive = store.archive(id) { rules.rules.insert(SmartRule(field: .archive, op: .is, value: archive.name), at: 0) }
         case .folder(let path, _)?: rules.rules.insert(SmartRule(field: .folder, op: .is, value: path), at: 0)
         case .day(let key)?: rules.rules.insert(SmartRule(field: .captureDate, op: .is, value: key), at: 0)
         case .picks?: rules.rules.insert(SmartRule(field: .flag, op: .is, value: "pick"), at: 0)
@@ -405,24 +405,24 @@ extension LabState {
     func finishSmartRoll(_ draft: SmartRollDraft) {
         smartRollDraft = nil
         if let editing = draft.editing {
-            undoable("Change Smart Roll") { projects.changeSmartRoll(editing.roll, in: editing.box, name: draft.name, rules: draft.rules); return true }
+            undoable("Change Smart Roll") { store.changeSmartRoll(editing.roll, in: editing.box, name: draft.name, rules: draft.rules); return true }
             if openView == .roll(editing.roll, box: editing.box) { libraryChanged() }
             return
         }
         var made: (UUID, UUID)?
         undoable("New Smart Roll") {
             let boxID: UUID
-            if let box = draft.box, projects.box(box) != nil { boxID = box }
-            else if let existing = projects.boxes.first(where: { $0.name == Self.smartRollsBoxName }) { boxID = existing.id }
-            else if let box = projects.createBox(named: Self.smartRollsBoxName) { boxID = box.id }
+            if let box = draft.box, store.box(box) != nil { boxID = box }
+            else if let existing = store.boxes.first(where: { $0.name == Self.smartRollsBoxName }) { boxID = existing.id }
+            else if let box = store.createBox(named: Self.smartRollsBoxName) { boxID = box.id }
             else { return false }
-            guard let roll = projects.createSmartRoll(named: draft.name, in: boxID, rules: draft.rules) else { return false }
+            guard let roll = store.createSmartRoll(named: draft.name, in: boxID, rules: draft.rules) else { return false }
             made = (roll.id, boxID)
             return true
         }
         guard let (roll, box) = made else { return }
         sidebarFold.unfold(.box(box))
-        if !projects.frames(of: .roll(roll, box: box)).isEmpty { open(.roll(roll, box: box)) }
+        if !store.frames(of: .roll(roll, box: box)).isEmpty { open(.roll(roll, box: box)) }
     }
 
     /// How many photographs of the catalogue the rules find now (the editor's count).
@@ -443,29 +443,29 @@ extension LabState {
         }
         var made: UUID?
         undoable("New Rolls by Day") {
-            guard let box = projects.createBox(named: name, in: parent) else { return false }
+            guard let box = store.createBox(named: name, in: parent) else { return false }
             for day in byDay.keys.sorted() {
                 let title = SmartRule.period(day).map { $0.start.formatted(.dateTime.day().month(.abbreviated).year().locale(Locale(identifier: "en_GB"))) } ?? day
-                projects.createRoll(named: title, in: box.id, frames: (byDay[day] ?? []).map { URL(fileURLWithPath: $0, isDirectory: false) })
+                store.createRoll(named: title, in: box.id, frames: (byDay[day] ?? []).map { URL(fileURLWithPath: $0, isDirectory: false) })
             }
-            if !undated.isEmpty { projects.createRoll(named: "Undated", in: box.id, frames: undated.map { URL(fileURLWithPath: $0, isDirectory: false) }) }
+            if !undated.isEmpty { store.createRoll(named: "Undated", in: box.id, frames: undated.map { URL(fileURLWithPath: $0, isDirectory: false) }) }
             made = box.id
             return true
         }
         if let made {
             if let parent { sidebarFold.unfold(.box(parent)) }
             sidebarFold.unfold(.box(made))
-            note("New Rolls by Day", "\(byDay.count + (undated.isEmpty ? 0 : 1)) Rolls in “\(projects.box(made)?.name ?? name)”")
+            note("New Rolls by Day", "\(byDay.count + (undated.isEmpty ? 0 : 1)) Rolls in “\(store.box(made)?.name ?? name)”")
         }
     }
 
     /// The photographs of an Archive, a Folder (with those under it) or a Box, for New Rolls by Day.
     func photoPaths(of view: LabView) -> [String] {
         switch view {
-        case .box(let id): return projects.frames(of: .box(id))
+        case .box(let id): return store.frames(of: .box(id))
         case .archive(let id):
-            guard let archive = projects.archive(id) else { return [] }
-            let folders = Set(projects.photoFolders(of: archive).map(\.labStandardized.path))
+            guard let archive = store.archive(id) else { return [] }
+            let folders = Set(store.photoFolders(of: archive).map(\.labStandardized.path))
             return catalog.order.filter { folders.contains(($0 as NSString).deletingLastPathComponent) }
         case .folder(let path, _):
             let folder = URL(fileURLWithPath: path, isDirectory: true).labStandardized.path
@@ -478,9 +478,9 @@ extension LabState {
         let name: String
         var parent: UUID?
         switch view {
-        case .archive(let id): name = projects.archive(id)?.name ?? "By Day"
-        case .folder(let path, let id): name = projects.archive(id).map { projects.folder(path, in: $0).name } ?? (path as NSString).lastPathComponent
-        case .box(let id): name = (projects.box(id)?.name ?? "Box") + " by Day"; parent = projects.place(ofBox: id)?.parent
+        case .archive(let id): name = store.archive(id)?.name ?? "By Day"
+        case .folder(let path, let id): name = store.archive(id).map { store.folder(path, in: $0).name } ?? (path as NSString).lastPathComponent
+        case .box(let id): name = (store.box(id)?.name ?? "Box") + " by Day"; parent = store.place(ofBox: id)?.parent
         default: return
         }
         let paths = photoPaths(of: view)

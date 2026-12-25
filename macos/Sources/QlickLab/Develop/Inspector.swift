@@ -29,14 +29,14 @@ enum InspectorSection: String, CaseIterable {
 
 /// Prepare the photograph, develop the film, then finish the scan.
 enum InspectorTab: String, CaseIterable {
-    case prep = "Prep", lab = "Lab", effects = "Effects", output = "Output"
+    case develop = "Prep", emulsion = "Lab", effects = "Effects", output = "Output"
     /// The tabs Develop shows. Output's settings (size, border, the file) are Print's (`PrintPanel`).
     /// Effects (the chromatic aberration) is part of Emulsion, beside the camera's lens.
-    static let inDevelop: [InspectorTab] = [.prep, .lab]
+    static let inDevelop: [InspectorTab] = [.develop, .emulsion]
     /// As the tabs read. Develop is the light and the colour before the film; Emulsion is the film,
     /// its print and its scan; Effects what is added on top (as QLab's); Output is the file.
     var title: String {
-        switch self { case .prep: "Develop"; case .lab: "Emulsion"; case .effects: "Effects"; case .output: "Output" }
+        switch self { case .develop: "Develop"; case .emulsion: "Emulsion"; case .effects: "Effects"; case .output: "Output" }
     }
 }
 
@@ -852,7 +852,7 @@ extension AdjustmentInspector {
         (model.matchesBrightness != model.autoPlaceNewImages ? 1 : 0) + (model.exposureOffsetModified ? 1 : 0)
             + ["camera.auto_exposure", "camera.auto_exposure_method"].filter(model.isModified).count
     }
-    static func prepCount(_ model: EditorModel) -> Int {
+    static func developCount(_ model: EditorModel) -> Int {
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
@@ -865,7 +865,7 @@ extension AdjustmentInspector {
         }
         return count
     }
-    static func labCount(_ model: EditorModel) -> Int {
+    static func emulsionCount(_ model: EditorModel) -> Int {
         InspectorSection.allCases.map { count($0, model) }.reduce(0, +) + EffectsTab.count(model)
     }
     static func outputTabCount(_ model: EditorModel) -> Int {
@@ -873,8 +873,8 @@ extension AdjustmentInspector {
     }
     static func count(_ tab: InspectorTab, _ model: EditorModel) -> Int {
         switch tab {
-        case .prep: prepCount(model)
-        case .lab: labCount(model)
+        case .develop: developCount(model)
+        case .emulsion: emulsionCount(model)
         case .effects: EffectsTab.count(model)
         case .output: outputTabCount(model)
         }
@@ -898,7 +898,7 @@ struct InspectorTabs: View {
 struct AdjustmentInspector: View {
     let model: EditorModel
     @AppStorage("expandedAdjustments") private var expanded = "Enlarger"
-    @AppStorage("inspectorTab") private var tab = InspectorTab.prep
+    @AppStorage("inspectorTab") private var tab = InspectorTab.develop
     /// View › Panels › All Controls: every control, as the Lab's Advanced
     /// controls switch did. Off, each module shows the few most photographs
     /// need, plus any setting that is off its default.
@@ -922,14 +922,14 @@ struct AdjustmentInspector: View {
                 .padding(.bottom, 10)
             InspectorTabs(model: model, tab: $tab)
                 // Output's settings are in Print now.
-                .onAppear { if tab == .output { tab = .prep } else if tab == .effects { tab = .lab } }
+                .onAppear { if tab == .output { tab = .develop } else if tab == .effects { tab = .emulsion } }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         StockPicker(model: model).padding(.top, 10)
                         switch tab {
-                        case .prep: prep
-                        case .lab: lab
+                        case .develop: prep
+                        case .emulsion: lab
                         case .effects: lab
                         case .output: prep
                         }

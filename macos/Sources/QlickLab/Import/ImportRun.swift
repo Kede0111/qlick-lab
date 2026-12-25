@@ -161,27 +161,27 @@ private final class ImportMailbox: @unchecked Sendable {
 extension ImportSession {
     /// The Archive the import's options name: by its identity first, so a renamed Archive is still found, then by
     /// name. Nil for a name no Archive has yet (the import makes it) and for none.
-    var chosenProject: LabProject? {
-        let projects = model.lab.projects
-        if let id = options.projectID, let project = projects.ordinary.first(where: { $0.id == id }) { return project }
-        let name = options.project.trimmingCharacters(in: .whitespaces)
-        return name.isEmpty ? nil : projects.project(named: name)
+    var chosenArchive: Archive? {
+        let store = model.lab.store
+        if let id = options.archiveID, let archive = store.ordinary.first(where: { $0.id == id }) { return archive }
+        let name = options.archive.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : store.archive(named: name)
     }
 
     /// Chooses an Archive for the import, by identity.
-    func choose(project: LabProject?) {
-        options.project = project?.name ?? ""
-        options.projectID = project?.id
+    func choose(archive: Archive?) {
+        options.archive = archive?.name ?? ""
+        options.archiveID = archive?.id
     }
 
     /// Chooses a new Archive by its name: made when the import starts.
     func chooseNewArchive(named name: String) {
-        options.project = name
-        options.projectID = nil
+        options.archive = name
+        options.archiveID = nil
     }
 
     /// Whether an Archive is set: one that's there, or a new one's name. An import needs one.
-    var hasArchive: Bool { chosenProject != nil || !options.project.trimmingCharacters(in: .whitespaces).isEmpty }
+    var hasArchive: Bool { chosenArchive != nil || !options.archive.trimmingCharacters(in: .whitespaces).isEmpty }
 
     /// The name a new Archive is offered under: the card's or the folder's, and today's date, “M11 · 2026-11-19”.
     var suggestedArchiveName: String {
@@ -191,24 +191,24 @@ extension ImportSession {
         var base = source?.kind == .card ? (source?.volume?.lastPathComponent ?? source?.name ?? "Import") : (source?.name ?? "Import")
         // A camera's own folder says nothing: the card's (or the folder's holding it) name does.
         if base.uppercased() == "DCIM", let parent = source?.root.deletingLastPathComponent().lastPathComponent, !parent.isEmpty, parent != "/" { base = parent }
-        return model.lab.projects.uniqueName("\(base) · \(formatter.string(from: Date()))")
+        return model.lab.store.uniqueName("\(base) · \(formatter.string(from: Date()))")
     }
 
     /// The Box or Roll chosen for the import, while it's still there.
     var chosenHolder: Holder? {
-        guard let holder = options.holder, model.lab.projects.exists(holder), !model.lab.projects.isSmart(holder) else { return nil }
+        guard let holder = options.holder, model.lab.store.exists(holder), !model.lab.store.isSmart(holder) else { return nil }
         return holder
     }
 
     /// The bursts among the photographs imported, each made a stack under its first frame (`Stacking.bursts`).
     private func stackImported(_ photos: [(photo: URL, captured: CaptureTime?, camera: String?)]) {
-        model.lab.projects.stackBursts(photos.map { ($0.photo.labStandardized.path, $0.captured?.seconds, $0.camera) })
+        model.lab.store.stackBursts(photos.map { ($0.photo.labStandardized.path, $0.captured?.seconds, $0.camera) })
     }
 
     /// Puts the imported photographs in the Box or Roll chosen, if any, after those it holds.
     private func fileInHolder(_ photos: [URL], options: ImportOptions) {
-        guard !photos.isEmpty, let holder = options.holder, model.lab.projects.exists(holder), !model.lab.projects.isSmart(holder) else { return }
-        model.lab.projects.addFrames(photos, to: holder)
+        guard !photos.isEmpty, let holder = options.holder, model.lab.store.exists(holder), !model.lab.store.isSmart(holder) else { return }
+        model.lab.store.addFrames(photos, to: holder)
     }
 
     /// Starts the import of what's checked. Nothing happens if something stands in its way (`blocker`).
@@ -302,7 +302,7 @@ extension ImportSession {
         }
     }
 
-    /// A photograph's copy is checked: its marks, its recipe and its words are written, and its folder joins the project.
+    /// A photograph's copy is checked: its marks, its recipe and its words are written, and its folder joins the Archive.
     private func finish(_ items: [ImportJournal.Item], journal: ImportJournal, recipes: [String: EditState], run: ImportRun, counted: Bool = false) async {
         let options = journal.options
         // Each photograph's own white balance comes after, in the background (`ended`): the import doesn't wait.
@@ -323,7 +323,7 @@ extension ImportSession {
                 Task.detached(priority: .utility) { metadata.write(beside: photo) }
             }
         }
-        addRolls(run.folders, options: options)
+        addFolders(run.folders, options: options)
     }
 
     private func flushMarks(_ run: ImportRun) async {
@@ -342,31 +342,31 @@ extension ImportSession {
     /// card typed at the import (film, camera, notes). An import always names an Archive (`blocker`); one started
     /// without (an interrupted import from before 0.4) goes to “To Sort”, so nothing imported is left outside the
     /// library. A folder an Archive's Folder already holds isn't added again: the tree shows it.
-    private func addRolls(_ folders: [URL], options: ImportOptions) {
-        let name = options.project.trimmingCharacters(in: .whitespaces)
+    private func addFolders(_ folders: [URL], options: ImportOptions) {
+        let name = options.archive.trimmingCharacters(in: .whitespaces)
         guard !folders.isEmpty else { return }
-        let projects = model.lab.projects
-        let project: LabProject
-        if let id = options.projectID, let found = projects.archive(id) { project = found }
-        else { project = name.isEmpty ? projects.toSort() : projects.project(named: name) ?? projects.create(named: name) }
+        let store = model.lab.store
+        let archive: Archive
+        if let id = options.archiveID, let found = store.archive(id) { archive = found }
+        else { archive = name.isEmpty ? store.toSort() : store.archive(named: name) ?? store.create(named: name) }
         // Pins the Archive by identity once it's made, so a rename meanwhile doesn't make a second one.
-        if self.options.projectID == nil, self.options.project.trimmingCharacters(in: .whitespaces) == name, !name.isEmpty { self.options.projectID = project.id }
-        let held = project.rolls.map(\.folder)
+        if self.options.archiveID == nil, self.options.archive.trimmingCharacters(in: .whitespaces) == name, !name.isEmpty { self.options.archiveID = archive.id }
+        let held = archive.folders.map(\.folder)
         let new = folders.map(\.labStandardized).filter { folder in
             !held.contains { folder.path == $0 || folder.path.hasPrefix($0 + "/") }
         }
         if !new.isEmpty {
-            projects.sidecars = model.sidecarLookup?.store
-            projects.addRolls(new, to: project.id)
+            store.sidecars = model.sidecarLookup?.store
+            store.addFolders(new, to: archive.id)
         }
         // The film card on the Folders this import made or filled, written into each folder (`Roll.qlickroll`).
-        guard let card = options.card, let current = projects.archive(project.id) else { return }
+        guard let card = options.card, let current = store.archive(archive.id) else { return }
         for folder in folders.map(\.labStandardized) {
-            guard let roll = current.rolls.first(where: { $0.folder == folder.path }) else { continue }
-            projects.updateRoll(roll.id, in: project.id) { roll in
-                if !card.film.isEmpty { roll.film = card.film }
-                if !card.camera.isEmpty { roll.camera = card.camera }
-                if !card.notes.isEmpty { roll.notes = card.notes }
+            guard let entry = current.folders.first(where: { $0.folder == folder.path }) else { continue }
+            store.updateFolder(entry.id, in: archive.id) { entry in
+                if !card.film.isEmpty { entry.film = card.film }
+                if !card.camera.isEmpty { entry.camera = card.camera }
+                if !card.notes.isEmpty { entry.notes = card.notes }
             }
         }
     }
@@ -438,7 +438,7 @@ extension ImportSession {
         if journal.options.balanceEach { model.labBalanceImported(run.developed.filter { !run.recipeBalanced.contains($0) }) }
         // The folder open meanwhile shows what arrived; the previews follow by themselves.
         model.library.refreshNow()
-        model.lab.projects.countAll()
+        model.lab.store.countAll()
         importedNow()
         if journal.options.ejectAfter, journal.remaining == 0, journal.failures.isEmpty, let volume = source?.volume {
             run.ejected = (try? NSWorkspace.shared.unmountAndEjectDevice(at: volume)) != nil
@@ -456,7 +456,7 @@ extension ImportSession {
     /// Leaves the finished import's account and goes back to the source.
     func dismissRun() { if run?.finished == true { run = nil } }
 
-    /// Add in Place: nothing is copied. Each folder becomes a roll of the project, and the marks, recipes and words
+    /// Add in Place: nothing is copied. Each folder becomes a Folder of the Archive, and the marks, recipes and words
     /// chosen here are written beside the photographs where they lie, a few at a time, with the progress in sight.
     private func addInPlace(_ frames: [ImportFrame], marks: [URL: ImportMarks]) {
         let run = ImportRun(adding: frames.map(\.id), sourceName: source?.name ?? "")
@@ -467,12 +467,12 @@ extension ImportSession {
         // Only what's checked joins the lab. The Folder is the disk's folder, so the photographs left
         // unchecked in it are kept out of every listing (as Remove from Qlick Lab does; Restore Removed Photos brings
         // them back). Those the lab showed before stay as they were; those checked now come in, even if removed once.
-        let projects = model.lab.projects
+        let store = model.lab.store
         let taken = frames.flatMap { ImportPlan.files(of: $0, options.pairs).map(\.url) }
         let within = root.map { [$0] } ?? Array(Set(frames.map { $0.file.url.deletingLastPathComponent() }))
-        let left = Self.leftOut(of: self.frames, taken: taken, within: within) { projects.holds($0) }
+        let left = Self.leftOut(of: self.frames, taken: taken, within: within) { store.holds($0) }
         let takenPaths = Set(taken.map { $0.labStandardized.path })
-        projects.replaceRemoved(projects.removed.subtracting(takenPaths).union(left.map { $0.labStandardized.path }))
+        store.replaceRemoved(store.removed.subtracting(takenPaths).union(left.map { $0.labStandardized.path }))
         activity = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled, .userInitiated], reason: "Adding photographs")
         adding = Task { [weak self] in
             guard let self else { return }
@@ -522,7 +522,7 @@ extension ImportSession {
                     run.added(frame.id, failure: failure)
                 }
                 // The Archive is there, and grows, while the photographs are taken in.
-                if let root { addRolls([root], options: options) } else { addRolls(run.folders, options: options) }
+                if let root { addFolders([root], options: options) } else { addFolders(run.folders, options: options) }
                 await Task.yield()
             }
             // Written in the background: the lab shows what's queued, so the photographs can be worked on now.
@@ -540,7 +540,7 @@ extension ImportSession {
             run.finish(stopped: Task.isCancelled)
             model.library.refreshNow()
             model.library.reload(added)
-            model.lab.projects.countAll()
+            model.lab.store.countAll()
             importedNow()
             if NSApp?.isActive == false { NSApp.requestUserAttention(.informationalRequest) }
         }
@@ -549,11 +549,11 @@ extension ImportSession {
     /// Opens what the import brought in on its contact sheet.
     func openImported() {
         guard let run, let first = run.folders.first else { return }
-        let projects = model.lab.projects
+        let store = model.lab.store
         if let holder = chosenHolder {
             model.lab.open(holder.view)
-        } else if run.folders.count > 1, let project = chosenProject ?? projects.project(named: options.project.trimmingCharacters(in: .whitespaces)) {
-            model.lab.openWhole(project)
+        } else if run.folders.count > 1, let archive = chosenArchive ?? store.archive(named: options.archive.trimmingCharacters(in: .whitespaces)) {
+            model.lab.openWhole(archive)
         } else {
             model.lab.open(folder: first)
         }

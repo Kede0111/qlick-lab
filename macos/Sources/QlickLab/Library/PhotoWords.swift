@@ -133,12 +133,12 @@ struct LabelDot: View {
     }
 }
 
-extension ProjectStore {
+extension CatalogStore {
     /// Every keyword of the catalogue's Archives, with how many photographs carry it, most used first. Spellings that
     /// differ only in letter case count as one, under the first met.
     func keywordCounts() -> [(word: String, count: Int)] {
         var counts: [String: (word: String, count: Int)] = [:]
-        for archive in projects {
+        for archive in archives {
             for root in roots(of: archive) {
                 guard let stats = stats[folder(root.path, in: archive).id] else { continue }
                 for (word, count) in stats.keywords {
@@ -153,7 +153,7 @@ extension ProjectStore {
     /// Counts again the Archives' Folders holding `photos`: after their keywords changed.
     func recount(holding photos: [URL]) {
         let paths = Set(photos.map { $0.photoFile.labStandardized.path })
-        for archive in projects {
+        for archive in archives {
             for root in roots(of: archive) where paths.contains(where: { $0.hasPrefix(root.labStandardized.path + "/") }) {
                 count(folder(root.path, in: archive))
             }

@@ -75,7 +75,7 @@ import Observation
 
     private func sync() {
         if single { _ = model.sourceItem } else { _ = lab.frames }
-        _ = lab.projects.annotations
+        _ = lab.store.annotations
         _ = desk.tool
         _ = desk.selected
         _ = desk.coming
@@ -98,11 +98,11 @@ import Observation
     }
 
     private func readMarks() {
-        marks = lab.projects.annotations.isEmpty ? Array(repeating: [], count: files.count) : files.map { lab.projects.annotations(on: $0) }
+        marks = lab.store.annotations.isEmpty ? Array(repeating: [], count: files.count) : files.map { lab.store.annotations(on: $0) }
     }
 
     /// Whether what's drawn on any of these photographs is in view here.
-    func shows(_ keys: some Collection<String>) -> Bool { files.contains { keys.contains(ProjectStore.annotationKey($0)) } }
+    func shows(_ keys: some Collection<String>) -> Bool { files.contains { keys.contains(CatalogStore.annotationKey($0)) } }
 
     /// Changes the drawings, there at once for whatever the hand does next.
     private func change(_ name: String, _ changes: [String: [SheetMark]]) {
@@ -651,8 +651,8 @@ import Observation
 
     // MARK: Changes
 
-    private func key(_ frame: Int) -> String { ProjectStore.annotationKey(files[frame]) }
-    private func drawn(_ frame: Int) -> [SheetMark] { lab.projects.annotations(on: files[frame]) }
+    private func key(_ frame: Int) -> String { CatalogStore.annotationKey(files[frame]) }
+    private func drawn(_ frame: Int) -> [SheetMark] { lab.store.annotations(on: files[frame]) }
 
     /// New drawings, on their frames; `drawn`, each draws itself; `moving`, each goes to the frame it lies on.
     private func add(_ new: [Held], name: String, drawn drawsItself: Bool = false, moving: Bool = false) {

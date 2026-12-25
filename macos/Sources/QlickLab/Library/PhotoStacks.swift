@@ -77,7 +77,7 @@ enum Stacking {
     }
 }
 
-extension ProjectStore {
+extension CatalogStore {
     /// The stack holding `path`, if any.
     func stack(holding path: String) -> PhotoStack? { stackIndex[ManualOrder.canonical(path)].map { stacks[$0] } }
 
@@ -137,7 +137,7 @@ extension ProjectStore {
 extension LabState {
     /// The photographs shown, each closed stack down to the one standing for it (`Stacking.collapsed`).
     func stacked(_ items: [PhotoFile]) -> [PhotoFile] {
-        let stacks = projects.stacks
+        let stacks = store.stacks
         guard !stacks.isEmpty else { return items }
         let paths = items.map { $0.url.photoFile.labStandardized.path }
         let kept = Set(Stacking.collapsed(paths, stacks: stacks))
@@ -153,14 +153,14 @@ extension LabState {
 
     /// Whether the photographs selected hold a stack, and whether it's open.
     var selectionStack: PhotoStack? {
-        stackTargets.lazy.compactMap { self.projects.stack(holding: $0.labStandardized.path) }.first
+        stackTargets.lazy.compactMap { self.store.stack(holding: $0.labStandardized.path) }.first
     }
 
     /// Library › Stacks › Stack (⌘G): the photographs selected become one stack, the first shown on top, closed.
     func stackSelection() {
         let targets = stackTargets
         guard targets.count >= 2 else { return note("Not Stacked", "select two photographs or more") }
-        if undoable("Stack \(Self.title(targets.count))", { projects.makeStack(targets) != nil }) {
+        if undoable("Stack \(Self.title(targets.count))", { store.makeStack(targets) != nil }) {
             // The stack stands for its photographs by its top: that's the one selected now.
             selectShown(targets[0].labStandardized.path)
             note("Stacked", "\(photographs(targets.count)), under the first")
@@ -171,7 +171,7 @@ extension LabState {
     func unstackSelection() {
         let targets = stackTargets
         guard let stack = selectionStack else { return note("Not Unstacked", "no stack is selected") }
-        if undoable("Unstack", { projects.unstack(targets); return true }) {
+        if undoable("Unstack", { store.unstack(targets); return true }) {
             note("Unstacked", photographs(stack.frames.count))
         }
     }
@@ -180,7 +180,7 @@ extension LabState {
     func toggleStackOpen() {
         let targets = stackTargets
         guard let stack = selectionStack else { return }
-        undoable(stack.open ? "Close Stack" : "Open Stack") { projects.setStacksOpen(!stack.open, holding: targets); return true }
+        undoable(stack.open ? "Close Stack" : "Open Stack") { store.setStacksOpen(!stack.open, holding: targets); return true }
         // Closed, the stack stands for itself by its top: that's the photograph selected.
         if stack.open, let top = stack.frames.first { selectShown(top) }
     }
@@ -204,7 +204,7 @@ extension LabState {
             }.value
             guard let self else { return }
             var made = 0
-            undoable("Stack Bursts") { made = self.projects.stackBursts(facts); return made > 0 }
+            undoable("Stack Bursts") { made = self.store.stackBursts(facts); return made > 0 }
             note(made == 0 ? "No Burst" : "Stacked", made == 0 ? "no photographs here were taken under 2 s apart" : "\(made) \(made == 1 ? "burst" : "bursts")")
         }
     }

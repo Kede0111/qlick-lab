@@ -13,7 +13,7 @@ struct PhotoMarks: View {
     /// The file's name: it seeds the reject's cross and the stars, so
     /// each is drawn a little differently, and the same way every time.
     let name: String
-    /// The stack it stands for or tops (`ProjectStore.stackBadge`): how many, and whether it's open.
+    /// The stack it stands for or tops (`CatalogStore.stackBadge`): how many, and whether it's open.
     var stack: (count: Int, open: Bool)? = nil
 
     var body: some View {

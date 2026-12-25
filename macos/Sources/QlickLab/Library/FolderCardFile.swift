@@ -1,10 +1,10 @@
 // Qlick Lab — GPL-3.0-only.
 import Foundation
 
-/// A roll's card, in the roll's own folder: `Roll.qlickroll`, top-level key `qlick` like the sidecars. It holds what a
-/// folder can't say (the roll's name, the film loaded, the camera, notes), so they go with the folder when it's
+/// A Folder's card, in the folder itself: `Roll.qlickroll`, top-level key `qlick` like the sidecars. It holds what a
+/// folder can't say (the Folder's name, the film loaded, the camera, notes), so they go with the folder when it's
 /// copied, moved, or opened in another catalogue or on another Mac. The catalogue keeps a copy for its lists.
-struct RollCardFile: Equatable, Sendable {
+struct FolderCardFile: Equatable, Sendable {
     static let fileName = "Roll.qlickroll"
     static let schema = 1
 
@@ -17,25 +17,25 @@ struct RollCardFile: Equatable, Sendable {
         self.name = name; self.film = film; self.camera = camera; self.notes = notes
     }
 
-    init(_ roll: LabRoll) { self.init(name: roll.name, film: roll.film, camera: roll.camera, notes: roll.notes) }
+    init(_ entry: ArchiveFolder) { self.init(name: entry.name, film: entry.film, camera: entry.camera, notes: entry.notes) }
 
     /// Nothing worth a card: no film, camera or notes (the name alone is the folder's).
     var isBlank: Bool { film.isEmpty && camera.isEmpty && notes.isEmpty }
 
-    func apply(to roll: inout LabRoll) {
-        if !name.trimmingCharacters(in: .whitespaces).isEmpty { roll.name = name }
-        roll.film = film; roll.camera = camera; roll.notes = notes
+    func apply(to entry: inout ArchiveFolder) {
+        if !name.trimmingCharacters(in: .whitespaces).isEmpty { entry.name = name }
+        entry.film = film; entry.camera = camera; entry.notes = notes
     }
 
     static func file(in folder: URL) -> URL { folder.appendingPathComponent(fileName) }
 
     /// The card in `folder`, if there's one this version can read.
-    static func read(in folder: URL) -> RollCardFile? {
+    static func read(in folder: URL) -> FolderCardFile? {
         guard let data = try? Data(contentsOf: file(in: folder)),
               let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let qlick = root["qlick"] as? [String: Any], (qlick["schema"] as? Int ?? 1) <= schema,
               let roll = qlick["roll"] as? [String: Any] else { return nil }
-        return RollCardFile(name: roll["name"] as? String ?? "", film: roll["film"] as? String ?? "",
+        return FolderCardFile(name: roll["name"] as? String ?? "", film: roll["film"] as? String ?? "",
                         camera: roll["camera"] as? String ?? "", notes: roll["notes"] as? String ?? "")
     }
 

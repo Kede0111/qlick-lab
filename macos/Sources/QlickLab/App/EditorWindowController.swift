@@ -167,7 +167,7 @@ final class EdgeSplitView: NSSplitView {
         noteHeight()
 
         model.undoManager = window.undoManager
-        // The trail's earlier words lead back: the project whole, the roll on its sheet.
+        // The trail's earlier words lead back: the Archive whole, the Folder on its sheet.
         editorFrame.band.onCrumb = { [weak model] index in
             guard let lab = model?.lab else { return }
             let crumbs = lab.crumbs

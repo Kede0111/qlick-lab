@@ -138,7 +138,7 @@ struct BackgroundTask: Identifiable {
 
     /// Whether the room open has the work in its own bar (`BackgroundActivity`): the sidebar then leaves it there.
     static func inTheBar(_ model: EditorModel) -> Bool {
-        guard model.lab.projects.isOpen else { return false }
+        guard model.lab.store.isOpen else { return false }
         switch model.lab.workspace {
         case .contactSheet, .compare: return true
         case .develop: return model.mode == .grid || (model.lab.toolbarVisible && !model.imageOnly)

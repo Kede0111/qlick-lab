@@ -25,7 +25,7 @@ struct ImportWorkspace: View {
             } else {
                 HStack(spacing: 0) {
                     // Nothing chosen yet: the sources are the question, and the panel can wait.
-                    if !narrow || session.source == nil { ImportSources(session: session, projects: model.lab.projects)
+                    if !narrow || session.source == nil { ImportSources(session: session, store: model.lab.store)
                         .frame(width: 208)
                         .background(Color(white: 0.045))
                         .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.06)).frame(width: 1) } }
@@ -58,7 +58,7 @@ struct ImportWorkspace: View {
 
 private struct ImportSources: View {
     let session: ImportSession
-    let projects: ProjectStore
+    let store: CatalogStore
     @State private var dropping = false
 
     var body: some View {
@@ -139,10 +139,10 @@ private struct ImportSources: View {
 
     /// The Folders on top of the Archives most recently added to, newest first, those on a disk not connected left out.
     private var recentPlaces: [(folder: URL, archive: String)] {
-        let archives = projects.projects.sorted { ($0.rolls.map(\.addedAt).max() ?? $0.createdAt) > ($1.rolls.map(\.addedAt).max() ?? $1.createdAt) }
+        let archives = store.archives.sorted { ($0.folders.map(\.addedAt).max() ?? $0.createdAt) > ($1.folders.map(\.addedAt).max() ?? $1.createdAt) }
         var places: [(folder: URL, archive: String)] = []
         for archive in archives.prefix(6) {
-            for root in projects.roots(of: archive) where !places.contains(where: { $0.folder == root }) && FileManager.default.fileExists(atPath: root.path) {
+            for root in store.roots(of: archive) where !places.contains(where: { $0.folder == root }) && FileManager.default.fileExists(atPath: root.path) {
                 places.append((root, archive.name))
             }
         }
@@ -204,7 +204,7 @@ private struct ImportToolbar: View {
         .background(Color(white: 0.04))
         .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.06)).frame(height: 1) }
         .popover(isPresented: $choosing, attachmentAnchor: .point(.bottomLeading), arrowEdge: .bottom) {
-            ImportSources(session: model.lab.importer, projects: model.lab.projects).frame(width: 230, height: 360).environment(\.colorScheme, .dark)
+            ImportSources(session: model.lab.importer, store: model.lab.store).frame(width: 230, height: 360).environment(\.colorScheme, .dark)
         }
         .onChange(of: model.lab.importer.source) { choosing = false }
     }

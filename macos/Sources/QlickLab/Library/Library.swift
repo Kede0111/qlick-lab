@@ -431,7 +431,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         return PhotoFolder.isList(directory) ? "These photographs couldn’t be read." : "This folder couldn’t be read."
     }
 
-    /// No folder open any more (its project was removed from the catalogue).
+    /// No folder open any more (its Archive was removed from the catalogue).
     func close() {
         directory = nil
         files = []; sidecarFiles = [:]; duplicates = [:]; summaries = [:]; looks = [:]
@@ -459,7 +459,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         let (requests, continuation) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
         rescans[id] = continuation
         // Armed before the first listing, so arrivals during it aren't missed.
-        // A list (a whole project, a selection) follows each of its folders.
+        // A list (a whole Archive, a Box) follows each of its folders.
         // A folder on a disk that doesn't answer isn't followed (`VolumeReach`).
         // Made off the main thread: a stream asks the disk for each folder's real path.
         let folders = PhotoFolder.folders(of: directory)

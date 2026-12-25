@@ -60,7 +60,7 @@ final class ImportOptionsTests: XCTestCase {
         // Saved Settings and journals written before 0.4 have none of its keys.
         let old = #"{"mode":"copy","folders":"{yyyy}","rename":"","job":"","sequenceStart":1,"clockOffset":0,"dayStart":0,"pairs":"both","skipDuplicates":true,"skipRejected":true,"verify":true,"ejectAfter":false,"keywords":"","creator":"","copyright":"","caption":"","project":"Leica","balanceEach":false}"#
         let options = try JSONDecoder().decode(ImportOptions.self, from: Data(old.utf8))
-        XCTAssertEqual(options.project, "Leica")
+        XCTAssertEqual(options.archive, "Leica")
         XCTAssertNil(options.holder)
         XCTAssertNil(options.card)
         let marks = try JSONDecoder().decode(ImportMarks.self, from: Data(#"{"rating":2,"rotation":0}"#.utf8))
@@ -95,14 +95,14 @@ final class ImportOptionsTests: XCTestCase {
         let box = UUID(), roll = UUID()
         options.boxID = box
         XCTAssertEqual(options.holder, .box(box))
-        options.boxRollID = roll
+        options.rollID = roll
         XCTAssertEqual(options.holder, .roll(roll, box: box))
         XCTAssertEqual(Holder.roll(roll, box: box).view, .roll(roll, box: box))
         options.film = "  "
         XCTAssertNil(options.card, "nothing typed, no card")
         options.film = "Portra 400"
         options.notes = "Rue de Rivoli"
-        XCTAssertEqual(options.card, RollCardFile(film: "Portra 400", notes: "Rue de Rivoli"))
+        XCTAssertEqual(options.card, FolderCardFile(film: "Portra 400", notes: "Rue de Rivoli"))
         var marks = ImportMarks()
         marks.label = "red"
         XCTAssertFalse(marks.isEmpty, "a label alone is written")

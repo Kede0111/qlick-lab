@@ -212,7 +212,7 @@ extension EditorModel {
         }
     }
 
-    /// A Roll's look (`BoxRoll.look`) on photographs: its film, or its recipe.
+    /// A Roll's look (`Roll.look`) on photographs: its film, or its recipe.
     func labApplyLook(_ look: String, to items: [URL]) {
         if look.hasPrefix("film:") { labApplyFilm(String(look.dropFirst(5)), to: items) }
         else if look.hasPrefix("recipe:"), let preset = presets.first(where: { $0.name == String(look.dropFirst(7)) }) { labApply(preset, to: items) }

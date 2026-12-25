@@ -28,7 +28,7 @@ extension LabState {
     func locateFolder(_ path: String, at new: String, archive: UUID) {
         guard new != path else { return }
         let name = (path as NSString).lastPathComponent
-        let known = projects.knownPhotographs(under: path, also: catalog.order)
+        let known = store.knownPhotographs(under: path, also: catalog.order)
         Task { [weak self] in
             // Looked for off the main thread, with a limit: the new place may be a disk that answers slowly.
             let relative = Array(known.map { String($0.dropFirst(path.count)) }.prefix(2000))
@@ -48,11 +48,11 @@ extension LabState {
                 default: return
                 }
             }
-            self.undoable("Locate Folder") { self.projects.relocate(from: path, to: new); return true }
+            self.undoable("Locate Folder") { self.store.relocate(from: path, to: new); return true }
             self.catalog.refresh()
             // The folder open on the sheet follows.
             if let open = self.model.library.directory?.labStandardized.path, open == path || open.hasPrefix(path + "/") {
-                self.open(folder: URL(fileURLWithPath: ProjectStore.moved(open, from: path, to: new), isDirectory: true))
+                self.open(folder: URL(fileURLWithPath: CatalogStore.moved(open, from: path, to: new), isDirectory: true))
             }
             if !relative.isEmpty && found < relative.count {
                 self.model.tell(AppAlert(

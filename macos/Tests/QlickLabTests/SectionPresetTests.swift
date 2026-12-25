@@ -73,9 +73,9 @@ import XCTest
         // Colourless grain and no film are edits, counted on the Lab tab.
         model.set(GrainSimpleRows.monochrome, .bool(true))
         model.set(EditorModel.noFilmPath, .bool(true))
-        let titles = InspectorEdits.edits(.lab, model).map(\.title)
+        let titles = InspectorEdits.edits(.emulsion, model).map(\.title)
         XCTAssertTrue(titles.contains("No film") && titles.contains("Grain · Monochrome"), "\(titles)")
-        XCTAssertEqual(InspectorEdits.count(.film, model), InspectorEdits.edits(.lab, model).filter { ["No film", "Grain · Monochrome", "Film development"].contains($0.title) }.count)
+        XCTAssertEqual(InspectorEdits.count(.film, model), InspectorEdits.edits(.emulsion, model).filter { ["No film", "Grain · Monochrome", "Film development"].contains($0.title) }.count)
         // Show mask is the app's, not the edit's.
         let before = model.state
         model.halationMask = true

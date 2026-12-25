@@ -2,7 +2,7 @@
 import XCTest
 @testable import QlickLab
 
-/// The lab's own pieces: the sheet's geometry, the pencil, projects, keys, pages, comparison, search.
+/// The lab's own pieces: the sheet's geometry, the pencil, Archives, keys, pages, comparison, search.
 final class ContactSheetLayoutTests: XCTestCase {
     func testColumnsFollowTheWidthAndEveryFrameHasItsPlace() {
         let layout = ContactSheetLayout(style: .classic, count: 38, width: 1200, frameWidth: 168, header: 52)
@@ -237,7 +237,7 @@ final class GreasePencilTests: XCTestCase {
     }
 }
 
-@MainActor final class ProjectStoreTests: XCTestCase {
+@MainActor final class CatalogStoreTests: XCTestCase {
     private var root: URL!
 
     override func setUp() async throws {
@@ -254,88 +254,88 @@ final class GreasePencilTests: XCTestCase {
     }
 
     func testImportsWithoutAnArchiveGoToSortAndFoldersMoveWithTheirCard() throws {
-        let store = ProjectStore(directory: root.appendingPathComponent("projects"))
+        let store = CatalogStore(directory: root.appendingPathComponent("projects"))
         let trip = store.create(named: "Trip")
         let box = store.toSort()
         XCTAssertEqual(box.name, "To Sort")
         XCTAssertEqual(store.toSort().id, box.id, "one To Sort per catalogue")
 
         let folder = try roll("Card 1", photographs: 2)
-        store.addRolls([folder], to: box.id)
-        store.updateRoll(store.archive(box.id)!.rolls[0].id, in: box.id) { $0.film = "Tri-X" }
-        store.moveRoll(store.archive(box.id)!.rolls[0].id, from: box.id, to: trip.id)
-        XCTAssertTrue(store.archive(box.id)!.rolls.isEmpty)
+        store.addFolders([folder], to: box.id)
+        store.updateFolder(store.archive(box.id)!.folders[0].id, in: box.id) { $0.film = "Tri-X" }
+        store.moveFolder(store.archive(box.id)!.folders[0].id, from: box.id, to: trip.id)
+        XCTAssertTrue(store.archive(box.id)!.folders.isEmpty)
 
-        let again = ProjectStore(directory: root.appendingPathComponent("projects"))
-        XCTAssertEqual(again.project(named: "Trip")?.rolls.map(\.film), ["Tri-X"])
+        let again = CatalogStore(directory: root.appendingPathComponent("projects"))
+        XCTAssertEqual(again.archive(named: "Trip")?.folders.map(\.film), ["Tri-X"])
     }
 
-    func testAProjectSavedBeforeArrivalsReadsAsAnOrdinaryProject() throws {
+    func testAnArchiveSavedBeforeArrivalsReadsAsAnOrdinaryOne() throws {
         let directory = root.appendingPathComponent("projects")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let id = UUID()
         try Data("""
         {"schema":1,"id":"\(id.uuidString)","name":"Old","notes":"","createdAt":"2026-01-01T00:00:00Z","rolls":[],"archived":false}
         """.utf8).write(to: directory.appendingPathComponent(id.uuidString + ".json"))
-        let store = ProjectStore(directory: directory)
-        XCTAssertEqual(store.projects.map(\.name), ["Old"])
+        let store = CatalogStore(directory: directory)
+        XCTAssertEqual(store.archives.map(\.name), ["Old"])
     }
 
-    func testAProjectKeepsItsRollsBetweenLaunchesAndNeverTouchesTheFiles() throws {
-        let store = ProjectStore(directory: root.appendingPathComponent("projects"))
-        let project = store.create(named: "Provence 2026")
+    func testAnArchiveKeepsItsFoldersBetweenLaunchesAndNeverTouchesTheFiles() throws {
+        let store = CatalogStore(directory: root.appendingPathComponent("projects"))
+        let archive = store.create(named: "Provence 2026")
         let folder = try roll("Marseille", photographs: 3)
-        XCTAssertEqual(store.addRolls([folder], to: project.id).map(\.name), ["Marseille"])
+        XCTAssertEqual(store.addFolders([folder], to: archive.id).map(\.name), ["Marseille"])
         // The same folder twice is one roll.
-        XCTAssertTrue(store.addRolls([folder], to: project.id).isEmpty)
-        store.updateRoll(store.projects[0].rolls[0].id, in: project.id) { $0.film = "Portra 400"; $0.notes = "Vieux-Port" }
+        XCTAssertTrue(store.addFolders([folder], to: archive.id).isEmpty)
+        store.updateFolder(store.archives[0].folders[0].id, in: archive.id) { $0.film = "Portra 400"; $0.notes = "Vieux-Port" }
 
-        let again = ProjectStore(directory: root.appendingPathComponent("projects"))
-        XCTAssertEqual(again.projects.map(\.name), ["Provence 2026"])
-        XCTAssertEqual(again.projects[0].rolls.map(\.film), ["Portra 400"])
-        XCTAssertEqual(again.find(folder: folder)?.roll.notes, "Vieux-Port")
+        let again = CatalogStore(directory: root.appendingPathComponent("projects"))
+        XCTAssertEqual(again.archives.map(\.name), ["Provence 2026"])
+        XCTAssertEqual(again.archives[0].folders.map(\.film), ["Portra 400"])
+        XCTAssertEqual(again.find(folder: folder)?.entry.notes, "Vieux-Port")
 
-        again.removeRoll(again.projects[0].rolls[0].id, from: project.id)
-        again.remove(project.id)
-        XCTAssertTrue(ProjectStore(directory: root.appendingPathComponent("projects")).projects.isEmpty)
-        // Forgetting a roll and a project leaves every photograph where it was.
+        again.removeFolder(again.archives[0].folders[0].id, from: archive.id)
+        again.remove(archive.id)
+        XCTAssertTrue(CatalogStore(directory: root.appendingPathComponent("projects")).archives.isEmpty)
+        // Forgetting a Folder and an Archive leaves every photograph where it was.
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 3)
     }
 
     func testAFolderOfFoldersIsAddedWholeWhenPhotographsLieDeepInIt() throws {
         let a = try roll("Séance/Jour 1/Matin/Carte", photographs: 2)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("photos/Vide/Rien"), withIntermediateDirectories: true)
-        XCTAssertTrue(ProjectStore.holdsPhotographs(root.appendingPathComponent("photos/Séance")))
-        XCTAssertTrue(ProjectStore.holdsPhotographs(a))
-        XCTAssertFalse(ProjectStore.holdsPhotographs(root.appendingPathComponent("photos/Vide")))
-        XCTAssertFalse(ProjectStore.holdsPhotographs(root.appendingPathComponent("nowhere")))
-        let store = ProjectStore(directory: root.appendingPathComponent("projects"))
+        XCTAssertTrue(CatalogStore.holdsPhotographs(root.appendingPathComponent("photos/Séance")))
+        XCTAssertTrue(CatalogStore.holdsPhotographs(a))
+        XCTAssertFalse(CatalogStore.holdsPhotographs(root.appendingPathComponent("photos/Vide")))
+        XCTAssertFalse(CatalogStore.holdsPhotographs(root.appendingPathComponent("nowhere")))
+        let store = CatalogStore(directory: root.appendingPathComponent("projects"))
         let archive = store.create(named: "Séances")
-        XCTAssertEqual(store.addRolls([root.appendingPathComponent("photos/Séance"), root.appendingPathComponent("photos/Vide")], to: archive.id).map(\.name), ["Séance"],
+        XCTAssertEqual(store.addFolders([root.appendingPathComponent("photos/Séance"), root.appendingPathComponent("photos/Vide")], to: archive.id).map(\.name), ["Séance"],
                        "the folder itself, not one per folder of photographs; an empty one is left out")
-        let stats = ProjectStore.stats(of: root.appendingPathComponent("photos/Séance"), store: nil)
+        let stats = CatalogStore.stats(of: root.appendingPathComponent("photos/Séance"), store: nil)
         XCTAssertEqual(stats.total, 2, "counted with the folders under it")
         XCTAssertEqual(stats.names.first, "Jour 1/Matin/Carte/IMG_0000.jpg")
     }
 
     func testNamesStayUniqueAndCountsComeFromTheFolder() throws {
-        let store = ProjectStore(directory: root.appendingPathComponent("projects"))
+        let store = CatalogStore(directory: root.appendingPathComponent("projects"))
         store.create(named: "Rouleau")
         XCTAssertEqual(store.create(named: "rouleau").name, "rouleau 2")
         XCTAssertEqual(store.create(named: "  ").name, "New Archive")
-        let stats = ProjectStore.stats(of: try roll("Compte", photographs: 5), store: nil)
+        let stats = CatalogStore.stats(of: try roll("Compte", photographs: 5), store: nil)
         XCTAssertEqual(stats.total, 5)
         XCTAssertEqual(stats.names.first, "IMG_0000.jpg")
         XCTAssertEqual(stats.unmarked, 5)
-        XCTAssertTrue(ProjectStore.stats(of: root.appendingPathComponent("gone"), store: nil).missing)
+        XCTAssertTrue(CatalogStore.stats(of: root.appendingPathComponent("gone"), store: nil).missing)
     }
 
-    func testAProjectFromANewerLabIsLeftAlone() throws {
+    func testAnArchiveFromANewerLabIsLeftAlone() throws {
         let directory = root.appendingPathComponent("projects")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let newer = #"{"schema": 99, "id": "\#(UUID().uuidString)", "name": "Futur", "notes": "", "createdAt": "2030-01-01T00:00:00Z", "rolls": [], "archived": false}"#
         try Data(newer.utf8).write(to: directory.appendingPathComponent("futur.json"))
-        XCTAssertTrue(ProjectStore(directory: directory).projects.isEmpty)
+        XCTAssertTrue(CatalogStore(directory: directory).archives.isEmpty)
         XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("futur.json").path))
     }
 }
@@ -474,20 +474,20 @@ final class CompareGeometryTests: XCTestCase {
 
 final class LibrarySearchTests: XCTestCase {
     func testARollIsFoundByItsWordsItsDevelopmentsFilmAndItsFiles() {
-        let marseille = LabRoll(name: "Marseille", folder: "/photos/marseille", film: "Portra 400", camera: "Leica M6")
-        let prague = LabRoll(name: "Prague", folder: "/photos/prague")
-        let project = LabProject(name: "Voyages 2026", notes: "", rolls: [marseille, prague])
-        let stats = [prague.id: RollStats(total: 2, films: ["ilford_hp5_plus": 2], names: ["L1005201.DNG", "L1005202.DNG"])]
+        let marseille = ArchiveFolder(name: "Marseille", folder: "/photos/marseille", film: "Portra 400", camera: "Leica M6")
+        let prague = ArchiveFolder(name: "Prague", folder: "/photos/prague")
+        let archive = Archive(name: "Voyages 2026", notes: "", folders: [marseille, prague])
+        let stats = [prague.id: FolderStats(total: 2, films: ["ilford_hp5_plus": 2], names: ["L1005201.DNG", "L1005202.DNG"])]
         let stocks = [Stock(.object(["id": .string("ilford_hp5_plus"), "name": .string("Ilford HP5 Plus"), "bw": .bool(true)]))]
-        func rolls(_ query: String) -> [String] { LibrarySearch.results(query, projects: [project], stats: stats, stocks: stocks).flatMap { $0.rolls.map(\.name) } }
-        XCTAssertEqual(rolls(""), ["Marseille", "Prague"])
-        XCTAssertEqual(rolls("portra"), ["Marseille"])
-        XCTAssertEqual(rolls("leica marseille"), ["Marseille"])
-        XCTAssertEqual(rolls("voyages"), ["Marseille", "Prague"])
-        XCTAssertEqual(rolls("hp5"), ["Prague"])
-        XCTAssertEqual(rolls("L1005202"), ["Prague"])
-        XCTAssertEqual(rolls("velvia"), [])
-        let found = LibrarySearch.results("hp5", projects: [project], stats: stats, stocks: stocks)
+        func folders(_ query: String) -> [String] { LibrarySearch.results(query, archives: [archive], stats: stats, stocks: stocks).flatMap { $0.entries.map(\.name) } }
+        XCTAssertEqual(folders(""), ["Marseille", "Prague"])
+        XCTAssertEqual(folders("portra"), ["Marseille"])
+        XCTAssertEqual(folders("leica marseille"), ["Marseille"])
+        XCTAssertEqual(folders("voyages"), ["Marseille", "Prague"])
+        XCTAssertEqual(folders("hp5"), ["Prague"])
+        XCTAssertEqual(folders("L1005202"), ["Prague"])
+        XCTAssertEqual(folders("velvia"), [])
+        let found = LibrarySearch.results("hp5", archives: [archive], stats: stats, stocks: stocks)
         XCTAssertEqual(found.first?.reasons[prague.id], "2 frames developed on Ilford HP5 Plus")
     }
 }

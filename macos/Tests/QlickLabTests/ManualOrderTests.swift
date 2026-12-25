@@ -45,13 +45,13 @@ import XCTest
     }
 
     func testAnOrderByHandIsKeptInTheCatalogue() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let box = try XCTUnwrap(store.createBox(named: "Trip", frames: ["a", "b", "c"].map(photo)))
         let roll = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: ["d", "e"].map(photo)))
         let paths = store.frames(of: .box(box.id))
         store.setOrder([paths[3], paths[0], paths[4], paths[1], paths[2]], of: .box(box.id))
         store.setOrder(store.frames(of: .roll(roll.id, box: box.id)).reversed(), of: .roll(roll.id, box: box.id))
-        let again = ProjectStore(directory: catalogue)
+        let again = CatalogStore(directory: catalogue)
         XCTAssertEqual(again.frames(of: .box(box.id)).map { ($0 as NSString).lastPathComponent }, ["d", "a", "e", "b", "c"],
                        "the Box's order holds what's in its Rolls, as it shows them")
         XCTAssertEqual(again.frames(of: .roll(roll.id, box: box.id)).map { ($0 as NSString).lastPathComponent }, ["e", "d"])
@@ -72,7 +72,7 @@ import XCTest
     }
 
     func testStacksAreKeptAndUndone() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let before = store.snapshot
         let stack = try XCTUnwrap(store.makeStack(["a", "b", "c"].map(photo)))
         XCTAssertNil(store.makeStack([photo("z")]), "one photograph is no stack")
@@ -83,8 +83,8 @@ import XCTest
         XCTAssertEqual(store.stack(holding: photo("a").standardizedFileURL.path)?.frames.count, 2)
         store.setStacksOpen(true, holding: [photo("a")])
         XCTAssertNil(store.stackBadge(photo("b")), "open, only its top is badged")
-        XCTAssertEqual(ProjectStore(directory: catalogue).stacks.count, 2, "kept in stacks.json")
-        XCTAssertTrue(ProjectStore(directory: catalogue).projects.isEmpty, "stacks.json isn't an Archive")
+        XCTAssertEqual(CatalogStore(directory: catalogue).stacks.count, 2, "kept in stacks.json")
+        XCTAssertTrue(CatalogStore(directory: catalogue).archives.isEmpty, "stacks.json isn't an Archive")
         store.unstack([photo("d")])
         XCTAssertEqual(store.stacks.count, 1)
         store.restore(before)
@@ -93,7 +93,7 @@ import XCTest
 
     /// A Roll of thousands is reordered at once.
     func testABigRollIsReorderedAtOnce() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let box = try XCTUnwrap(store.createBox(named: "Trip", frames: []))
         let roll = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: (0..<5000).map { photo("f\($0)") }))
         let paths = store.frames(of: .roll(roll.id, box: box.id))

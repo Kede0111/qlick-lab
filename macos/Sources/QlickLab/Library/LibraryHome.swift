@@ -48,11 +48,11 @@ struct LibraryHome: View {
             let found = parsed.isEmpty ? [] : lab.smartFrames(parsed)
             let fielded = LibrarySearch.fielded(parsed)
             let results = fielded
-                ? LibrarySearch.folders(holding: found, projects: lab.projects.projects, roots: { lab.projects.roots(of: $0) })
-                : LibrarySearch.results(query, projects: lab.projects.projects, stats: lab.projects.stats, stocks: model.films,
-                                        roots: { lab.projects.roots(of: $0) })
+                ? LibrarySearch.folders(holding: found, archives: lab.store.archives, roots: { lab.store.roots(of: $0) })
+                : LibrarySearch.results(query, archives: lab.store.archives, stats: lab.store.stats, stocks: model.films,
+                                        roots: { lab.store.roots(of: $0) })
             let boxes = fielded ? [] : LibrarySearch.boxes(query, in: lab.holderChoicesAll)
-            if lab.projects.projects.isEmpty && lab.projects.boxes.isEmpty {
+            if lab.store.archives.isEmpty && lab.store.boxes.isEmpty {
                 LibraryEmpty(model: model)
             } else if results.isEmpty && boxes.isEmpty && found.isEmpty {
                 VStack(spacing: 8) {
@@ -72,7 +72,7 @@ struct LibraryHome: View {
                             // Archives only; the Library's page (no entry chosen) shows both.
                             if lab.overview != .boxes {
                                 ForEach(results) { result in
-                                    ProjectSection(model: model, project: result.project, rolls: result.rolls, reasons: result.reasons, whole: query.isEmpty)
+                                    ArchiveSection(model: model, archive: result.archive, entries: result.entries, reasons: result.reasons, whole: query.isEmpty)
                                 }
                             }
                             if lab.overview != .archives, !boxes.isEmpty || lab.overview == .boxes {
@@ -105,32 +105,32 @@ struct LibraryHome: View {
 /// The library's search: every word must be found somewhere in the folder or its Archive.
 enum LibrarySearch {
     struct Result: Identifiable {
-        var project: LabProject
-        var rolls: [LabRoll]
-        /// Why a roll was found, when it isn't by its own name: a film of its developments, a file.
+        var archive: Archive
+        var entries: [ArchiveFolder]
+        /// Why a Folder was found, when it isn't by its own name: a film of its developments, a file.
         var reasons: [UUID: String]
-        var id: UUID { project.id }
+        var id: UUID { archive.id }
     }
 
     /// Without words, each Archive with its Folders on top (`roots`); with words, every folder of the catalogue that
     /// matches, a folder under another included.
-    static func results(_ query: String, projects: [LabProject], stats: [UUID: RollStats], stocks: [Stock],
-                        roots: (LabProject) -> [URL] = { $0.rolls.map(\.url) }) -> [Result] {
+    static func results(_ query: String, archives: [Archive], stats: [UUID: FolderStats], stocks: [Stock],
+                        roots: (Archive) -> [URL] = { $0.folders.map(\.url) }) -> [Result] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)
         guard !words.isEmpty else {
-            return projects.filter { !$0.archived }.map { project in
-                let top = Set(roots(project).map(\.path))
-                return Result(project: project, rolls: project.rolls.filter { top.contains($0.folder) }, reasons: [:])
+            return archives.filter { !$0.archived }.map { archive in
+                let top = Set(roots(archive).map(\.path))
+                return Result(archive: archive, entries: archive.folders.filter { top.contains($0.folder) }, reasons: [:])
             }
         }
         let stockNames = Dictionary(stocks.map { ($0.id, $0.name) }) { first, _ in first }
         var results: [Result] = []
-        for project in projects {
-            var rolls: [LabRoll] = [], reasons: [UUID: String] = [:]
-            for roll in project.rolls {
-                let stat = stats[roll.id]
+        for archive in archives {
+            var entries: [ArchiveFolder] = [], reasons: [UUID: String] = [:]
+            for entry in archive.folders {
+                let stat = stats[entry.id]
                 let films = (stat?.films ?? [:]).map { (name: stockNames[$0.key] ?? $0.key, count: $0.value) }
-                let own = [project.name, project.notes, roll.name, roll.film, roll.camera, roll.notes].joined(separator: " ")
+                let own = [archive.name, archive.notes, entry.name, entry.film, entry.camera, entry.notes].joined(separator: " ")
                 var reason: String?
                 let found = words.allSatisfy { word in
                     if own.localizedStandardContains(word) { return true }
@@ -144,9 +144,9 @@ enum LibrarySearch {
                     }
                     return false
                 }
-                if found { rolls.append(roll); if let reason { reasons[roll.id] = reason } }
+                if found { entries.append(entry); if let reason { reasons[entry.id] = reason } }
             }
-            if !rolls.isEmpty { results.append(Result(project: project, rolls: rolls, reasons: reasons)) }
+            if !entries.isEmpty { results.append(Result(archive: archive, entries: entries, reasons: reasons)) }
         }
         return results
     }
@@ -157,19 +157,19 @@ enum LibrarySearch {
     }
 
     /// The Folders on top of each Archive holding photographs among `paths`, each with how many.
-    static func folders(holding paths: [String], projects: [LabProject], roots: (LabProject) -> [URL]) -> [Result] {
+    static func folders(holding paths: [String], archives: [Archive], roots: (Archive) -> [URL]) -> [Result] {
         guard !paths.isEmpty else { return [] }
         var results: [Result] = []
-        for project in projects {
-            var rolls: [LabRoll] = [], reasons: [UUID: String] = [:]
-            for root in roots(project) {
+        for archive in archives {
+            var entries: [ArchiveFolder] = [], reasons: [UUID: String] = [:]
+            for root in roots(archive) {
                 let path = root.labStandardized.path
                 let count = paths.reduce(0) { $0 + ($1.hasPrefix(path + "/") ? 1 : 0) }
-                guard count > 0, let roll = project.rolls.first(where: { URL(fileURLWithPath: $0.folder, isDirectory: true).labStandardized.path == path }) else { continue }
-                rolls.append(roll)
-                reasons[roll.id] = count == 1 ? "1 photograph matches" : "\(count) photographs match"
+                guard count > 0, let entry = archive.folders.first(where: { URL(fileURLWithPath: $0.folder, isDirectory: true).labStandardized.path == path }) else { continue }
+                entries.append(entry)
+                reasons[entry.id] = count == 1 ? "1 photograph matches" : "\(count) photographs match"
             }
-            if !rolls.isEmpty { results.append(Result(project: project, rolls: rolls, reasons: reasons)) }
+            if !entries.isEmpty { results.append(Result(archive: archive, entries: entries, reasons: reasons)) }
         }
         return results
     }
@@ -182,10 +182,10 @@ enum LibrarySearch {
     }
 }
 
-private struct ProjectSection: View {
+private struct ArchiveSection: View {
     let model: EditorModel
-    let project: LabProject
-    let rolls: [LabRoll]
+    let archive: Archive
+    let entries: [ArchiveFolder]
     let reasons: [UUID: String]
     /// Every Folder shown (no search): the card that adds one follows them.
     var whole = true
@@ -202,17 +202,17 @@ private struct ProjectSection: View {
                 if renaming {
                     TextField("", text: $name).quietPrompt("Archive name", empty: name.isEmpty)
                         .textFieldStyle(.plain).font(Theme.title(20)).frame(maxWidth: 380)
-                        .onSubmit { lab.projects.update(project.id) { $0.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? $0.name : name }; renaming = false }
+                        .onSubmit { lab.store.update(archive.id) { $0.name = name.trimmingCharacters(in: .whitespaces).isEmpty ? $0.name : name }; renaming = false }
                         .onExitCommand { renaming = false }
                 } else {
-                    Text(project.name).font(Theme.title(20)).foregroundStyle(Theme.paper)
-                        .onTapGesture(count: 2) { name = project.name; renaming = true }
+                    Text(archive.name).font(Theme.title(20)).foregroundStyle(Theme.paper)
+                        .onTapGesture(count: 2) { name = archive.name; renaming = true }
                         .help("Double-click to rename")
                 }
-                Text(Self.summary(project, roots: rolls, stats: lab.projects.stats)).font(Theme.value(11.5)).foregroundStyle(Theme.dim)
+                Text(Self.summary(archive, roots: entries, stats: lab.store.stats)).font(Theme.value(11.5)).foregroundStyle(Theme.dim)
                 Spacer()
                 Menu {
-                    ArchiveMenuItems(lab: lab, archive: project) { notes = project.notes; editingNotes = true }
+                    ArchiveMenuItems(lab: lab, archive: archive) { notes = archive.notes; editingNotes = true }
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 28, height: 24).contentShape(Rectangle())
                 }
@@ -222,18 +222,18 @@ private struct ProjectSection: View {
                 TextField("", text: $notes, axis: .vertical).quietPrompt("Archive note", empty: notes.isEmpty)
                     .textFieldStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Color(white: 0.8)).lineLimit(1...5)
                     .padding(9).background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.06))).frame(maxWidth: 560)
-                    .onSubmit { lab.projects.update(project.id) { $0.notes = notes }; editingNotes = false }
+                    .onSubmit { lab.store.update(archive.id) { $0.notes = notes }; editingNotes = false }
                     .onExitCommand { editingNotes = false }
-            } else if !project.notes.isEmpty {
-                Text(project.notes).font(.system(size: 12.5)).foregroundStyle(Color(white: 0.62)).frame(maxWidth: 620, alignment: .leading)
-                    .onTapGesture(count: 2) { notes = project.notes; editingNotes = true }
+            } else if !archive.notes.isEmpty {
+                Text(archive.notes).font(.system(size: 12.5)).foregroundStyle(Color(white: 0.62)).frame(maxWidth: 620, alignment: .leading)
+                    .onTapGesture(count: 2) { notes = archive.notes; editingNotes = true }
             }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 264, maximum: 340), spacing: 28, alignment: .top)], alignment: .leading, spacing: 24) {
-                ForEach(rolls) { roll in
-                    RollCard(model: model, project: project, roll: roll, reason: reasons[roll.id])
+                ForEach(entries) { entry in
+                    FolderCard(model: model, archive: archive, entry: entry, reason: reasons[entry.id])
                 }
                 if whole {
-                    Button { lab.importPanel(into: project.id) } label: {
+                    Button { lab.importPanel(into: archive.id) } label: {
                         VStack(spacing: 6) {
                             Image(systemName: "plus").font(.system(size: 16, weight: .light))
                             Text("Add a folder").font(.system(size: 11.5))
@@ -249,7 +249,7 @@ private struct ProjectSection: View {
         }
     }
 
-    static func summary(_ project: LabProject, roots: [LabRoll], stats: [UUID: RollStats]) -> String {
+    static func summary(_ archive: Archive, roots: [ArchiveFolder], stats: [UUID: FolderStats]) -> String {
         let all = roots.compactMap { stats[$0.id] }
         let total = all.reduce(0) { $0 + $1.total }, picks = all.reduce(0) { $0 + $1.picks }
         var parts = ["\(roots.count) folder\(roots.count == 1 ? "" : "s")"]
@@ -293,13 +293,13 @@ private struct BoxesShelf: View {
 
     /// The Boxes on top as shelf objects.
     private var shelf: [BoxShelfItem] {
-        lab.projects.listedBoxes.map { box in
-            BoxShelfItem(kind: .box, target: .box(box.id), name: box.name, count: lab.projects.frames(of: .box(box.id)).count,
+        lab.store.listedBoxes.map { box in
+            BoxShelfItem(kind: .box, target: .box(box.id), name: box.name, count: lab.store.frames(of: .box(box.id)).count,
                          boxes: box.boxes.count, rolls: box.rolls.count)
-        } + lab.projects.looseRolls.map { roll in
+        } + lab.store.looseRolls.map { roll in
             // The Rolls at the top, in no Box, as their canisters.
-            let list = lab.projects.frames(of: .roll(roll.id, box: ProjectStore.looseID))
-            return BoxShelfItem(kind: roll.isSmart ? .smartRoll : .roll, target: .roll(roll.id, box: ProjectStore.looseID), name: roll.name,
+            let list = lab.store.frames(of: .roll(roll.id, box: CatalogStore.looseID))
+            return BoxShelfItem(kind: roll.isSmart ? .smartRoll : .roll, target: .roll(roll.id, box: CatalogStore.looseID), name: roll.name,
                                 count: list.count, leader: Array(list.prefix(2)))
         }
     }
@@ -340,7 +340,7 @@ private struct BoxesShelf: View {
                             if !group.inside.isEmpty {
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200, maximum: 280), spacing: 10, alignment: .leading)], alignment: .leading, spacing: 10) {
                                     ForEach(Array(group.inside.enumerated()), id: \.offset) { _, choice in
-                                        BoxChip(lab: lab, holder: choice.holder, name: lab.projects.shortName(choice.holder) ?? choice.name)
+                                        BoxChip(lab: lab, holder: choice.holder, name: lab.store.shortName(choice.holder) ?? choice.name)
                                     }
                                 }
                                 .padding(.leading, 22)
@@ -408,7 +408,7 @@ private struct BoxChip: View {
                 LabGlyphView(glyph: { if case .box = holder { return LabGlyph.box } else { return LabGlyph.canister } }(), size: 15, color: Theme.dim)
                 Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.paper).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                Text("\(lab.projects.frames(of: holder).count)").font(Theme.value(11.5)).foregroundStyle(Theme.dim)
+                Text("\(lab.store.frames(of: holder).count)").font(Theme.value(11.5)).foregroundStyle(Theme.dim)
             }
             .padding(.horizontal, 12).frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(hovered ? 0.08 : 0.05)))
@@ -420,10 +420,10 @@ private struct BoxChip: View {
 }
 
 /// A folder as a short strip of its first frames, with its counts (the folders under it included).
-private struct RollCard: View {
+private struct FolderCard: View {
     let model: EditorModel
-    let project: LabProject
-    let roll: LabRoll
+    let archive: Archive
+    let entry: ArchiveFolder
     let reason: String?
     @State private var hovered = false
     @State private var editing = false
@@ -431,33 +431,33 @@ private struct RollCard: View {
     private var lab: LabState { model.lab }
 
     var body: some View {
-        let stats = lab.projects.stats[roll.id]
-        let open = lab.current?.roll.folder == roll.folder
+        let stats = lab.store.stats[entry.id]
+        let open = lab.current?.entry.folder == entry.folder
         VStack(alignment: .leading, spacing: 8) {
-            RollStrip(folder: roll.url, names: Array((stats?.names ?? []).prefix(6)))
+            FolderStrip(folder: entry.url, names: Array((stats?.names ?? []).prefix(6)))
                 .frame(height: 64)
                 .overlay(RoundedRectangle(cornerRadius: 2).strokeBorder(Color.white.opacity(hovered ? 0.28 : 0.08), lineWidth: 1))
                 .opacity(stats?.missing == true ? 0.35 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 HStack(spacing: 6) {
                     if open { Circle().fill(Theme.accent).frame(width: 5, height: 5) }
-                    Text(roll.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
+                    Text(entry.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.paper).lineLimit(1)
                     Spacer(minLength: 4)
                     Button { editing = true } label: { Image(systemName: "pencil").font(.system(size: 10.5)).foregroundStyle(Theme.dim).frame(width: 20, height: 18).contentShape(Rectangle()) }
                         .buttonStyle(.plain).opacity(hovered || editing ? 1 : 0)
                         .help("The folder's film, camera and notes")
-                        .popover(isPresented: $editing, arrowEdge: .bottom) { RollEditor(lab: lab, project: project.id, roll: roll) }
+                        .popover(isPresented: $editing, arrowEdge: .bottom) { FolderCardEditor(lab: lab, archive: archive.id, entry: entry) }
                 }
-                if !roll.film.isEmpty || !roll.camera.isEmpty {
-                    Text([roll.film, roll.camera].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11.5)).foregroundStyle(Color(white: 0.68)).lineLimit(1)
+                if !entry.film.isEmpty || !entry.camera.isEmpty {
+                    Text([entry.film, entry.camera].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 11.5)).foregroundStyle(Color(white: 0.68)).lineLimit(1)
                 }
                 if let stats {
                     if stats.missing {
                         HStack(spacing: 8) {
-                            Text(VolumeReach.offline(roll.folder) ? "Offline: “\(VolumeReach.volumeName(of: roll.folder))” \(VolumeReach.isSilent(roll.folder) ? "isn’t answering" : "isn’t connected")" : "Folder not found").font(.system(size: 11.5)).foregroundStyle(Theme.warn)
+                            Text(VolumeReach.offline(entry.folder) ? "Offline: “\(VolumeReach.volumeName(of: entry.folder))” \(VolumeReach.isSilent(entry.folder) ? "isn’t answering" : "isn’t connected")" : "Folder not found").font(.system(size: 11.5)).foregroundStyle(Theme.warn)
                                 .lineLimit(1)
                             // Where it is now (another disk holding the copy).
-                            Button("Locate…") { lab.locateFolderPanel(roll.folder, archive: project.id) }
+                            Button("Locate…") { lab.locateFolderPanel(entry.folder, archive: archive.id) }
                                 .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Theme.paper)
                                 .help("Point the Archive at this folder’s new place")
                         }
@@ -471,25 +471,25 @@ private struct RollCard: View {
                     }
                 }
                 if let reason { Text(reason).font(.system(size: 11)).foregroundStyle(Theme.paper.opacity(0.8)).lineLimit(1) }
-                if !roll.notes.isEmpty { Text(roll.notes).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(2) }
+                if !entry.notes.isEmpty { Text(entry.notes).font(.system(size: 11)).foregroundStyle(Theme.dim).lineLimit(2) }
             }
         }
         .contentShape(Rectangle())
-        .onTapGesture { lab.open(.folder(roll.folder, archive: project.id)) }
+        .onTapGesture { lab.open(.folder(entry.folder, archive: archive.id)) }
         // A folder card drags as its sidebar row does: onto a Box it makes a Roll, onto an Archive it joins it.
-        .onDrag { lab.provider(dragging: .folder(roll.folder, archive: project.id)) } preview: {
-            SidebarDragPreview(symbol: LabGlyph.archive.symbol, name: roll.name)
+        .onDrag { lab.provider(dragging: .folder(entry.folder, archive: archive.id)) } preview: {
+            SidebarDragPreview(symbol: LabGlyph.archive.symbol, name: entry.name)
         }
         .onHover { hovered = $0 }
         .contextMenu {
-            Button("Open on the Contact Sheet") { lab.open(.folder(roll.folder, archive: project.id)) }
+            Button("Open on the Contact Sheet") { lab.open(.folder(entry.folder, archive: archive.id)) }
             Button("Film, Camera and Notes…") { editing = true }
-            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([roll.url]) }
-            RollMoveMenu(lab: lab, project: project, roll: roll)
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([entry.url]) }
+            FolderMoveMenu(lab: lab, archive: archive, entry: entry)
             Divider()
-            Button("Remove the Folder from the Archive") { lab.removeRoll(roll, from: project.id) }
+            Button("Remove the Folder from the Archive") { lab.removeFolder(entry, from: archive.id) }
         }
-        .help(roll.folder)
+        .help(entry.folder)
     }
 
     private func count(_ flag: PhotoSidecar.Flag, _ value: Int) -> some View {
@@ -501,7 +501,7 @@ private struct RollCard: View {
 }
 
 /// A folder's first frames on a piece of film.
-private struct RollStrip: View {
+private struct FolderStrip: View {
     let folder: URL
     let names: [String]
     @State private var images: [String: CGImage] = [:]
@@ -554,29 +554,29 @@ private struct RollStrip: View {
 
 /// A folder's card: its name in the lab, the film, camera and notes, edited in place (the library's cards and the
 /// sidebar).
-struct RollEditor: View {
+struct FolderCardEditor: View {
     let lab: LabState
-    let project: UUID
-    @State var roll: LabRoll
+    let archive: UUID
+    @State var entry: ArchiveFolder
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             CapsLabel("Folder")
-            field("Name", $roll.name)
-            field("Film loaded", $roll.film, prompt: "Portra 400, pushed +1…")
+            field("Name", $entry.name)
+            field("Film loaded", $entry.film, prompt: "Portra 400, pushed +1…")
                 .help("Printed along the edge of the contact sheet’s strips. The folder and its photographs aren’t changed.")
-            field("Camera", $roll.camera, prompt: "Leica M6, 35 mm")
+            field("Camera", $entry.camera, prompt: "Leica M6, 35 mm")
             VStack(alignment: .leading, spacing: 4) {
                 Text("Notes").font(.system(size: 11)).foregroundStyle(Theme.dim)
-                TextField("Place, light, development…", text: $roll.notes, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
+                TextField("Place, light, development…", text: $entry.notes, axis: .vertical).textFieldStyle(.roundedBorder).lineLimit(2...5)
             }
         }
         .padding(16)
         .frame(width: 320)
-        .onChange(of: roll) { _, roll in
-            lab.projects.updateRoll(roll.id, in: project) { stored in
-                stored.name = roll.name.trimmingCharacters(in: .whitespaces).isEmpty ? stored.name : roll.name
-                stored.film = roll.film; stored.camera = roll.camera; stored.notes = roll.notes
+        .onChange(of: entry) { _, entry in
+            lab.store.updateFolder(entry.id, in: archive) { stored in
+                stored.name = entry.name.trimmingCharacters(in: .whitespaces).isEmpty ? stored.name : entry.name
+                stored.film = entry.film; stored.camera = entry.camera; stored.notes = entry.notes
             }
         }
     }
@@ -604,16 +604,16 @@ private struct LibraryEmpty: View {
 }
 
 /// Moves a Folder to another Archive, with its card (nothing moves on disk): the library's cards and the sidebar.
-struct RollMoveMenu: View {
+struct FolderMoveMenu: View {
     let lab: LabState
-    let project: LabProject
-    let roll: LabRoll
+    let archive: Archive
+    let entry: ArchiveFolder
 
     var body: some View {
-        let others = lab.projects.ordinary.filter { $0.id != project.id }
+        let others = lab.store.ordinary.filter { $0.id != archive.id }
         Menu("Move to Archive") {
             ForEach(others) { other in
-                Button(other.name) { lab.projects.moveRoll(roll.id, from: project.id, to: other.id) }
+                Button(other.name) { lab.store.moveFolder(entry.id, from: archive.id, to: other.id) }
             }
         }
         .disabled(others.isEmpty)

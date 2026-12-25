@@ -16,12 +16,12 @@ import XCTest
 
     func testAWholeArchiveListsItsFoldersWithoutLinks() throws {
         let (root, a, b) = try rolls()
-        let store = ProjectStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
-        let project = store.create(named: "Trip")
-        store.addRolls([b, a], to: project.id)
-        let list = store.viewFolder(for: try XCTUnwrap(store.projects.first))
+        let store = CatalogStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
+        let archive = store.create(named: "Trip")
+        store.addFolders([b, a], to: archive.id)
+        let list = store.viewFolder(for: try XCTUnwrap(store.archives.first))
         XCTAssertFalse(FileManager.default.fileExists(atPath: list.path), "nothing made on disk")
-        XCTAssertEqual(store.project(viewFolder: list)?.id, project.id)
+        XCTAssertEqual(store.archive(viewFolder: list)?.id, archive.id)
         let listing = try PhotoFolder.listing(in: list)
         XCTAssertEqual(listing.photos.map(\.name), ["B1.DNG", "B2.DNG", "A1.DNG", "A2.DNG", "A3.jpg"], "folder by folder, in the Archive's order")
         XCTAssertEqual(listing.photos.first?.url.deletingLastPathComponent().lastPathComponent, "Roll B", "at their own paths")
@@ -31,9 +31,9 @@ import XCTest
 
     func testABoxHoldsFramesFromSeveralFolders() throws {
         let (root, a, b) = try rolls()
-        let store = ProjectStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
+        let store = CatalogStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
         let box = try XCTUnwrap(store.createBox(named: "Portfolio", frames: [b.appendingPathComponent("B2.DNG"), a.appendingPathComponent("A1.DNG")]))
-        XCTAssertTrue(store.projects.isEmpty, "a Box isn't an Archive")
+        XCTAssertTrue(store.archives.isEmpty, "a Box isn't an Archive")
         // A version is its photograph; a frame already in stays where it is.
         store.addFrames([a.appendingPathComponent("A3.jpg").variant("x1"), b.appendingPathComponent("B2.DNG")], to: .box(box.id))
         var list = store.viewFolder(for: .box(box.id))
@@ -51,7 +51,7 @@ import XCTest
         XCTAssertEqual(try PhotoFolder.listing(in: list).photos.map(\.name), ["B2.DNG"])
 
         // Kept in the catalogue, and read back.
-        let again = ProjectStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
+        let again = CatalogStore(directory: root.appendingPathComponent("catalogue.qlicklab"))
         XCTAssertEqual(again.boxes.map(\.name), ["Portfolio"])
         XCTAssertEqual(again.boxes.first?.frames.count, 2)
         XCTAssertEqual(store.createBox(named: "Portfolio")?.name, "Portfolio 2")
@@ -63,7 +63,7 @@ import XCTest
         let views = catalogue.appendingPathComponent("Views/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: views, withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(at: views.appendingPathComponent("000 Roll A"), withDestinationURL: a)
-        _ = ProjectStore(directory: catalogue)
+        _ = CatalogStore(directory: catalogue)
         XCTAssertFalse(FileManager.default.fileExists(atPath: catalogue.appendingPathComponent("Views").path))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: a.path).count, 3, "the photographs the links led to are untouched")
     }

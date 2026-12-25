@@ -308,7 +308,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
 
     /// The catalog's memory of what it imported.
     var ledger: ImportLedger {
-        let url = ImportLedger.file(inCatalog: model.lab.projects.directory)
+        let url = ImportLedger.file(inCatalog: model.lab.store.directory)
         if let ledgerCache, ledgerCache.url == url { return ledgerCache }
         let ledger = ImportLedger(url: url)
         ledgerCache = ledger
@@ -335,7 +335,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         // What belongs to one import subject is chosen again for each source: the Archive (required), the Box or Roll,
         // the film card. `LabState.importFolders` names the Archive after opening.
         if source.root != lastSource {
-            options.project = ""; options.projectID = nil; options.boxID = nil; options.boxRollID = nil
+            options.archive = ""; options.archiveID = nil; options.boxID = nil; options.rollID = nil
             options.film = nil; options.camera = nil; options.notes = nil
         }
         lastSource = source.root
@@ -391,7 +391,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
         // The account of an import into it goes too.
         dismissRun()
         lastSource = nil
-        options.project = ""; options.projectID = nil; options.boxID = nil; options.boxRollID = nil
+        options.archive = ""; options.archiveID = nil; options.boxID = nil; options.rollID = nil
         ledgerCache = nil
     }
 

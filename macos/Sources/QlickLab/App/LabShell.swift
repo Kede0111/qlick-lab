@@ -9,7 +9,7 @@ struct WorkspaceOverlay: View {
     var body: some View {
         let lab = model.lab
         Group {
-            if !lab.projects.isOpen { NoCatalogView(lab: lab) } else {
+            if !lab.store.isOpen { NoCatalogView(lab: lab) } else {
             switch lab.workspace {
             case .develop: EmptyView()
             case .library: LibraryHome(model: model)
@@ -118,7 +118,7 @@ struct WorkspaceOverlay: View {
         if sidebarItem.isCollapsed == lab.sidebarVisible { sidebarItem.animator().isCollapsed = !lab.sidebarVisible }
         // The contact sheet's Grid is the editor's own sheet, under the room: nothing covers it.
         // No catalogue open: the window asks for one, over every room (`NoCatalogView`).
-        let covered = !lab.projects.isOpen || lab.workspace != .develop && lab.workspace != .print && !(lab.workspace == .contactSheet && lab.sheet.style == .grid && model.source != nil)
+        let covered = !lab.store.isOpen || lab.workspace != .develop && lab.workspace != .print && !(lab.workspace == .contactSheet && lab.sheet.style == .grid && model.source != nil)
         model.canvasScale.covered = covered
         if overlay.isHidden == covered {
             overlay.isHidden = !covered

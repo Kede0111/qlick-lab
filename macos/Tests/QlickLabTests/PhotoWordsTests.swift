@@ -130,7 +130,7 @@ import XCTest
             try Data(#"{"qlick": 1, "defaultsVersion": 1, "variants": [{"id": "v", "keywords": \#(words), "rating": 1}]}"#.utf8)
                 .write(to: folder.appendingPathComponent(name + ".qlick"))
         }
-        let stats = ProjectStore.stats(of: folder, store: SidecarStore(writes: false))
+        let stats = CatalogStore.stats(of: folder, store: SidecarStore(writes: false))
         XCTAssertEqual(stats.keywords["Spain"], 1)
         XCTAssertEqual(stats.keywords["spain"], 1)
         XCTAssertEqual(stats.keywords["night"], 1)

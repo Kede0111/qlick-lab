@@ -60,7 +60,7 @@ enum DropAction: Equatable, Sendable {
     case addArchive(UUID, to: Holder)
     /// A whole Archive dropped on the Boxes: a new Box named after it, holding its photographs.
     case newBoxFromArchive(UUID)
-    /// A Roll at the top of the Boxes, in no Box (`ProjectStore.looseID`): one moved out of its Box, or a
+    /// A Roll at the top of the Boxes, in no Box (`CatalogStore.looseID`): one moved out of its Box, or a
     /// new one named `name` holding `frames`, the photographs of `folder`, or those of an Archive.
     case looseRoll(UUID, from: UUID)
     case newLooseRoll(String, frames: [URL], folder: String?, archive: UUID?)
@@ -86,7 +86,7 @@ struct DropPlan: Equatable, Sendable {
 /// "1 photograph", "12 photographs".
 func photographs(_ count: Int) -> String { count == 1 ? "1 photograph" : "\(count) photographs" }
 
-extension ProjectStore {
+extension CatalogStore {
     // MARK: What a drop would do
 
     /// What dropping `item` on the row `target` does, `fraction` of the way down the row (0 at its top); `copying`
@@ -126,14 +126,14 @@ extension ProjectStore {
                                 rest: "“\(folderName)” in “\(box.name)”" + (count.map { ", \(photographs($0))" } ?? ""),
                                 action: .rollFromFolder(path, archive: archiveID, in: id))
             case .roll(let id, let boxID):
-                guard let roll = boxRoll(id, in: boxID)?.roll else { return nil }
+                guard let roll = roll(id, in: boxID)?.roll else { return nil }
                 if roll.isSmart { return .refused(Self.smartByRules(roll.name)) }
                 if count == 0 { return .refused("No photographs in “\(folderName)”") }
                 return DropPlan(operation: .copy, verb: "Copy", rest: "the photographs of “\(folderName)” to “\(roll.name)”",
                                 action: .addFolder(path, to: .roll(id, box: boxID)))
             case .archive(let id):
                 guard let other = archive(id) else { return nil }
-                if id == archiveID || other.rolls.contains(where: { $0.folder == path }) { return .refused("Already in “\(other.name)”") }
+                if id == archiveID || other.folders.contains(where: { $0.folder == path }) { return .refused("Already in “\(other.name)”") }
                 let leaves = archive(archiveID).map { roots(of: $0).contains(URL(fileURLWithPath: path, isDirectory: true)) } ?? false
                 return DropPlan(operation: leaves ? .move : .copy, verb: leaves ? "Move" : "Add", rest: "the folder “\(folderName)” to “\(other.name)”",
                                 action: .moveFolder(path, from: archiveID, to: id))
@@ -166,7 +166,7 @@ extension ProjectStore {
             }
 
         case .roll(let id, let from):
-            guard let moving = boxRoll(id, in: from)?.roll else { return nil }
+            guard let moving = roll(id, in: from)?.roll else { return nil }
             switch target {
             case .box(let other):
                 guard let into = box(other) else { return nil }
@@ -195,10 +195,10 @@ extension ProjectStore {
                 return DropPlan(operation: .copy, verb: "Copy", rest: "the photographs of “\(source.name)” to “\(name)”", action: .addArchive(id, to: holder))
             }
             guard case .archive(let other) = target else { return nil }
-            guard other != id, let moving = archive(id), let at = projects.firstIndex(where: { $0.id == other }) else { return nil }
+            guard other != id, let moving = archive(id), let at = archives.firstIndex(where: { $0.id == other }) else { return nil }
             let index = at + (halves == .after ? 1 : 0)
-            if let now = projects.firstIndex(where: { $0.id == id }), index == now || index == now + 1 { return nil }
-            return DropPlan(operation: .move, verb: "Place", rest: "“\(moving.name)” \(halves == .after ? "after" : "before") “\(projects[at].name)”",
+            if let now = archives.firstIndex(where: { $0.id == id }), index == now || index == now + 1 { return nil }
+            return DropPlan(operation: .move, verb: "Place", rest: "“\(moving.name)” \(halves == .after ? "after" : "before") “\(archives[at].name)”",
                             action: .placeArchive(id, at: index), line: halves)
 
         case .finder:
@@ -221,7 +221,7 @@ extension ProjectStore {
     func shortName(_ holder: Holder) -> String? {
         switch holder {
         case .box(let id): box(id)?.name
-        case .roll(let id, let boxID): boxRoll(id, in: boxID)?.roll.name
+        case .roll(let id, let boxID): roll(id, in: boxID)?.roll.name
         }
     }
 
@@ -238,19 +238,19 @@ extension ProjectStore {
             createRoll(named: name, in: boxID, frames: folderPhotos(path))
         case .addFolder(let path, let holder): addFrames(folderPhotos(path), to: holder)
         case .placeBox(let id, let parent, let index): moveBox(id, into: parent, at: index)
-        case .placeRoll(let id, let from, let into, let index): moveBoxRoll(id, from: from, into: into, at: index)
+        case .placeRoll(let id, let from, let into, let index): moveRoll(id, from: from, into: into, at: index)
         case .placeArchive(let id, let index):
-            var ids = projects.map(\.id)
+            var ids = archives.map(\.id)
             guard let now = ids.firstIndex(of: id) else { return false }
             ids.remove(at: now)
             ids.insert(id, at: min(index > now ? index - 1 : index, ids.count))
             reorderArchives(ids)
         case .moveFolder(let path, let from, let to):
             let url = URL(fileURLWithPath: path, isDirectory: true)
-            if let source = archive(from), let entry = source.rolls.first(where: { $0.folder == path }), roots(of: source).contains(url) {
-                moveRoll(entry.id, from: from, to: to)
+            if let source = archive(from), let entry = source.folders.first(where: { $0.folder == path }), roots(of: source).contains(url) {
+                moveFolder(entry.id, from: from, to: to)
             } else {
-                addRolls([url], to: to)
+                addFolders([url], to: to)
             }
         case .importFinder: return false
         case .newArchive(let folders, let from):
@@ -258,17 +258,17 @@ extension ProjectStore {
             let made = create(named: (first as NSString).lastPathComponent)
             for path in folders {
                 let url = URL(fileURLWithPath: path, isDirectory: true)
-                if let from, let source = archive(from), let entry = source.rolls.first(where: { $0.folder == path }), roots(of: source).contains(url) {
-                    moveRoll(entry.id, from: from, to: made.id)
+                if let from, let source = archive(from), let entry = source.folders.first(where: { $0.folder == path }), roots(of: source).contains(url) {
+                    moveFolder(entry.id, from: from, to: made.id)
                 } else {
-                    addRolls([url], to: made.id)
+                    addFolders([url], to: made.id)
                 }
             }
         case .newBox(let name, let frames, let folder):
             createBox(named: name, frames: folder.map(folderPhotos) ?? frames)
         case .newBoxForRoll(let id, let from):
-            guard let roll = boxRoll(id, in: from)?.roll, let box = createBox(named: roll.name) else { return false }
-            moveBoxRoll(id, from: from, into: box.id, at: 0)
+            guard let roll = roll(id, in: from)?.roll, let box = createBox(named: roll.name) else { return false }
+            moveRoll(id, from: from, into: box.id, at: 0)
         case .rollFromArchive(let id, let boxID):
             guard let source = archive(id) else { return false }
             createRoll(named: source.name, in: boxID, frames: archivePhotos(id))
@@ -279,7 +279,7 @@ extension ProjectStore {
             createBox(named: source.name, frames: archivePhotos(id))
         case .looseRoll(let id, let from):
             let loose = looseBoxID()
-            moveBoxRoll(id, from: from, into: loose, at: box(loose)?.rolls.count ?? 0)
+            moveRoll(id, from: from, into: loose, at: box(loose)?.rolls.count ?? 0)
         case .newLooseRoll(let name, let frames, let folder, let archiveID):
             let photos = archiveID.map(archivePhotos) ?? folder.map(folderPhotos) ?? frames
             createRoll(named: name, in: looseBoxID(), frames: photos)
@@ -321,7 +321,7 @@ extension ProjectStore {
             }
             return DropPlan(operation: .copy, verb: "New Box", rest: "“\(name)” (⌥ for a Roll)", action: .newBox(name, frames: [], folder: path))
         case .roll(let id, let from):
-            guard let roll = boxRoll(id, in: from)?.roll else { return nil }
+            guard let roll = roll(id, in: from)?.roll else { return nil }
             if alternate {
                 return DropPlan(operation: .move, verb: "New Box", rest: "“\(roll.name)” holding the Roll", action: .newBoxForRoll(id, from: from))
             }
@@ -399,8 +399,8 @@ extension ProjectStore {
     }
 
     /// Puts a Roll in a Box (the same or another), at `index` among its Rolls. Whether it moved.
-    @discardableResult func moveBoxRoll(_ id: UUID, from: UUID, into: UUID, at index: Int) -> Bool {
-        guard let roll = boxRoll(id, in: from)?.roll, box(into) != nil,
+    @discardableResult func moveRoll(_ id: UUID, from: UUID, into: UUID, at index: Int) -> Bool {
+        guard let roll = roll(id, in: from)?.roll, box(into) != nil,
               let now = box(from)?.rolls.firstIndex(where: { $0.id == id }) else { return false }
         var tree = boxes
         _ = tree.change(from) { $0.rolls.remove(at: now) }

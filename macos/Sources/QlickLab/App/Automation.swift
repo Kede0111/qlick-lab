@@ -60,7 +60,7 @@ import AppKit
 
     /// A Box by its names from the top.
     private func box(_ names: [String]) -> LabBox? {
-        guard let first = names.first, var box = lab.projects.boxes.first(where: { $0.name == first }) else { return nil }
+        guard let first = names.first, var box = lab.store.boxes.first(where: { $0.name == first }) else { return nil }
         for name in names.dropFirst() {
             guard let inner = box.boxes.first(where: { $0.name == name }) else { return nil }
             box = inner
@@ -93,10 +93,10 @@ import AppKit
         case "roll":
             guard path.count > 1, let box = box(Array(path.dropLast())), let roll = box.rolls.first(where: { $0.name == path.last! }) else { return nil }
             return .roll(roll.id, box: box.id)
-        case "archive": return lab.projects.project(named: parts[1]).map { .archive($0.id) }
+        case "archive": return lab.store.archive(named: parts[1]).map { .archive($0.id) }
         case "folder":
             let folder = URL(fileURLWithPath: parts[1], isDirectory: true).labStandardized.path
-            return lab.projects.place(of: folder).map { .folder(folder, archive: $0.archive.id) }
+            return lab.store.place(of: folder).map { .folder(folder, archive: $0.archive.id) }
         default: return nil
         }
     }
@@ -171,23 +171,23 @@ import AppKit
         case "archive":
             let name = words.dropFirst().joined(separator: " ")
             switch words.first {
-            case "new": lab.projects.create(named: name)
+            case "new": lab.store.create(named: name)
             case "addfolder":
                 let fields = name.split(separator: "|").map(String.init)
-                if fields.count == 2, let archive = lab.projects.project(named: fields[0]) {
-                    lab.projects.addRolls([URL(fileURLWithPath: fields[1], isDirectory: true)], to: archive.id)
+                if fields.count == 2, let archive = lab.store.archive(named: fields[0]) {
+                    lab.store.addFolders([URL(fileURLWithPath: fields[1], isDirectory: true)], to: archive.id)
                 }
             case "removefolder":
                 // archive removefolder <archive>|<folder path>: Remove the Folder from the Archive, as its menu does.
                 let fields = name.split(separator: "|").map(String.init)
-                if fields.count == 2, let archive = lab.projects.project(named: fields[0]),
-                   let entry = archive.rolls.first(where: { $0.folder == URL(fileURLWithPath: fields[1], isDirectory: true).labStandardized.path }) {
-                    lab.removeRoll(entry, from: archive.id)
+                if fields.count == 2, let archive = lab.store.archive(named: fields[0]),
+                   let entry = archive.folders.first(where: { $0.folder == URL(fileURLWithPath: fields[1], isDirectory: true).labStandardized.path }) {
+                    lab.removeFolder(entry, from: archive.id)
                 }
-            case "open": if let archive = lab.projects.project(named: name) { lab.open(.archive(archive.id)) }
+            case "open": if let archive = lab.store.archive(named: name) { lab.open(.archive(archive.id)) }
             case "rename":
                 let fields = name.split(separator: "|").map(String.init)
-                if fields.count == 2, let archive = lab.projects.project(named: fields[0]) { lab.projects.rename(archive.id, to: fields[1]) }
+                if fields.count == 2, let archive = lab.store.archive(named: fields[0]) { lab.store.rename(archive.id, to: fields[1]) }
             default: break
             }
         // box new <path> | add <path> | open <path> | remove | delete <path> | rename <path>|<new name> | ask <path>:
@@ -195,12 +195,12 @@ import AppKit
         case "box":
             let path = words.dropFirst().joined(separator: " ").split(separator: "|").map(String.init)
             switch words.first {
-            case "new": lab.projects.createBox(named: path.last ?? "", in: path.count > 1 ? box(Array(path.dropLast()))?.id : nil)
+            case "new": lab.store.createBox(named: path.last ?? "", in: path.count > 1 ? box(Array(path.dropLast()))?.id : nil)
             case "add": if let box = box(path) { lab.add(lab.selectionTargets, to: .box(box.id)) }
             case "open": if let box = box(path) { lab.open(.box(box.id)) }
             case "remove": lab.removeFromOpenHolder(lab.selectionTargets)
-            case "delete": if let box = box(path) { lab.projects.deleteBox(box.id) }
-            case "rename": if path.count > 1, let box = box(Array(path.dropLast())) { lab.projects.renameBox(box.id, to: path.last!) }
+            case "delete": if let box = box(path) { lab.store.deleteBox(box.id) }
+            case "rename": if path.count > 1, let box = box(Array(path.dropLast())) { lab.store.renameBox(box.id, to: path.last!) }
             case "ask": lab.newBox(in: box(path)?.id, with: lab.selectionTargets)
             default: break
             }
@@ -210,7 +210,7 @@ import AppKit
             guard path.count > 1, let box = box(Array(path.dropLast())) else { break }
             let roll = box.rolls.first { $0.name == path.last! }
             switch words.first {
-            case "new": lab.projects.createRoll(named: path.last!, in: box.id)
+            case "new": lab.store.createRoll(named: path.last!, in: box.id)
             case "add": if let roll { lab.add(lab.selectionTargets, to: .roll(roll.id, box: box.id)) }
             case "open": if let roll { lab.open(.roll(roll.id, box: box.id)) }
             default: break
@@ -218,15 +218,15 @@ import AppKit
         // folder <path>: a folder of an Archive, with those under it, as a click in the sidebar opens it.
         case "folder":
             let path = URL(fileURLWithPath: rest, isDirectory: true).labStandardized.path
-            if let place = lab.projects.place(of: path) { lab.open(.folder(path, archive: place.archive.id)) }
+            if let place = lab.store.place(of: path) { lab.open(.folder(path, archive: place.archive.id)) }
         // unfold archive <name> | folder <path> | box <path>: a row of the sidebar.
         // locatefolder <path>: Locate Folder… on that Folder of its Archive, as from its menu.
         case "locatefolder":
-            if let place = lab.projects.place(of: rest) { lab.locateFolderPanel(place.entry.folder, archive: place.archive.id) }
+            if let place = lab.store.place(of: rest) { lab.locateFolderPanel(place.entry.folder, archive: place.archive.id) }
         case "unfold":
             let argument = words.dropFirst().joined(separator: " ")
             switch words.first {
-            case "archive": if let archive = lab.projects.project(named: argument) { lab.sidebarFold.unfold(.archive(archive.id)) }
+            case "archive": if let archive = lab.store.archive(named: argument) { lab.sidebarFold.unfold(.archive(archive.id)) }
             case "folder": lab.sidebarFold.unfold(.folder(URL(fileURLWithPath: argument, isDirectory: true).labStandardized.path))
             case "box": if let box = box(argument.split(separator: "|").map(String.init)) { lab.sidebarFold.unfold(.box(box.id)) }
             case "date": lab.sidebarFold.unfold(.date(argument))
@@ -265,7 +265,7 @@ import AppKit
                 guard fields.count >= 3 else { break }
                 let boxPath = fields.dropLast(2).flatMap { $0.split(separator: "/").map(String.init) }
                 guard let box = box(boxPath) else { break }
-                lab.projects.createSmartRoll(named: fields[fields.count - 2], in: box.id, rules: PhotoQuery.parse(fields.last!, label: LabState.labelWord))
+                lab.store.createSmartRoll(named: fields[fields.count - 2], in: box.id, rules: PhotoQuery.parse(fields.last!, label: LabState.labelWord))
             case "ask": lab.newSmartRoll(in: fields.first.flatMap { $0.isEmpty ? nil : box($0.split(separator: "/").map(String.init))?.id })
             case "query":
                 let query = words.dropFirst().joined(separator: " ")
@@ -304,7 +304,7 @@ import AppKit
             guard fields.count >= 2, let item = dragItem(fields[0]), let target = sidebarTarget(fields[1]) else { note("drop: \(rest)"); break }
             let options = fields.count > 2 ? fields[2].split(separator: " ").map(String.init) : []
             let fraction = options.first { $0.hasPrefix("at=") }.flatMap { Double($0.dropFirst(3)) } ?? 0.5
-            let plan = lab.projects.plan(item, onto: target, at: fraction, copying: options.contains("alt"))
+            let plan = lab.store.plan(item, onto: target, at: fraction, copying: options.contains("alt"))
             if options.contains("show") {
                 lab.dragging = item
                 if let row = lab.sidebarDrop.rows.first(where: { $0.target == target }) { lab.sidebarDrop.hover = .init(row: row, plan: plan) }
@@ -317,13 +317,13 @@ import AppKit
         case "editpaste": _ = (window?.firstResponder ?? window)?.tryToPerform(#selector(NSText.paste(_:)), with: nil)
         // boxtree <file>: the Boxes and Rolls with their photographs' names, and the Archives in their order.
         case "boxtree":
-            var lines = ["archives: " + lab.projects.projects.map(\.name).joined(separator: ", ")]
+            var lines = ["archives: " + lab.store.archives.map(\.name).joined(separator: ", ")]
             func walk(_ box: LabBox, _ indent: String) {
                 lines.append(indent + "[" + box.name + "] " + box.frames.map { ($0 as NSString).lastPathComponent }.joined(separator: " "))
                 for inner in box.boxes { walk(inner, indent + "  ") }
                 for roll in box.rolls { lines.append(indent + "  (" + roll.name + ") " + roll.frames.map { ($0 as NSString).lastPathComponent }.joined(separator: " ")) }
             }
-            for box in lab.projects.boxes { walk(box, "") }
+            for box in lab.store.boxes { walk(box, "") }
             lines.append("undo=\(window?.undoManager?.undoActionName ?? "-") redo=\(window?.undoManager?.redoActionName ?? "-") open=\(lab.trail.joined(separator: " > "))")
             try? lines.joined(separator: "\n").write(toFile: rest, atomically: true, encoding: .utf8)
         // dragimage <file>: the picture a drag of the selection carries, as a PNG.
@@ -378,25 +378,25 @@ import AppKit
             case "mode": if let mode = ImportMode(rawValue: argument) { session.options.mode = mode }
             case "folders": session.options.folders = argument
             case "rename": session.options.rename = argument
-            case "project": session.options.project = argument
+            case "project": session.options.archive = argument
             // import archive <name>|new: an Archive there by name, or the new one offered; box <Box › Roll>|none;
             // film|camera|notes <text>; label <colour|none>.
             case "archive":
                 if argument == "new" { session.chooseNewArchive(named: session.suggestedArchiveName) }
-                else if argument.isEmpty { session.choose(project: nil) }
-                else if let found = lab.projects.project(named: argument) { session.choose(project: found) }
+                else if argument.isEmpty { session.choose(archive: nil) }
+                else if let found = lab.store.archive(named: argument) { session.choose(archive: found) }
                 else { session.chooseNewArchive(named: argument) }
             case "box":
-                let projects = lab.projects
+                let store = lab.store
                 var holder: Holder?
-                for box in projects.allBoxes {
-                    if projects.name(of: .box(box.id)) == argument { holder = .box(box.id) }
-                    for roll in box.rolls where projects.name(of: .roll(roll.id, box: box.id)) == argument { holder = .roll(roll.id, box: box.id) }
+                for box in store.allBoxes {
+                    if store.name(of: .box(box.id)) == argument { holder = .box(box.id) }
+                    for roll in box.rolls where store.name(of: .roll(roll.id, box: box.id)) == argument { holder = .roll(roll.id, box: box.id) }
                 }
                 switch holder {
-                case .box(let id): session.options.boxID = id; session.options.boxRollID = nil
-                case .roll(let id, let box): session.options.boxID = box; session.options.boxRollID = id
-                case nil: session.options.boxID = nil; session.options.boxRollID = nil
+                case .box(let id): session.options.boxID = id; session.options.rollID = nil
+                case .roll(let id, let box): session.options.boxID = box; session.options.rollID = id
+                case nil: session.options.boxID = nil; session.options.rollID = nil
                 }
             case "film": session.options.film = argument.isEmpty ? nil : argument
             case "camera": session.options.camera = argument.isEmpty ? nil : argument
@@ -463,8 +463,8 @@ import AppKit
                              "folders=\(session.plan.folders.map { "\($0.path):\($0.count)" }.joined(separator: ","))", "blocker=\(session.blocker ?? "-")",
                              "run=\(run.map { "\($0.done)/\($0.total) failed=\($0.failed) finished=\($0.finished) stopped=\($0.stopped)" } ?? "-")",
                              "figures=\(run?.figures ?? "-")", "notes=\(run?.notes.joined(separator: " | ") ?? "-")", "unfinished=\(session.unfinished?.remaining ?? 0)",
-                             "archive=\(session.chosenProject?.name ?? (session.options.project.isEmpty ? "-" : "new:" + session.options.project))",
-                             "holder=\(session.chosenHolder.flatMap(lab.projects.name(of:)) ?? "-")", "twins=\(session.twins.count)",
+                             "archive=\(session.chosenArchive?.name ?? (session.options.archive.isEmpty ? "-" : "new:" + session.options.archive))",
+                             "holder=\(session.chosenHolder.flatMap(lab.store.name(of:)) ?? "-")", "twins=\(session.twins.count)",
                              "unreadable=\(session.unreadable.count)", "example=\(session.exampleLine ?? "-")"]
                 try? (lines.joined(separator: "\n") + "\n").write(toFile: argument, atomically: true, encoding: .utf8)
             default: break
@@ -475,9 +475,9 @@ import AppKit
             // project <name>|<folder>|<folder>…
             let fields = rest.split(separator: "|").map(String.init)
             guard let name = fields.first else { break }
-            let project = lab.projects.projects.first { $0.name == name } ?? lab.projects.create(named: name)
-            lab.add(fields.dropFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }, to: project.id)
-        case "removeproject": if let project = lab.projects.projects.first(where: { $0.name == rest }) { lab.removeProject(project) }
+            let archive = lab.store.archives.first { $0.name == name } ?? lab.store.create(named: name)
+            lab.add(fields.dropFirst().map { URL(fileURLWithPath: $0, isDirectory: true) }, to: archive.id)
+        case "removeproject": if let archive = lab.store.archives.first(where: { $0.name == rest }) { lab.removeArchive(archive) }
         case "modelanswer": model.answerAlert(Int(rest) ?? 0)
         // removeask [rejected]: the Remove dialog for the selection, or Remove Rejected Photos…; restore <archive>.
         // label <colour|none>; keyword add <a, b> | remove <word> | set <slot 1-9> | ask; words on|off (the sheet's panel);
@@ -517,8 +517,8 @@ import AppKit
         case "lower": model.changeRating(by: -1)
         case "autoadvance": model.advanceAfterRating = rest == "on"
         case "removeask": if rest == "rejected" { lab.requestRemoveRejected() } else { lab.requestRemove() }
-        case "restoreremoved": if let archive = lab.projects.project(named: rest) { lab.restoreRemoved(in: archive) }
-        case "wholeproject": if let project = lab.projects.projects.first(where: { $0.name == rest }) { lab.openWhole(project) }
+        case "restoreremoved": if let archive = lab.store.archive(named: rest) { lab.restoreRemoved(in: archive) }
+        case "wholeproject": if let archive = lab.store.archives.first(where: { $0.name == rest }) { lab.openWhole(archive) }
         case "catalog":
             // catalog new <path> | open <path> | saveas <path> | close
             if words == ["close"] { lab.closeCatalog(); break }
@@ -553,7 +553,7 @@ import AppKit
             // rollinfo <film>|<camera>|<notes>
             let fields = rest.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
             if let current = lab.current {
-                lab.projects.updateRoll(current.roll.id, in: current.project.id) {
+                lab.store.updateFolder(current.entry.id, in: current.archive.id) {
                     $0.film = fields.first ?? ""; $0.camera = fields.count > 1 ? fields[1] : ""; $0.notes = fields.count > 2 ? fields[2] : ""
                 }
             }
@@ -713,7 +713,7 @@ import AppKit
                 }
             case "state":
                 guard words.count > 1 else { break }
-                let marks = lab.projects.annotations
+                let marks = lab.store.annotations
                 var lines = ["annotating \(lab.annotating) tool \(desk.tool.title) selected \(desk.selected.count) undo \(window?.undoManager?.undoActionName ?? "")"]
                 for (key, list) in marks.sorted(by: { $0.key < $1.key }) {
                     lines.append((key as NSString).lastPathComponent + ": " + list.map { "\($0.kind.rawValue)/\($0.variant) \($0.ink.rawValue) \($0.points.count)pt \($0.text) [\($0.points.prefix(2).map { String(format: "%.3f %.3f", $0.x, $0.y) }.joined(separator: " "))] w\(String(format: "%.4f", $0.line)) t\(String(format: "%.2f", $0.turn))" }.joined(separator: ", "))
@@ -974,8 +974,8 @@ import AppKit
             try? text.write(toFile: rest, atomically: true, encoding: .utf8)
         case "state":
             let counts = lab.counts
-            let text = "pictures=\(sheet.map { "\($0.picturesInView.held)/\($0.picturesInView.shown)" } ?? "-") read=\(lab.sheetPictures.reads) held=\(lab.sheetPictures.count)/\(lab.sheetPictures.bytes >> 20)MB previews=\(lab.previewBuilder.done)/\(lab.previewBuilder.total)\(lab.previewBuilder.running ? "+" : "") proxies=\(lab.proxyMaker.done)/\(lab.proxyMaker.total)\(lab.proxyMaker.busy ? "+" : "") leftout=\(lab.proxyMaker.leftOut.count) thumbnails=\(model.thumbnailsAsked.done)/\(model.thumbnailsAsked.total) left=\(model.thumbnailsLeft) work=[\(BackgroundWork.tasks(model).map { "\($0.kind.rawValue):\($0.figure.replacingOccurrences(of: " ", with: "_"))" }.joined(separator: ","))] kept=\(model.showsKeptRender) catalog=\(lab.catalogName) open=\(lab.projects.isOpen) listed=\(model.library.files.count) source=\(model.source?.lastPathComponent ?? "-") archives=\(lab.projects.projects.count) boxes=\(lab.projects.allBoxes.count) gamut=\(lab.gamutCheck.map { String(format: "%.4f/%d", $0.fraction, $0.cloud.count) } ?? "-") shelf=\(lab.shelf.favourites.count)/\(lab.shelf.hidden.count) current=\(model.selection.current?.lastPathComponent ?? "-") dragging=\(lab.dragging.map { String(describing: $0).replacingOccurrences(of: " ", with: "_") } ?? "-") compared=\(lab.compare.items.count) overview=\(lab.overview.map { "\($0)" } ?? "-") room=\(lab.workspace.rawValue) strip=\(model.stripShown)/\(model.filmstripVisible)/\(model.mode) part=\(lab.part.rawValue) frames=\(lab.frames.count) picks=\(counts.picks) rejects=\(counts.rejects) selected=\(model.selection.selected.count) "
-                + "current=\(model.selection.current?.lastPathComponent ?? "-") order=\(lab.frames.map { $0.url.lastPathComponent }.joined(separator: ",")) sort=\(lab.sort.key.rawValue) stacks=\(lab.projects.stacks.map { "\($0.frames.count)\($0.open ? "o" : "c")" }.joined(separator: ",")) advance=\(model.advanceAfterRating) mode=\(model.mode) ready=\(model.ready) preview=\(model.previewCurrent) "
+            let text = "pictures=\(sheet.map { "\($0.picturesInView.held)/\($0.picturesInView.shown)" } ?? "-") read=\(lab.sheetPictures.reads) held=\(lab.sheetPictures.count)/\(lab.sheetPictures.bytes >> 20)MB previews=\(lab.previewBuilder.done)/\(lab.previewBuilder.total)\(lab.previewBuilder.running ? "+" : "") proxies=\(lab.proxyMaker.done)/\(lab.proxyMaker.total)\(lab.proxyMaker.busy ? "+" : "") leftout=\(lab.proxyMaker.leftOut.count) thumbnails=\(model.thumbnailsAsked.done)/\(model.thumbnailsAsked.total) left=\(model.thumbnailsLeft) work=[\(BackgroundWork.tasks(model).map { "\($0.kind.rawValue):\($0.figure.replacingOccurrences(of: " ", with: "_"))" }.joined(separator: ","))] kept=\(model.showsKeptRender) catalog=\(lab.catalogName) open=\(lab.store.isOpen) listed=\(model.library.files.count) source=\(model.source?.lastPathComponent ?? "-") archives=\(lab.store.archives.count) boxes=\(lab.store.allBoxes.count) gamut=\(lab.gamutCheck.map { String(format: "%.4f/%d", $0.fraction, $0.cloud.count) } ?? "-") shelf=\(lab.shelf.favourites.count)/\(lab.shelf.hidden.count) current=\(model.selection.current?.lastPathComponent ?? "-") dragging=\(lab.dragging.map { String(describing: $0).replacingOccurrences(of: " ", with: "_") } ?? "-") compared=\(lab.compare.items.count) overview=\(lab.overview.map { "\($0)" } ?? "-") room=\(lab.workspace.rawValue) strip=\(model.stripShown)/\(model.filmstripVisible)/\(model.mode) part=\(lab.part.rawValue) frames=\(lab.frames.count) picks=\(counts.picks) rejects=\(counts.rejects) selected=\(model.selection.selected.count) "
+                + "current=\(model.selection.current?.lastPathComponent ?? "-") order=\(lab.frames.map { $0.url.lastPathComponent }.joined(separator: ",")) sort=\(lab.sort.key.rawValue) stacks=\(lab.store.stacks.map { "\($0.frames.count)\($0.open ? "o" : "c")" }.joined(separator: ",")) advance=\(model.advanceAfterRating) mode=\(model.mode) ready=\(model.ready) preview=\(model.previewCurrent) "
                 + "status=[\(model.status)] film=\(model.film) panes=\(lab.compareModel.panes.count) images=\(lab.compareModel.images.values.map { "\($0.width)x\($0.height)" }.joined(separator: ",")) undo=\(window?.undoManager?.canUndo ?? false) "
                 + "printtone=\(model.value(PrintTone.mode).string)/contrast:\(model.value(PrintTone.contrast).double)/stops:\(String(format: "%.2f", PrintTone.stops(ofMultiplier: model.value(PrintTone.printExposure).double)))/brightness:\(model.value(PrintTone.brightness).double)/auto:\(model.canAutoPrint ? "on" : "off")\(model.printMeterAsked == nil ? "" : "+metering") "
                 + "presets=[\(model.presets.map(\.name).joined(separator: "|"))] wb=\(model.value("io.raw_white_balance.mode").string)/\(Int(model.value("io.raw_white_balance.temperature").double))/\(model.value("io.raw_white_balance.tint").double) match=\(model.state.brightnessMatch?.ev.map { String(format: "%.2f", $0) } ?? (model.state.brightnessMatch == nil ? "off" : "pending")) pane=\(model.inspectorPane) responder=\(window.map { w in (w.firstResponder as? NSTextView).flatMap { $0.delegate as? NSTextField }.map { "field:\($0.stringValue.replacingOccurrences(of: " ", with: "_")):hidden=\($0.isHiddenOrHasHiddenAncestor)" } ?? String(describing: w.firstResponder.map { Swift.type(of: $0) }) } ?? "-")\n"

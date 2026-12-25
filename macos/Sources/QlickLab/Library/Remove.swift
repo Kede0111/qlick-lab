@@ -4,7 +4,7 @@ import Foundation
 
 // Removing photographs: the lab's only way to delete besides the import's Move. ⌫ (Remove…) and Remove Rejected Photos…
 // open one dialog (`RemoveQuestion`) that offers, from the safest: out of the Box or Roll open; out of Qlick Lab (the
-// catalogue forgets them, the files stay: `ProjectStore.removed`); or Delete from Disk, to the Trash, asked a second
+// catalogue forgets them, the files stay: `CatalogStore.removed`); or Delete from Disk, to the Trash, asked a second
 // time in red words. Nothing is ever deleted without both answers.
 
 /// The catalogue's photographs removed from the lab, in one file beside the Archives: `removed.json`, top-level key
@@ -42,7 +42,7 @@ enum RemovedFile {
     }
 }
 
-extension ProjectStore {
+extension CatalogStore {
     /// Remove from Qlick Lab: the photographs (a duplicate stands for its photograph) leave every listing and every Box.
     /// Only the catalogue changes. Whether anything did.
     @discardableResult func removeFromLab(_ frames: [URL]) -> Bool {
@@ -69,8 +69,8 @@ extension ProjectStore {
     }
 
     /// The photographs removed from the lab that lie in an Archive's Folders (or in folders under them).
-    func removed(in archive: LabProject) -> [String] {
-        let roots = archive.rolls.map { $0.url.labStandardized.path }
+    func removed(in archive: Archive) -> [String] {
+        let roots = archive.folders.map { $0.url.labStandardized.path }
         return removed.filter { path in roots.contains { path.hasPrefix($0 + "/") } }.sorted()
     }
 }
@@ -192,7 +192,7 @@ extension LabState {
     /// ⌫, Remove…: the selection (or the frames a menu was opened on).
     func requestRemove(_ items: [URL]? = nil, rejected: Bool = false) {
         let items = items ?? model.deleteTargets
-        let holder = openHolder.flatMap { holder in projects.shortName(holder).map { (name: $0, roll: { if case .roll = holder { true } else { false } }()) } }
+        let holder = openHolder.flatMap { holder in store.shortName(holder).map { (name: $0, roll: { if case .roll = holder { true } else { false } }()) } }
         model.requestRemove(items, rejected: rejected, holder: holder,
                             fromHolder: { [weak self] in self?.removeFromOpenHolder($0) },
                             fromLab: { [weak self] in self?.removeFromLab($0) })
@@ -219,7 +219,7 @@ extension LabState {
         if everything, let view = openView, let undo = model.undoManager {
             undo.registerUndo(withTarget: libraryEdits) { [weak self] _ in Task { @MainActor in self?.open(view) } }
         }
-        guard undoable("Remove \(Self.title(photos.count)) from Qlick Lab", { projects.removeFromLab(photos) }) else { return }
+        guard undoable("Remove \(Self.title(photos.count)) from Qlick Lab", { store.removeFromLab(photos) }) else { return }
         model.moveOn(to: next)
         if everything { show(.library) }
         if openGone, model.mode == .grid { model.sourceDeleted = true }
@@ -228,10 +228,10 @@ extension LabState {
     }
 
     /// The photographs removed from an Archive's Folders, put back: one undo step.
-    func restoreRemoved(in archive: LabProject) {
-        let paths = projects.removed(in: archive)
+    func restoreRemoved(in archive: Archive) {
+        let paths = store.removed(in: archive)
         guard !paths.isEmpty else { return }
-        if undoable("Restore \(Self.title(paths.count))", { projects.replaceRemoved(projects.removed.subtracting(paths)); return true }) {
+        if undoable("Restore \(Self.title(paths.count))", { store.replaceRemoved(store.removed.subtracting(paths)); return true }) {
             model.libraryNote = EditorModel.LibraryNote(text: "Restored", detail: "\(paths.count == 1 ? "1 photograph" : "\(paths.count) photographs") in “\(archive.name)”",
                                                         serial: (model.libraryNote?.serial ?? 0) + 1)
         }
@@ -240,10 +240,10 @@ extension LabState {
     /// What's listed follows the photographs removed or put back: the Folders' trees holding them (read now, as
     /// the lists of an Archive are made from them), the counts, the listing open.
     func followRemoved(_ changed: Set<String>) {
-        for root in projects.folders.roots where changed.contains(where: { $0.hasPrefix(root.path + "/") }) {
-            projects.folders.rescanNow(root)
+        for root in store.folders.roots where changed.contains(where: { $0.hasPrefix(root.path + "/") }) {
+            store.folders.rescanNow(root)
         }
-        projects.countAll()
+        store.countAll()
         model.library.refreshNow()
     }
 }

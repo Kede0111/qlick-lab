@@ -28,7 +28,7 @@ struct SmartRollEditor: View {
                 HStack(spacing: 10) {
                     Text("In").font(.system(size: 12)).foregroundStyle(Theme.dim).frame(width: 52, alignment: .leading)
                     Picker("", selection: $draft.box) {
-                        Text("“\(LabState.smartRollsBoxName)”" + (lab.projects.boxes.contains { $0.name == LabState.smartRollsBoxName } ? "" : " (new Box)")).tag(UUID?.none)
+                        Text("“\(LabState.smartRollsBoxName)”" + (lab.store.boxes.contains { $0.name == LabState.smartRollsBoxName } ? "" : " (new Box)")).tag(UUID?.none)
                         ForEach(lab.holderChoicesAll.filter { if case .box = $0.holder { return $0.name != LabState.smartRollsBoxName } else { return false } }, id: \.name) { choice in
                             if case .box(let id) = choice.holder { Text(choice.name).tag(Optional(id)) }
                         }

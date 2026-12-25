@@ -163,7 +163,7 @@ import XCTest
         let built = try XCTUnwrap(CatalogIndex.build(folders: [dir, sub], old: [:], store: store))
         let folder = dir.labStandardized.path
         let fromIndex = CatalogIndex.stats(of: [folder, folder + "/elsewhere"], photos: built.photos, order: built.order, listed: built.listed)
-        let fromDisk = ProjectStore.stats(of: dir, store: store)
+        let fromDisk = CatalogStore.stats(of: dir, store: store)
         XCTAssertEqual(fromIndex[folder], fromDisk)
         XCTAssertEqual(fromDisk.names, ["a.jpg", "b.jpg", "2026-09-19/c.jpg", "2026-09-19/d.jpg"])
         XCTAssertEqual(fromDisk.films, ["kodak_portra_400": 2, "kodak_gold_200": 1])

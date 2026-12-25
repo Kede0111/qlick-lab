@@ -7,7 +7,7 @@ import SwiftUI
 struct ArchivesSection: View {
     let model: EditorModel
     /// The folder whose card is being edited, and its Archive.
-    @State private var editing: (archive: UUID, roll: LabRoll)?
+    @State private var editing: (archive: UUID, entry: ArchiveFolder)?
 
     private var lab: LabState { model.lab }
 
@@ -28,18 +28,18 @@ struct ArchivesSection: View {
     }
 
     @ViewBuilder private var list: some View {
-        let archives = lab.projects.projects
+        let archives = lab.store.archives
         if archives.isEmpty {
             SidebarHint("Drop a folder of photographs here to make an Archive.")
         }
         let view = lab.litView
         let current = lab.current
         ForEach(archives) { archive in
-            let open = lab.sidebarFold.isOpen(.archive(archive.id), leadsToOpen: current?.project.id == archive.id)
-            let roots = lab.projects.roots(of: archive)
+            let open = lab.sidebarFold.isOpen(.archive(archive.id), leadsToOpen: current?.archive.id == archive.id)
+            let roots = lab.store.roots(of: archive)
             SidebarRow(symbol: LabGlyph.archive.symbol, name: archive.name, depth: 0, count: count(archive, roots: roots), on: view == .archive(archive.id),
                        strong: true, offline: !roots.isEmpty && roots.allSatisfy { VolumeReach.offline($0.path) }, unfoldable: !roots.isEmpty, unfolded: open,
-                       toggle: { lab.sidebarFold.toggle(.archive(archive.id), leadsToOpen: current?.project.id == archive.id) },
+                       toggle: { lab.sidebarFold.toggle(.archive(archive.id), leadsToOpen: current?.archive.id == archive.id) },
                        action: { lab.open(.archive(archive.id)); if !open { lab.sidebarFold.unfold(.archive(archive.id)) } })
                 .sidebarDrop(lab, .archive(archive.id), depth: 0, folded: !open && !roots.isEmpty ? .archive(archive.id) : nil,
                              drags: .archive(archive.id), symbol: LabGlyph.archive.symbol, name: archive.name)
@@ -48,14 +48,14 @@ struct ArchivesSection: View {
                 }
             if open {
                 ForEach(roots, id: \.self) { root in
-                    if let tree = lab.projects.folders.trees[root.labStandardized.path] {
-                        rows(tree, depth: 1, archive: archive, current: current?.roll.folder)
+                    if let tree = lab.store.folders.trees[root.labStandardized.path] {
+                        rows(tree, depth: 1, archive: archive, current: current?.entry.folder)
                     } else {
-                        let entry = lab.projects.folder(root.path, in: archive)
+                        let entry = lab.store.folder(root.path, in: archive)
                         let offline = VolumeReach.offline(root.path)
                         let missing = offline || lab.rootMissing(root.path)
                         SidebarRow(symbol: missing ? "questionmark.folder" : "folder", name: entry.name, depth: 1,
-                                   count: missing ? nil : lab.projects.stats[entry.id]?.total, on: current?.roll.folder == root.path, dim: offline, offline: offline,
+                                   count: missing ? nil : lab.store.stats[entry.id]?.total, on: current?.entry.folder == root.path, dim: offline, offline: offline,
                                    action: { lab.open(.folder(root.path, archive: archive.id)) })
                             .help(offline ? "Offline: “\(VolumeReach.volumeName(of: root.path))” \(VolumeReach.isSilent(root.path) ? "isn’t answering" : "isn’t connected"). Its photographs come back when it is."
                                   : missing ? "Folder not found: it may have been moved or renamed" : root.path)
@@ -71,28 +71,28 @@ struct ArchivesSection: View {
 
     /// The card's editor, beside the folder's row.
     private func card(_ path: String) -> Binding<Bool> {
-        Binding(get: { editing?.roll.folder == path }, set: { if !$0 { editing = nil } })
+        Binding(get: { editing?.entry.folder == path }, set: { if !$0 { editing = nil } })
     }
 
     @ViewBuilder private func cardEditor() -> some View {
-        if let editing { RollEditor(lab: lab, project: editing.archive, roll: editing.roll) }
+        if let editing { FolderCardEditor(lab: lab, archive: editing.archive, entry: editing.entry) }
     }
 
-    private func count(_ archive: LabProject, roots: [URL]) -> Int? {
+    private func count(_ archive: Archive, roots: [URL]) -> Int? {
         var total = 0
         for root in roots {
-            if let tree = lab.projects.folders.trees[root.labStandardized.path] { total += tree.total }
-            else if let stats = lab.projects.stats[lab.projects.folder(root.path, in: archive).id] { total += stats.total }
+            if let tree = lab.store.folders.trees[root.labStandardized.path] { total += tree.total }
+            else if let stats = lab.store.stats[lab.store.folder(root.path, in: archive).id] { total += stats.total }
             else { return nil }
         }
         return total
     }
 
-    private func rows(_ node: FolderNode, depth: Int, archive: LabProject, current: String?) -> AnyView {
+    private func rows(_ node: FolderNode, depth: Int, archive: Archive, current: String?) -> AnyView {
         let row = SidebarFold.Row.folder(node.id)
         let leads = current.map { $0.hasPrefix(node.id + "/") } ?? false
         let unfolded = lab.sidebarFold.isOpen(row, leadsToOpen: leads)
-        let entry = lab.projects.folder(node.id, in: archive)
+        let entry = lab.store.folder(node.id, in: archive)
         // A Folder on top whose disk went away keeps its tree, marked Offline.
         let offline = depth == 1 && VolumeReach.offline(node.id)
         return AnyView(Group {
@@ -114,26 +114,26 @@ struct ArchivesSection: View {
         })
     }
 
-    @ViewBuilder private func folderMenu(_ path: String, archive: LabProject) -> some View {
-        let entry = archive.rolls.first { $0.folder == path }
+    @ViewBuilder private func folderMenu(_ path: String, archive: Archive) -> some View {
+        let entry = archive.folders.first { $0.folder == path }
         let url = URL(fileURLWithPath: path, isDirectory: true)
         Button("Open on the Contact Sheet") { lab.open(.folder(path, archive: archive.id)) }
         Button("Film, Camera and Notes…") {
-            if let roll = lab.projects.folderEntry(path, in: archive.id) { editing = (archive.id, roll) }
+            if let entry = lab.store.folderEntry(path, in: archive.id) { editing = (archive.id, entry) }
         }
         Button("New Rolls by Day") { lab.newRollsByDay(for: .folder(path, archive: archive.id)) }
-        let root = entry.map { _ in lab.projects.roots(of: archive).contains(url) } ?? false
+        let root = entry.map { _ in lab.store.roots(of: archive).contains(url) } ?? false
         if let entry, root {
             // Where the Folder is now (another disk holding the copy, the disk under another name).
             Button("Locate Folder…") { lab.locateFolderPanel(entry.folder, archive: archive.id) }
-            RollMoveMenu(lab: lab, project: archive, roll: entry)
+            FolderMoveMenu(lab: lab, archive: archive, entry: entry)
         }
         // The Finder after the lab's own commands, as on the photographs' menus.
         Divider()
         Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([url]) }
         if let entry, root {
             Divider()
-            Button("Remove the Folder from the Archive") { lab.removeRoll(entry, from: archive.id) }
+            Button("Remove the Folder from the Archive") { lab.removeFolder(entry, from: archive.id) }
         }
     }
 }
@@ -177,12 +177,12 @@ struct BoxesSection: View {
     @AppStorage("qlick.sidebar.boxesOpen") private var listOpen = true
 
     @ViewBuilder private var list: some View {
-        if lab.projects.listedBoxes.isEmpty && lab.projects.looseRolls.isEmpty {
+        if lab.store.listedBoxes.isEmpty && lab.store.looseRolls.isEmpty {
             SidebarHint("Gather photographs from any Archive: make a Box with +, then drag photographs onto it.")
         }
-        ForEach(lab.projects.listedBoxes) { box in rows(box, depth: 0, open: lab.litView) }
+        ForEach(lab.store.listedBoxes) { box in rows(box, depth: 0, open: lab.litView) }
         // The Rolls at the top, in no Box.
-        ForEach(lab.projects.looseRolls) { roll in rollRow(roll, in: ProjectStore.looseID, depth: 0, open: lab.litView) }
+        ForEach(lab.store.looseRolls) { roll in rollRow(roll, in: CatalogStore.looseID, depth: 0, open: lab.litView) }
         // The place under the Boxes: photographs, a folder or a Roll dropped there make a new Box.
         Color.clear.frame(height: 64).contentShape(Rectangle())
             .sidebarDrop(lab, .boxes, depth: 0)
@@ -201,7 +201,7 @@ struct BoxesSection: View {
         let unfolded = lab.sidebarFold.isOpen(row, leadsToOpen: leads)
         let inside = !box.boxes.isEmpty || !box.rolls.isEmpty
         return AnyView(Group {
-            SidebarRow(symbol: LabGlyph.box.symbol, name: box.name, depth: depth, count: lab.projects.frames(of: .box(box.id)).count, on: view == .box(box.id),
+            SidebarRow(symbol: LabGlyph.box.symbol, name: box.name, depth: depth, count: lab.store.frames(of: .box(box.id)).count, on: view == .box(box.id),
                        strong: depth == 0, unfoldable: inside, unfolded: unfolded,
                        toggle: { lab.sidebarFold.toggle(row, leadsToOpen: leads) },
                        action: { lab.open(.box(box.id)); if !unfolded && inside { lab.sidebarFold.unfold(row) } },
@@ -231,10 +231,10 @@ struct BoxesSection: View {
         })
     }
 
-    /// A Roll's row, in its Box or at the top (`ProjectStore.looseID`).
-    private func rollRow(_ roll: BoxRoll, in boxID: UUID, depth: Int, open view: LabView?) -> some View {
+    /// A Roll's row, in its Box or at the top (`CatalogStore.looseID`).
+    private func rollRow(_ roll: Roll, in boxID: UUID, depth: Int, open view: LabView?) -> some View {
         let symbol = (roll.isSmart ? LabGlyph.smartCanister : LabGlyph.canister).symbol
-        return SidebarRow(symbol: symbol, name: roll.name, depth: depth, count: lab.projects.frames(of: .roll(roll.id, box: boxID)).count,
+        return SidebarRow(symbol: symbol, name: roll.name, depth: depth, count: lab.store.frames(of: .roll(roll.id, box: boxID)).count,
                           on: view == .roll(roll.id, box: boxID),
                           action: { lab.open(.roll(roll.id, box: boxID)) })
             .help(roll.isSmart ? "Smart Roll: the photographs that meet its rules" : "")
@@ -258,7 +258,7 @@ struct BoxesSection: View {
 /// menu: open first, then organise, the name, and remove last. `note` writes the Archive's note, where it shows.
 struct ArchiveMenuItems: View {
     let lab: LabState
-    let archive: LabProject
+    let archive: Archive
     var note: (() -> Void)? = nil
 
     var body: some View {
@@ -267,13 +267,13 @@ struct ArchiveMenuItems: View {
         Button("New Rolls by Day") { lab.newRollsByDay(for: .archive(archive.id)) }
         Button("Rename…") { lab.naming = .init(kind: .renameArchive(archive.id), name: archive.name) }
         if let note { Button(archive.notes.isEmpty ? "Add a Note" : "Edit the Note", action: note) }
-        let removed = lab.projects.removed(in: archive).count
+        let removed = lab.store.removed(in: archive).count
         if removed > 0 {
             Divider()
             Button("Restore Removed Photos (\(removed))") { lab.restoreRemoved(in: archive) }
         }
         Divider()
-        Button("Remove the Archive from the Catalog…") { lab.removeProject(archive) }
+        Button("Remove the Archive from the Catalog…") { lab.removeArchive(archive) }
     }
 }
 
@@ -436,7 +436,7 @@ extension SidebarRow where Adding == EmptyView {
 }
 
 /// A Roll's look, as a real roll has one film: a film stock or a recipe chosen here goes on every photograph
-/// in it, and is kept on the Roll (`BoxRoll.look`), ticked. With "One film stock per Roll" (Settings), photographs put
+/// in it, and is kept on the Roll (`Roll.look`), ticked. With "One film stock per Roll" (Settings), photographs put
 /// in it later get it too.
 struct RollLookMenu: View {
     let lab: LabState
@@ -446,7 +446,7 @@ struct RollLookMenu: View {
         let model = lab.model
         let current: String? = {
             guard case .roll(let id, let box) = holder else { return nil }
-            return lab.projects.boxRoll(id, in: box)?.roll.look
+            return lab.store.roll(id, in: box)?.roll.look
         }()
         // The one ticked unticks: the Roll keeps no look, and its photographs keep their development.
         Menu("Load a Film on the Roll") {

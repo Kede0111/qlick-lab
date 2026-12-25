@@ -223,7 +223,7 @@ import SwiftUI
                 detail: "Quitting stops the import after the file being copied. Everything already copied stays, nothing on the source is touched, and Qlick Lab offers to import the rest when it opens again.",
                 buttons: [.init(title: "Quit"), .init(title: "Cancel", role: .cancel)]), 0))
         }
-        if model.lab.projects.isOpen, !model.lab.projects.writeUnwritten() {
+        if model.lab.store.isOpen, !model.lab.store.writeUnwritten() {
             questions.append((model.lab.unwrittenQuestion(button: "Quit Without Saving"), 1))
         }
         if model.exporting {
@@ -541,7 +541,7 @@ struct CanvasArea: View {
     /// What's drawn on the photograph by hand, when Develop shows it.
     private var annotations: [SheetMark] {
         guard model.lab.developAnnotations, model.lab.workspace == .develop, let item = model.sourceItem else { return [] }
-        return model.lab.projects.annotations(on: item)
+        return model.lab.store.annotations(on: item)
     }
 
     @ViewBuilder private var photograph: some View {

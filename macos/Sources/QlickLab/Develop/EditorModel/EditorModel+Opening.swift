@@ -68,7 +68,7 @@ extension EditorModel {
         open(url, restoring: nil)
     }
 
-    /// A list of photographs from several folders (a whole project, a selection: `PhotoFolder.register`),
+    /// A list of photographs from several folders (a whole Archive, a Box: `PhotoFolder.register`),
     /// opened in the grid on its first photograph, the library listing the list. `allowEmpty`: a list with nothing in it
     /// opens too, no photograph open (a Box holding only Boxes and Rolls, shown on its shelf).
     func openList(_ list: URL, allowEmpty: Bool = false) {

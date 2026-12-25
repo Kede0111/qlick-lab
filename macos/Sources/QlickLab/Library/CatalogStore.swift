@@ -9,7 +9,7 @@ import os
 /// beside it. The Folder only adds what a folder can't say: a name, the film loaded, the camera, notes (its card).
 /// The folders under it are read from the disk (`FolderTrees`); one of them gets an entry of its own once its card is
 /// written.
-struct LabRoll: Codable, Identifiable, Hashable, Sendable {
+struct ArchiveFolder: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
     /// The folder's path, and a bookmark that still finds it after it's renamed or moved on the same volume.
@@ -26,13 +26,13 @@ struct LabRoll: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// A Roll inside a Box: photographs chosen from any Archive, by their paths. Kept in the catalogue only.
-struct BoxRoll: Codable, Identifiable, Hashable, Sendable {
+struct Roll: Codable, Identifiable, Hashable, Sendable {
     var id = UUID()
     var name: String
     var frames: [String] = []
     var createdAt = Date()
     /// A Smart Roll's rules. Its photographs are those of the catalogue that meet them, found when it's
-    /// shown (`ProjectStore.smartFrames`); none are kept in `frames`.
+    /// shown (`CatalogStore.smartFrames`); none are kept in `frames`.
     var rules: RuleGroup? = nil
     /// The Roll's look, as a real roll has one film: a film stock's id (`film:<id>`) or a recipe's name
     /// (`recipe:<name>`) chosen from its menu. With Settings' "One film stock per Roll", photographs put in it later get
@@ -63,7 +63,7 @@ struct LabBox: Codable, Identifiable, Hashable, Sendable {
     var frames: [String] = []
     /// The Boxes inside it.
     var boxes: [LabBox] = []
-    var rolls: [BoxRoll] = []
+    var rolls: [Roll] = []
     var createdAt = Date()
     /// The order its photographs were put in by hand (Custom Order), everything it shows included; nil until
     /// they are. Those not in it follow, as they come.
@@ -103,17 +103,17 @@ struct LabBox: Codable, Identifiable, Hashable, Sendable {
 }
 
 /// An Archive: what one import subject holds ("Leica M11", "Spain 2026"): its Folders, the places on disk its
-/// photographs live, shown as the disk has them. (The type kept its first name, project; the interface says Archive.)
-struct LabProject: Codable, Identifiable, Hashable, Sendable {
-    /// 2: no more Arrivals or selections (converted at load: `ProjectStore.convert`).
+/// photographs live, shown as the disk has them.
+struct Archive: Codable, Identifiable, Hashable, Sendable {
+    /// 2: no more Arrivals or selections (converted at load: `CatalogStore.convert`).
     static let schema = 2
-    var schema = LabProject.schema
+    var schema = Archive.schema
     var id = UUID()
     var name: String
     var notes = ""
     var createdAt = Date()
     /// The Archive's Folders (the imported locations, and the folders under them that have a card).
-    var rolls: [LabRoll] = []
+    var folders: [ArchiveFolder] = []
     var archived = false
     /// Its place among the Archives in the sidebar, once moved there by hand; before that, the order they were made in.
     var order: Int? = nil
@@ -123,9 +123,14 @@ struct LabProject: Codable, Identifiable, Hashable, Sendable {
     var frames: [String]? = nil
 
     enum Kind: String, Codable, Sendable { case arrivals, selection }
+
+    /// The names in the file: an Archive's Folders are still `rolls` there, as when they were first written.
+    private enum CodingKeys: String, CodingKey {
+        case schema, id, name, notes, createdAt, folders = "rolls", archived, order, kind, frames
+    }
 }
 
-/// One of the catalogue's files, as the lab keeps track of what it couldn't write or read (`ProjectStore.unwritten`).
+/// One of the catalogue's files, as the lab keeps track of what it couldn't write or read (`CatalogStore.unwritten`).
 enum CatalogPart: Hashable, Sendable {
     case archive(UUID), boxes, removed, stacks, annotations
 
@@ -212,7 +217,7 @@ enum Holder: Hashable, Sendable {
     }
 }
 
-/// What a list on the contact sheet shows (`ProjectStore.viewFolder`): a whole Archive, a Folder with the folders
+/// What a list on the contact sheet shows (`CatalogStore.viewFolder`): a whole Archive, a Folder with the folders
 /// under it, a Box, a Roll of a Box.
 enum LabView: Hashable, Sendable {
     case archive(UUID)
@@ -238,7 +243,7 @@ enum LabView: Hashable, Sendable {
 }
 
 /// What a Folder holds, counted from it and the folders under it, and their sidecars.
-struct RollStats: Equatable, Sendable {
+struct FolderStats: Equatable, Sendable {
     var total = 0
     var picks = 0
     var rejects = 0
@@ -247,7 +252,7 @@ struct RollStats: Equatable, Sendable {
     /// The films its developments are on, by stock id, with how many frames each: what the library's search finds
     /// a years-old development by.
     var films: [String: Int] = [:]
-    /// The keywords its photographs carry, with how many each (`ProjectStore.keywordCounts`).
+    /// The keywords its photographs carry, with how many each (`CatalogStore.keywordCounts`).
     var keywords: [String: Int] = [:]
     /// File names, in order, relative to the folder (`2026-09-19/L1004394.DNG` below it), for the search and for its
     /// first frames.
@@ -257,10 +262,10 @@ struct RollStats: Equatable, Sendable {
 
 /// The Archives, one small JSON file each in the catalogue, and the Boxes (`BoxesFile`). Removing an Archive, a
 /// Folder, a Box or a Roll only forgets it: photographs and sidecars are never touched.
-@MainActor @Observable final class ProjectStore {
+@MainActor @Observable final class CatalogStore {
     static let toSortName = "To Sort"
-    private(set) var projects: [LabProject] = []
-    private(set) var stats: [UUID: RollStats] = [:]
+    private(set) var archives: [Archive] = []
+    private(set) var stats: [UUID: FolderStats] = [:]
     /// The open catalog's folder (`CatalogList`).
     private(set) var directory: URL
     /// The Archives' Folders as the disk has them, followed as it changes.
@@ -307,7 +312,7 @@ struct RollStats: Equatable, Sendable {
         unreadable = []
         counting.values.forEach { $0.cancel() }
         countingAll?.cancel(); countingAll = nil; recounting?.cancel(); recounting = nil
-        projects = []
+        archives = []
         boxes = []
         removed = []
         stacks = []
@@ -330,15 +335,15 @@ struct RollStats: Equatable, Sendable {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        // The folders of links whole projects were shown through before 0.3: lists need none now. Only the links go.
+        // The folders of links whole Archives were shown through before 0.3: lists need none now. Only the links go.
         try? FileManager.default.removeItem(at: directory.appendingPathComponent("Views", isDirectory: true))
         let candidates = files.filter { $0.pathExtension == "json" && ![SavedImportSettings.fileName, BoxesFile.fileName, RemovedFile.fileName, LastImportFile.fileName, StacksFile.fileName, AnnotationsFile.fileName].contains($0.lastPathComponent) }
-        projects = candidates
-            .compactMap { try? decoder.decode(LabProject.self, from: Data(contentsOf: $0)) }
+        archives = candidates
+            .compactMap { try? decoder.decode(Archive.self, from: Data(contentsOf: $0)) }
             // A newer schema is left alone, never written over.
-            .filter { $0.schema <= LabProject.schema }
+            .filter { $0.schema <= Archive.schema }
             .sorted { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
-        everyArchiveRead = projects.count == candidates.count
+        everyArchiveRead = archives.count == candidates.count
         // A file that's there but can't be read (damaged, or a newer lab's) is said, and never written over: what it
         // holds isn't known, so nothing here can stand for it.
         unreadable = []
@@ -346,7 +351,7 @@ struct RollStats: Equatable, Sendable {
         if RemovedFile.isForeign(inCatalog: directory) { unreadable.insert(.removed) }
         if StacksFile.isForeign(inCatalog: directory) { unreadable.insert(.stacks) }
         if AnnotationsFile.isForeign(inCatalog: directory) { unreadable.insert(.annotations) }
-        let read = Set(projects.map(\.id))
+        let read = Set(archives.map(\.id))
         for case let id? in candidates.map({ UUID(uuidString: $0.deletingPathExtension().lastPathComponent) }) where !read.contains(id) { unreadable.insert(.archive(id)) }
         boxes = unreadable.contains(.boxes) ? [] : BoxesFile.read(inCatalog: directory) ?? []
         removed = unreadable.contains(.removed) ? [] : RemovedFile.read(inCatalog: directory) ?? []
@@ -360,20 +365,20 @@ struct RollStats: Equatable, Sendable {
     /// Catalogues before 0.4, once: Arrivals becomes the Archive “To Sort”, each selection a Box of the same name.
     /// Only the catalogue's files change; nothing on disk moves.
     private func convert() {
-        for index in projects.indices where projects[index].kind == .arrivals {
-            let id = projects[index].id
-            if projects[index].rolls.isEmpty {
+        for index in archives.indices where archives[index].kind == .arrivals {
+            let id = archives[index].id
+            if archives[index].folders.isEmpty {
                 try? FileManager.default.removeItem(at: file(id))
                 continue
             }
-            projects[index].kind = nil
-            projects[index].name = uniqueName(Self.toSortName, except: id)
-            save(projects[index])
+            archives[index].kind = nil
+            archives[index].name = uniqueName(Self.toSortName, except: id)
+            save(archives[index])
         }
-        projects.removeAll { $0.kind == .arrivals }
-        let selections = projects.filter { $0.kind == .selection }
+        archives.removeAll { $0.kind == .arrivals }
+        let selections = archives.filter { $0.kind == .selection }
         guard !selections.isEmpty else { return }
-        projects.removeAll { $0.kind == .selection }
+        archives.removeAll { $0.kind == .selection }
         for selection in selections.sorted(by: { $0.createdAt < $1.createdAt }) where !boxes.contains(where: { $0.id == selection.id }) {
             boxes.append(LabBox(id: selection.id, name: uniqueBoxName(selection.name), frames: selection.frames ?? [], createdAt: selection.createdAt))
         }
@@ -385,20 +390,20 @@ struct RollStats: Equatable, Sendable {
     private func file(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString + ".json") }
 
     /// Writes every Archive again: File › Catalog › Save. Each change is written as it's made, so this only makes sure.
-    func saveAll() { for project in projects { save(project) }; saveBoxes(); writeUnwritten() }
+    func saveAll() { for archive in archives { save(archive) }; saveBoxes(); writeUnwritten() }
 
-    @discardableResult func save(_ project: LabProject) -> Bool {
-        note(.archive(project.id)) { try write(project, inCatalog: directory) }
+    @discardableResult func save(_ archive: Archive) -> Bool {
+        note(.archive(archive.id)) { try write(archive, inCatalog: directory) }
     }
 
-    private func write(_ project: LabProject, inCatalog directory: URL) throws {
-        var project = project
-        project.schema = LabProject.schema
+    private func write(_ archive: Archive, inCatalog directory: URL) throws {
+        var archive = archive
+        archive.schema = Archive.schema
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try encoder.encode(project).write(to: directory.appendingPathComponent(file(project.id).lastPathComponent), options: .atomic)
+        try encoder.encode(archive).write(to: directory.appendingPathComponent(file(archive.id).lastPathComponent), options: .atomic)
     }
 
     // MARK: Changes that couldn't be written
@@ -481,7 +486,7 @@ struct RollStats: Equatable, Sendable {
     private func write(_ part: CatalogPart, inCatalog directory: URL) throws {
         switch part {
         case .archive(let id):
-            if let project = archive(id) { return try write(project, inCatalog: directory) }
+            if let archive = archive(id) { return try write(archive, inCatalog: directory) }
             // Removed since: its file goes.
             let file = directory.appendingPathComponent(file(id).lastPathComponent)
             if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
@@ -504,30 +509,30 @@ struct RollStats: Equatable, Sendable {
     // MARK: Archives
 
     /// Every Archive (kept for the code that named them so; there is one kind now).
-    var ordinary: [LabProject] { projects }
+    var ordinary: [Archive] { archives }
 
     /// An Archive by its name, ignoring case.
-    func project(named name: String) -> LabProject? {
-        projects.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    func archive(named name: String) -> Archive? {
+        archives.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
 
-    func archive(_ id: UUID) -> LabProject? { projects.first { $0.id == id } }
+    func archive(_ id: UUID) -> Archive? { archives.first { $0.id == id } }
 
     /// The Archive “To Sort”, where an import without an Archive goes; made if it isn't there yet.
-    func toSort() -> LabProject {
-        if let found = project(named: Self.toSortName) { return found }
+    func toSort() -> Archive {
+        if let found = archive(named: Self.toSortName) { return found }
         return create(named: Self.toSortName)
     }
 
-    @discardableResult func create(named name: String) -> LabProject {
-        let project = LabProject(name: uniqueName(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "New Archive" : name))
-        projects.append(project)
-        save(project)
-        return project
+    @discardableResult func create(named name: String) -> Archive {
+        let archive = Archive(name: uniqueName(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "New Archive" : name))
+        archives.append(archive)
+        save(archive)
+        return archive
     }
 
     func uniqueName(_ name: String, except: UUID? = nil) -> String {
-        Self.unique(name, taken: projects.filter { $0.id != except }.map(\.name))
+        Self.unique(name, taken: archives.filter { $0.id != except }.map(\.name))
     }
 
     nonisolated static func unique(_ name: String, taken names: [String]) -> String {
@@ -538,14 +543,14 @@ struct RollStats: Equatable, Sendable {
         return "\(name) \(n)"
     }
 
-    func update(_ id: UUID, _ change: (inout LabProject) -> Void) {
-        guard let index = projects.firstIndex(where: { $0.id == id }) else { return }
-        var project = projects[index]
-        change(&project)
-        guard project != projects[index] else { return }
-        let rollsChanged = project.rolls.map(\.folder) != projects[index].rolls.map(\.folder)
-        projects[index] = project
-        save(project)
+    func update(_ id: UUID, _ change: (inout Archive) -> Void) {
+        guard let index = archives.firstIndex(where: { $0.id == id }) else { return }
+        var archive = archives[index]
+        change(&archive)
+        guard archive != archives[index] else { return }
+        let rollsChanged = archive.folders.map(\.folder) != archives[index].folders.map(\.folder)
+        archives[index] = archive
+        save(archive)
         if rollsChanged { followFolders() }
     }
 
@@ -557,8 +562,8 @@ struct RollStats: Equatable, Sendable {
 
     /// Forgets the Archive. Its photographs and their sidecars stay where they are.
     func remove(_ id: UUID) {
-        for roll in projects.first(where: { $0.id == id })?.rolls ?? [] { counting[roll.id]?.cancel(); stats[roll.id] = nil }
-        projects.removeAll { $0.id == id }
+        for roll in archives.first(where: { $0.id == id })?.folders ?? [] { counting[roll.id]?.cancel(); stats[roll.id] = nil }
+        archives.removeAll { $0.id == id }
         note(.archive(id)) { try write(.archive(id), inCatalog: directory) }
         followFolders()
     }
@@ -627,7 +632,7 @@ struct RollStats: Equatable, Sendable {
     var allBoxes: [LabBox] { boxes.flatMap(\.all) }
 
     /// A Roll of a Box, with its Box.
-    func boxRoll(_ id: UUID, in boxID: UUID) -> (box: LabBox, roll: BoxRoll)? {
+    func roll(_ id: UUID, in boxID: UUID) -> (box: LabBox, roll: Roll)? {
         guard let box = box(boxID), let roll = box.rolls.first(where: { $0.id == id }) else { return nil }
         return (box, roll)
     }
@@ -654,7 +659,7 @@ struct RollStats: Equatable, Sendable {
             var seen: Set<String> = []
             return ManualOrder.ordered((box.allFrames + smart.flatMap { smartFrames($0) }).filter { seen.insert($0).inserted }, by: box.order)
         case .roll(let id, let boxID):
-            guard let roll = boxRoll(id, in: boxID)?.roll else { return [] }
+            guard let roll = roll(id, in: boxID)?.roll else { return [] }
             if let rules = roll.rules { return smartFrames?(rules) ?? [] }
             return roll.frames
         }
@@ -668,14 +673,14 @@ struct RollStats: Equatable, Sendable {
     /// Whether the holder is a Smart Roll: filled by its rules, never by hand.
     func isSmart(_ holder: Holder?) -> Bool {
         guard case .roll(let id, let box)? = holder else { return false }
-        return boxRoll(id, in: box)?.roll.isSmart == true
+        return roll(id, in: box)?.roll.isSmart == true
     }
 
     /// A new Smart Roll in a Box.
-    @discardableResult func createSmartRoll(named name: String, in boxID: UUID, rules: RuleGroup) -> BoxRoll? {
+    @discardableResult func createSmartRoll(named name: String, in boxID: UUID, rules: RuleGroup) -> Roll? {
         guard let box = box(boxID) else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let roll = BoxRoll(name: Self.unique(trimmed.isEmpty ? "Smart Roll" : trimmed, taken: box.rolls.map(\.name)), rules: rules)
+        let roll = Roll(name: Self.unique(trimmed.isEmpty ? "Smart Roll" : trimmed, taken: box.rolls.map(\.name)), rules: rules)
         changeBox(boxID) { $0.rolls.append(roll) }
         return roll
     }
@@ -701,7 +706,7 @@ struct RollStats: Equatable, Sendable {
     /// The Boxes shown as Boxes: every one on top but the loose Rolls' own.
     var listedBoxes: [LabBox] { boxes.filter { $0.id != Self.looseID } }
     /// The Rolls at the top, in no Box.
-    var looseRolls: [BoxRoll] { boxes.first { $0.id == Self.looseID }?.rolls ?? [] }
+    var looseRolls: [Roll] { boxes.first { $0.id == Self.looseID }?.rolls ?? [] }
     /// The loose Rolls' Box, made the first time one is put there.
     func looseBoxID() -> UUID {
         if !boxes.contains(where: { $0.id == Self.looseID }) {
@@ -725,10 +730,10 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// A new Roll in a Box, holding `frames` (photographs chosen, or a Folder's dropped on the Box).
-    @discardableResult func createRoll(named name: String, in boxID: UUID, frames: [URL] = []) -> BoxRoll? {
+    @discardableResult func createRoll(named name: String, in boxID: UUID, frames: [URL] = []) -> Roll? {
         guard let box = box(boxID) else { return nil }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let roll = BoxRoll(name: Self.unique(trimmed.isEmpty ? "New Roll" : trimmed, taken: box.rolls.map(\.name)), frames: Self.paths(frames))
+        let roll = Roll(name: Self.unique(trimmed.isEmpty ? "New Roll" : trimmed, taken: box.rolls.map(\.name)), frames: Self.paths(frames))
         changeBox(boxID) { $0.rolls.append(roll) }
         return roll
     }
@@ -826,15 +831,15 @@ struct RollStats: Equatable, Sendable {
         saveBoxes()
     }
 
-    /// The Archives in this order, each with its place written down (`LabProject.order`), so the sidebar keeps it.
+    /// The Archives in this order, each with its place written down (`Archive.order`), so the sidebar keeps it.
     func reorderArchives(_ ids: [UUID]) {
-        var ordered = ids.compactMap { id in projects.first { $0.id == id } }
-        ordered += projects.filter { !ids.contains($0.id) }
+        var ordered = ids.compactMap { id in archives.first { $0.id == id } }
+        ordered += archives.filter { !ids.contains($0.id) }
         for index in ordered.indices where ordered[index].order != index {
             ordered[index].order = index
             save(ordered[index])
         }
-        projects = ordered
+        archives = ordered
     }
 
     // MARK: Locating a Folder
@@ -853,14 +858,14 @@ struct RollStats: Equatable, Sendable {
     func relocate(from old: String, to new: String) {
         guard old != new else { return }
         let move = { (path: String) in Self.moved(path, from: old, to: new) }
-        for index in projects.indices {
-            var project = projects[index], changed = false
-            for roll in project.rolls.indices where move(project.rolls[roll].folder) != project.rolls[roll].folder {
-                project.rolls[roll].folder = move(project.rolls[roll].folder)
-                project.rolls[roll].bookmark = nil
+        for index in archives.indices {
+            var archive = archives[index], changed = false
+            for entry in archive.folders.indices where move(archive.folders[entry].folder) != archive.folders[entry].folder {
+                archive.folders[entry].folder = move(archive.folders[entry].folder)
+                archive.folders[entry].bookmark = nil
                 changed = true
             }
-            if changed { projects[index] = project; save(project) }
+            if changed { archives[index] = archive; save(archive) }
         }
         replaceBoxes(boxes.map { $0.moving(move) })
         replaceRemoved(Set(removed.map(move)))
@@ -884,9 +889,9 @@ struct RollStats: Equatable, Sendable {
             box.boxes.forEach(add)
         }
         boxes.forEach(add)
-        for roll in projects.flatMap(\.rolls) where roll.folder == folder || roll.folder.hasPrefix(prefix) {
-            let root = roll.folder
-            paths.formUnion((stats[roll.id]?.names ?? []).map { root + "/" + $0 })
+        for entry in archives.flatMap(\.folders) where entry.folder == folder || entry.folder.hasPrefix(prefix) {
+            let root = entry.folder
+            paths.formUnion((stats[entry.id]?.names ?? []).map { root + "/" + $0 })
         }
         return paths
     }
@@ -896,30 +901,30 @@ struct RollStats: Equatable, Sendable {
     /// What the sidebar's gestures change: the Boxes, and the Archives (their order, their Folders).
     struct Snapshot: Equatable {
         var boxes: [LabBox]
-        var projects: [LabProject]
+        var archives: [Archive]
         var removed: Set<String> = []
         var stacks: [PhotoStack] = []
     }
 
-    var snapshot: Snapshot { Snapshot(boxes: boxes, projects: projects, removed: removed, stacks: stacks) }
+    var snapshot: Snapshot { Snapshot(boxes: boxes, archives: archives, removed: removed, stacks: stacks) }
 
     /// Puts the Boxes and the Archives back as they were. An Archive made or removed since is left as it is.
     func restore(_ snapshot: Snapshot) {
         replaceBoxes(snapshot.boxes)
         replaceRemoved(snapshot.removed)
         replaceStacks(snapshot.stacks)
-        var restored: [LabProject] = []
-        for old in snapshot.projects {
-            guard let now = projects.first(where: { $0.id == old.id }) else { continue }
+        var restored: [Archive] = []
+        for old in snapshot.archives {
+            guard let now = archives.first(where: { $0.id == old.id }) else { continue }
             if now != old { save(old) }
             restored.append(old)
         }
-        restored += projects.filter { project in !snapshot.projects.contains { $0.id == project.id } }
-        let foldersChanged = restored.map { $0.rolls.map(\.folder) } != projects.map { $0.rolls.map(\.folder) }
-        projects = restored
+        restored += archives.filter { archive in !snapshot.archives.contains { $0.id == archive.id } }
+        let foldersChanged = restored.map { $0.folders.map(\.folder) } != archives.map { $0.folders.map(\.folder) }
+        archives = restored
         if foldersChanged {
             followFolders()
-            for roll in projects.flatMap(\.rolls) where stats[roll.id] == nil { count(roll) }
+            for entry in archives.flatMap(\.folders) where stats[entry.id] == nil { count(entry) }
         }
     }
 
@@ -940,28 +945,28 @@ struct RollStats: Equatable, Sendable {
 
     /// Adds `folders` to the Archive, skipping those it already has. A folder is added as it is, with every folder
     /// under it: the tree is the disk's (`FolderTrees`).
-    @discardableResult func addRolls(_ folders: [URL], to id: UUID) -> [LabRoll] {
-        var added: [LabRoll] = []
-        update(id) { project in
+    @discardableResult func addFolders(_ folders: [URL], to id: UUID) -> [ArchiveFolder] {
+        var added: [ArchiveFolder] = []
+        update(id) { archive in
             for folder in folders where Self.holdsPhotographs(folder) {
                 let path = folder.labStandardized.path
-                guard !project.rolls.contains(where: { $0.folder == path }) else { continue }
-                let roll = Self.entry(for: folder)
-                project.rolls.append(roll)
-                added.append(roll)
+                guard !archive.folders.contains(where: { $0.folder == path }) else { continue }
+                let entry = Self.entry(for: folder)
+                archive.folders.append(entry)
+                added.append(entry)
             }
         }
-        for roll in added { count(roll) }
+        for entry in added { count(entry) }
         return added
     }
 
     /// A new entry for a folder, with the card it brings (another catalogue, another Mac).
-    private static func entry(for folder: URL) -> LabRoll {
+    private static func entry(for folder: URL) -> ArchiveFolder {
         let folder = folder.labStandardized
-        var roll = LabRoll(name: folder.lastPathComponent, folder: folder.path,
+        var entry = ArchiveFolder(name: folder.lastPathComponent, folder: folder.path,
                            bookmark: try? folder.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil))
-        RollCardFile.read(in: folder)?.apply(to: &roll)
-        return roll
+        FolderCardFile.read(in: folder)?.apply(to: &entry)
+        return entry
     }
 
     /// Whether `folder` holds a photograph, itself or in any folder under it (hidden folders and packages aside).
@@ -974,19 +979,19 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// The Archive's Folders on top, in its order: those no other of its Folders holds.
-    func roots(of archive: LabProject) -> [URL] {
-        let folders = archive.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) }
+    func roots(of archive: Archive) -> [URL] {
+        let folders = archive.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) }
         return folders.filter { folder in !folders.contains { folder.path.hasPrefix($0.path + "/") } }
             .reduce(into: [URL]()) { kept, folder in if !kept.contains(folder) { kept.append(folder) } }
     }
 
     /// The Archive whose Folders hold `path`, the deepest Folder first: the entry for exactly that folder, or the
     /// one that holds it.
-    func place(of path: String) -> (archive: LabProject, entry: LabRoll)? {
-        var best: (archive: LabProject, entry: LabRoll)?
-        for archive in projects {
-            for roll in archive.rolls where roll.folder == path || path.hasPrefix(roll.folder + "/") {
-                if best == nil || roll.folder.count > best!.entry.folder.count { best = (archive, roll) }
+    func place(of path: String) -> (archive: Archive, entry: ArchiveFolder)? {
+        var best: (archive: Archive, entry: ArchiveFolder)?
+        for archive in archives {
+            for entry in archive.folders where entry.folder == path || path.hasPrefix(entry.folder + "/") {
+                if best == nil || entry.folder.count > best!.entry.folder.count { best = (archive, entry) }
             }
         }
         return best
@@ -994,22 +999,22 @@ struct RollStats: Equatable, Sendable {
 
     /// A folder of an Archive as the lab knows it: its own entry, or one made for the moment (the disk's name, the
     /// film and camera of the Folder holding it).
-    func folder(_ path: String, in archive: LabProject) -> LabRoll {
-        if let own = archive.rolls.first(where: { $0.folder == path }) { return own }
-        var made = LabRoll(id: Self.stableID(path), name: (path as NSString).lastPathComponent, folder: path)
-        if let holder = archive.rolls.filter({ path.hasPrefix($0.folder + "/") }).max(by: { $0.folder.count < $1.folder.count }) {
+    func folder(_ path: String, in archive: Archive) -> ArchiveFolder {
+        if let own = archive.folders.first(where: { $0.folder == path }) { return own }
+        var made = ArchiveFolder(id: Self.stableID(path), name: (path as NSString).lastPathComponent, folder: path)
+        if let holder = archive.folders.filter({ path.hasPrefix($0.folder + "/") }).max(by: { $0.folder.count < $1.folder.count }) {
             made.film = holder.film; made.camera = holder.camera
         }
         return made
     }
 
     /// The entry of a folder under one of the Archive's Folders, made when its card is first written.
-    func folderEntry(_ path: String, in archiveID: UUID) -> LabRoll? {
+    func folderEntry(_ path: String, in archiveID: UUID) -> ArchiveFolder? {
         guard let archive = archive(archiveID) else { return nil }
-        if let own = archive.rolls.first(where: { $0.folder == path }) { return own }
-        let roll = Self.entry(for: URL(fileURLWithPath: path, isDirectory: true))
-        update(archiveID) { $0.rolls.append(roll) }
-        return roll
+        if let own = archive.folders.first(where: { $0.folder == path }) { return own }
+        let entry = Self.entry(for: URL(fileURLWithPath: path, isDirectory: true))
+        update(archiveID) { $0.folders.append(entry) }
+        return entry
     }
 
     private nonisolated static func stableID(_ path: String) -> UUID {
@@ -1020,14 +1025,14 @@ struct RollStats: Equatable, Sendable {
 
     /// The folders of the Archive that hold photographs, in the tree's order: each Folder on top, then those under it.
     /// Before the disk is read, the Folders the catalogue knows.
-    func photoFolders(of archive: LabProject) -> [URL] {
+    func photoFolders(of archive: Archive) -> [URL] {
         var seen: Set<String> = [], folders: [URL] = []
         for root in roots(of: archive) {
             let found: [URL]
             if let tree = tree(root) { found = tree.all.filter { $0.photos > 0 }.map(\.url) }
             else {
                 let path = root.path
-                found = archive.rolls.filter { $0.folder == path || $0.folder.hasPrefix(path + "/") }.compactMap { resolve($0, in: archive.id) }
+                found = archive.folders.filter { $0.folder == path || $0.folder.hasPrefix(path + "/") }.compactMap { resolve($0, in: archive.id) }
             }
             for folder in found where seen.insert(folder.labStandardized.path).inserted { folders.append(folder) }
         }
@@ -1055,16 +1060,16 @@ struct RollStats: Equatable, Sendable {
 
     /// The trees follow every Archive's Folders on top.
     func followFolders() {
-        folders.follow(Set(projects.flatMap { roots(of: $0) }.map(\.labStandardized)))
+        folders.follow(Set(archives.flatMap { roots(of: $0) }.map(\.labStandardized)))
     }
 
-    func updateRoll(_ roll: UUID, in project: UUID, _ change: (inout LabRoll) -> Void) {
-        var changed: LabRoll?
-        update(project) { project in
-            guard let index = project.rolls.firstIndex(where: { $0.id == roll }) else { return }
-            let before = RollCardFile(project.rolls[index])
-            change(&project.rolls[index])
-            if RollCardFile(project.rolls[index]) != before { changed = project.rolls[index] }
+    func updateFolder(_ entry: UUID, in archive: UUID, _ change: (inout ArchiveFolder) -> Void) {
+        var changed: ArchiveFolder?
+        update(archive) { archive in
+            guard let index = archive.folders.firstIndex(where: { $0.id == entry }) else { return }
+            let before = FolderCardFile(archive.folders[index])
+            change(&archive.folders[index])
+            if FolderCardFile(archive.folders[index]) != before { changed = archive.folders[index] }
         }
         if let changed { writeCard(of: changed) }
     }
@@ -1073,47 +1078,47 @@ struct RollStats: Equatable, Sendable {
 
     @ObservationIgnored private var cardWrites: [UUID: Task<Void, Never>] = [:]
 
-    /// Writes a Folder's card into it (`RollCardFile`), a moment after the last change: the editor changes it at
+    /// Writes a Folder's card into it (`FolderCardFile`), a moment after the last change: the editor changes it at
     /// each letter typed. Off the main thread, as a disk on the network answers slowly.
-    func writeCard(of roll: LabRoll) {
-        cardWrites[roll.id]?.cancel()
-        let card = RollCardFile(roll), folder = roll.url
-        cardWrites[roll.id] = Task { [weak self] in
+    func writeCard(of entry: ArchiveFolder) {
+        cardWrites[entry.id]?.cancel()
+        let card = FolderCardFile(entry), folder = entry.url
+        cardWrites[entry.id] = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard !Task.isCancelled else { return }
             _ = await Task.detached(priority: .utility) { card.write(in: folder) }.value
-            self?.cardWrites[roll.id] = nil
+            self?.cardWrites[entry.id] = nil
         }
     }
 
     /// Brings a Folder and its card together once it has been read: the card wins (it may have been changed in
     /// another catalogue or on another Mac); a Folder without a card, from before 0.3, gets one.
-    private func reconcile(_ id: UUID, card: RollCardFile?) {
-        guard cardWrites[id] == nil, let project = projects.first(where: { $0.rolls.contains { $0.id == id } }),
-              let roll = project.rolls.first(where: { $0.id == id }) else { return }
+    private func reconcile(_ id: UUID, card: FolderCardFile?) {
+        guard cardWrites[id] == nil, let archive = archives.first(where: { $0.folders.contains { $0.id == id } }),
+              let entry = archive.folders.first(where: { $0.id == id }) else { return }
         if let card {
-            var updated = roll
+            var updated = entry
             card.apply(to: &updated)
-            if updated != roll { update(project.id) { if let index = $0.rolls.firstIndex(where: { $0.id == id }) { $0.rolls[index] = updated } } }
-        } else if !RollCardFile(roll).isBlank {
-            writeCard(of: roll)
+            if updated != entry { update(archive.id) { if let index = $0.folders.firstIndex(where: { $0.id == id }) { $0.folders[index] = updated } } }
+        } else if !FolderCardFile(entry).isBlank {
+            writeCard(of: entry)
         }
     }
 
     /// Moves a Folder from one Archive to another, with its card (film, camera, notes). If the other Archive already
     /// has the folder, it only leaves the first. Nothing moves on disk.
-    func moveRoll(_ roll: UUID, from source: UUID, to target: UUID) {
-        guard source != target, let moving = projects.first(where: { $0.id == source })?.rolls.first(where: { $0.id == roll }),
-              projects.contains(where: { $0.id == target }) else { return }
-        update(target) { project in
-            if !project.rolls.contains(where: { $0.folder == moving.folder }) { project.rolls.append(moving) }
+    func moveFolder(_ entry: UUID, from source: UUID, to target: UUID) {
+        guard source != target, let moving = archives.first(where: { $0.id == source })?.folders.first(where: { $0.id == entry }),
+              archives.contains(where: { $0.id == target }) else { return }
+        update(target) { archive in
+            if !archive.folders.contains(where: { $0.folder == moving.folder }) { archive.folders.append(moving) }
         }
-        update(source) { $0.rolls.removeAll { $0.id == roll } }
+        update(source) { $0.folders.removeAll { $0.id == entry } }
     }
 
-    func removeRoll(_ roll: UUID, from project: UUID) {
-        update(project) { $0.rolls.removeAll { $0.id == roll } }
-        stats[roll] = nil
+    func removeFolder(_ entry: UUID, from archive: UUID) {
+        update(archive) { $0.folders.removeAll { $0.id == entry } }
+        stats[entry] = nil
     }
 
     /// The photographs under `folders` that no Archive holds any more leave every Box and Roll, as photographs removed
@@ -1153,7 +1158,7 @@ struct RollStats: Equatable, Sendable {
     /// them out with it left there, counted but never shown. Only when every Archive could be read, so that one the
     /// lab couldn't read never empties a Box.
     func forgetFramesNoArchiveHolds() {
-        guard isOpen, everyArchiveRead, !projects.isEmpty else { return }
+        guard isOpen, everyArchiveRead, !archives.isEmpty else { return }
         var asked: [String: Bool] = [:]
         var gone: [URL] = []
         func look(_ box: LabBox) {
@@ -1171,13 +1176,13 @@ struct RollStats: Equatable, Sendable {
 
     /// An Archive removed, back as it was (Undo of Remove Archive): its file written again, its Folders followed and
     /// counted.
-    func reinstate(_ project: LabProject) {
-        guard !projects.contains(where: { $0.id == project.id }) else { return }
-        projects.append(project)
-        projects.sort { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
-        save(project)
+    func reinstate(_ archive: Archive) {
+        guard !archives.contains(where: { $0.id == archive.id }) else { return }
+        archives.append(archive)
+        archives.sort { ($0.order ?? Int.max, $0.createdAt) < ($1.order ?? Int.max, $1.createdAt) }
+        save(archive)
         followFolders()
-        for roll in project.rolls { count(roll) }
+        for entry in archive.folders { count(entry) }
     }
 
     // MARK: Lists
@@ -1204,7 +1209,7 @@ struct RollStats: Equatable, Sendable {
         case .all:
             folder = views.appendingPathComponent("all", isDirectory: true)
             var seen: Set<String> = []
-            sources = projects.flatMap(photoFolders(of:)).filter { seen.insert($0.labStandardized.path).inserted }
+            sources = archives.flatMap(photoFolders(of:)).filter { seen.insert($0.labStandardized.path).inserted }
         case .lastImport, .picks, .day, .found:
             let name: String = switch view {
             case .found: "found"
@@ -1221,7 +1226,7 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// A whole Archive's list.
-    func viewFolder(for project: LabProject) -> URL { viewFolder(for: .archive(project.id)) }
+    func viewFolder(for archive: Archive) -> URL { viewFolder(for: .archive(archive.id)) }
 
     /// What the list named `directory` shows, if it's one of these.
     func view(of directory: URL?) -> LabView? {
@@ -1239,7 +1244,7 @@ struct RollStats: Equatable, Sendable {
         case "box" where parts.count == 2:
             return UUID(uuidString: parts[1]).flatMap { box($0) != nil ? .box($0) : nil }
         case "roll" where parts.count == 3:
-            guard let box = UUID(uuidString: parts[1]), let id = UUID(uuidString: parts[2]), boxRoll(id, in: box) != nil else { return nil }
+            guard let box = UUID(uuidString: parts[1]), let id = UUID(uuidString: parts[2]), roll(id, in: box) != nil else { return nil }
             return .roll(id, box: box)
         case "folder" where parts.count > 2:
             guard let id = UUID(uuidString: parts[1]), archive(id) != nil else { return nil }
@@ -1251,30 +1256,30 @@ struct RollStats: Equatable, Sendable {
     }
 
     /// The Archive whose whole list is `directory`.
-    func project(viewFolder directory: URL?) -> LabProject? {
+    func archive(viewFolder directory: URL?) -> Archive? {
         guard case .archive(let id)? = view(of: directory) else { return nil }
         return archive(id)
     }
 
     /// The Archive and Folder whose folder is `directory`, exactly (an entry of the catalogue).
-    func find(folder directory: URL?) -> (project: LabProject, roll: LabRoll)? {
+    func find(folder directory: URL?) -> (archive: Archive, entry: ArchiveFolder)? {
         guard let path = directory?.labStandardized.path else { return nil }
-        for project in projects {
-            if let roll = project.rolls.first(where: { $0.folder == path }) { return (project, roll) }
+        for archive in archives {
+            if let entry = archive.folders.first(where: { $0.folder == path }) { return (archive, entry) }
         }
         return nil
     }
 
     /// A Folder, found again by its bookmark if it moved; the path is then brought up to date.
-    func resolve(_ roll: LabRoll, in project: UUID) -> URL? {
-        if VolumeReach.exists(roll.folder) { return roll.url }
+    func resolve(_ entry: ArchiveFolder, in archive: UUID) -> URL? {
+        if VolumeReach.exists(entry.folder) { return entry.url }
         // A disk that doesn't answer isn't searched; nor is a disk mounted, or a question asked, to find a Folder.
-        guard !VolumeReach.isSilent(roll.folder) else { return nil }
+        guard !VolumeReach.isSilent(entry.folder) else { return nil }
         var stale = false
-        guard let bookmark = roll.bookmark,
+        guard let bookmark = entry.bookmark,
               let url = try? URL(resolvingBookmarkData: bookmark, options: [.withoutUI, .withoutMounting], relativeTo: nil, bookmarkDataIsStale: &stale),
               VolumeReach.exists(url.path) else { return nil }
-        updateRoll(roll.id, in: project) { $0.folder = url.labStandardized.path }
+        updateFolder(entry.id, in: archive) { $0.folder = url.labStandardized.path }
         return url
     }
 
@@ -1284,40 +1289,40 @@ struct RollStats: Equatable, Sendable {
 
     /// The counts the catalogue's index gives without reading the disk, by folder path: only the folders it knows
     /// (`CatalogIndex.stats`).
-    @ObservationIgnored var knownStats: (([String]) async -> [String: RollStats])?
+    @ObservationIgnored var knownStats: (([String]) async -> [String: FolderStats])?
     @ObservationIgnored private var countingAll: Task<Void, Never>?
     @ObservationIgnored private var recounting: Task<Void, Never>?
 
     /// Counts every Folder: from the catalogue's index where it knows the folder, from the disk otherwise.
     /// `onlyKnown`: the index changed; the Folders it doesn't know keep their counts.
     func countAll(onlyKnown: Bool = false) {
-        let rolls = projects.flatMap(\.rolls)
+        let entries = archives.flatMap(\.folders)
         guard let knownStats else {
-            if !onlyKnown { for roll in rolls { count(roll) } }
+            if !onlyKnown { for entry in entries { count(entry) } }
             return
         }
         // A recount after the index changed doesn't stop a full count, which still has Folders to read from the disk.
         let task = onlyKnown ? recounting : countingAll
         task?.cancel()
         let next = Task { [weak self] in
-            let known = await knownStats(rolls.map(\.folder))
+            let known = await knownStats(entries.map(\.folder))
             guard !Task.isCancelled, let self else { return }
-            for roll in rolls {
-                if let counted = known[roll.folder] { self.counted(roll, counted, card: !onlyKnown) }
-                else if !onlyKnown { self.count(roll) }
+            for entry in entries {
+                if let counted = known[entry.folder] { self.counted(entry, counted, card: !onlyKnown) }
+                else if !onlyKnown { self.count(entry) }
             }
         }
         if onlyKnown { recounting = next } else { countingAll = next }
     }
 
     /// A Folder's counts known without listing it; its card is still read (it may have changed on the disk).
-    private func counted(_ roll: LabRoll, _ counted: RollStats, card: Bool) {
-        if stats[roll.id] != counted { stats[roll.id] = counted }
+    private func counted(_ entry: ArchiveFolder, _ counted: FolderStats, card: Bool) {
+        if stats[entry.id] != counted { stats[entry.id] = counted }
         guard card else { return }
-        let url = roll.url, id = roll.id
+        let url = entry.url, id = entry.id
         counting[id]?.cancel()
         counting[id] = Task { [weak self] in
-            let card = await Task.detached(priority: .utility) { RollCardFile.read(in: url) }.value
+            let card = await Task.detached(priority: .utility) { FolderCardFile.read(in: url) }.value
             guard !Task.isCancelled else { return }
             self?.reconcile(id, card: card)
         }
@@ -1326,15 +1331,15 @@ struct RollStats: Equatable, Sendable {
     /// Counts a Folder's photographs and marks off the main thread. A read that failed for a passing reason
     /// (the Mac out of files to open during a big import, a share slow to answer) keeps the count shown and is
     /// tried again a little later: the Folder isn't missing.
-    func count(_ roll: LabRoll, attempt: Int = 0) {
-        counting[roll.id]?.cancel()
-        let store = sidecars, url = roll.url, id = roll.id
+    func count(_ entry: ArchiveFolder, attempt: Int = 0) {
+        counting[entry.id]?.cancel()
+        let store = sidecars, url = entry.url, id = entry.id
         counting[id] = Task { [weak self] in
             // A count started again (a Folder filling during an import) stops the one before: they'd only queue on the disk.
             let stop = StopFlag()
-            let reading = Task.detached(priority: .utility) { () -> (RollStats, RollCardFile?)? in
+            let reading = Task.detached(priority: .utility) { () -> (FolderStats, FolderCardFile?)? in
                 guard let counted = Self.readStats(of: url, store: store, stop: stop.isSet) else { return nil }
-                return (counted, counted.missing ? nil : RollCardFile.read(in: url))
+                return (counted, counted.missing ? nil : FolderCardFile.read(in: url))
             }
             let read = await withTaskCancellationHandler { await reading.value } onCancel: { stop.set() }
             guard !Task.isCancelled, let self else { return }
@@ -1342,7 +1347,7 @@ struct RollStats: Equatable, Sendable {
                 guard attempt < Self.recountDelays.count else { return }
                 try? await Task.sleep(for: Self.recountDelays[attempt])
                 guard !Task.isCancelled else { return }
-                if let roll = self.projects.lazy.flatMap(\.rolls).first(where: { $0.id == id }) { self.count(roll, attempt: attempt + 1) }
+                if let entry = self.archives.lazy.flatMap(\.folders).first(where: { $0.id == id }) { self.count(entry, attempt: attempt + 1) }
                 return
             }
             let (counted, card) = read
@@ -1355,17 +1360,17 @@ struct RollStats: Equatable, Sendable {
     nonisolated static let recountDelays: [Duration] = [.seconds(2), .seconds(5), .seconds(15), .seconds(30), .seconds(60)]
 
     /// A folder's photographs and those of every folder under it; missing when it can't be read.
-    nonisolated static func stats(of folder: URL, store: SidecarStore?) -> RollStats {
-        readStats(of: folder, store: store) ?? RollStats(missing: true)
+    nonisolated static func stats(of folder: URL, store: SidecarStore?) -> FolderStats {
+        readStats(of: folder, store: store) ?? FolderStats(missing: true)
     }
 
     /// `stats(of:store:)`, or nil when the read failed for a passing reason (`FileLimit.isTransient`): not known yet.
-    nonisolated static func readStats(of folder: URL, store: SidecarStore?, stop: @escaping @Sendable () -> Bool = { false }) -> RollStats? {
+    nonisolated static func readStats(of folder: URL, store: SidecarStore?, stop: @escaping @Sendable () -> Bool = { false }) -> FolderStats? {
         // A disk that doesn't answer isn't waited for; it's counted again when it answers (`VolumeReach`).
-        guard VolumeReach.answers(folder.path) else { return RollStats(missing: true) }
+        guard VolumeReach.answers(folder.path) else { return FolderStats(missing: true) }
         let listing: (photos: [PhotoFile], sidecars: [String: PhotoFile])
-        do { listing = try PhotoFolder.listing(in: folder) } catch where FileLimit.isTransient(error) { return nil } catch { return RollStats(missing: true) }
-        var stats = RollStats()
+        do { listing = try PhotoFolder.listing(in: folder) } catch where FileLimit.isTransient(error) { return nil } catch { return FolderStats(missing: true) }
+        var stats = FolderStats()
         func add(_ listing: (photos: [PhotoFile], sidecars: [String: PhotoFile]), prefix: String) {
             stats.total += listing.photos.count
             stats.names += listing.photos.map { prefix + $0.name }
@@ -1397,12 +1402,12 @@ struct RollStats: Equatable, Sendable {
 /// What Undo puts back. A gesture is undone as a change, not as a whole catalogue: each part it touched
 /// (the removed photographs, the stacks, the Archives, the Boxes) goes back as it was before it, and what the catalogue
 /// gained since by other means (an import adds Folders, keeps photographs out, files them in a Box, stacks bursts) stays.
-extension ProjectStore.Snapshot {
+extension CatalogStore.Snapshot {
     /// `current` with the change from `after` to `before` made: the gesture that went from `before` to `after`, undone.
     /// Called with the two swapped, it is done again (Redo).
     static func reverting(_ current: Self, from after: Self, to before: Self) -> Self {
         Self(boxes: reverting(boxes: current.boxes, from: after.boxes, to: before.boxes),
-             projects: reverting(projects: current.projects, from: after.projects, to: before.projects),
+             archives: reverting(archives: current.archives, from: after.archives, to: before.archives),
              removed: current.removed.subtracting(after.removed.subtracting(before.removed))
                 .union(before.removed.subtracting(after.removed)),
              stacks: reverting(current.stacks, from: after.stacks, to: before.stacks))
@@ -1435,27 +1440,27 @@ extension ProjectStore.Snapshot {
 
     /// The Archives: a field the gesture changed (a name, an order, its Folders) goes back; the rest is as it is now.
     /// An Archive made or removed since is left as it is.
-    static func reverting(projects current: [LabProject], from after: [LabProject], to before: [LabProject]) -> [LabProject] {
+    static func reverting(archives current: [Archive], from after: [Archive], to before: [Archive]) -> [Archive] {
         guard after != before else { return current }
         let afterByID = Dictionary(after.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let beforeByID = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var result = current.map { now -> LabProject in
+        var result = current.map { now -> Archive in
             guard let old = beforeByID[now.id], let new = afterByID[now.id], old != new else { return now }
-            var project = now
-            if new.name != old.name { project.name = old.name }
-            if new.notes != old.notes { project.notes = old.notes }
-            if new.archived != old.archived { project.archived = old.archived }
-            if new.order != old.order { project.order = old.order }
-            project.rolls = reverting(now.rolls, from: new.rolls, to: old.rolls) { now, new, old in
-                var roll = now
-                if new.name != old.name { roll.name = old.name }
-                if new.folder != old.folder { roll.folder = old.folder; roll.bookmark = old.bookmark }
-                if new.film != old.film { roll.film = old.film }
-                if new.camera != old.camera { roll.camera = old.camera }
-                if new.notes != old.notes { roll.notes = old.notes }
-                return roll
+            var archive = now
+            if new.name != old.name { archive.name = old.name }
+            if new.notes != old.notes { archive.notes = old.notes }
+            if new.archived != old.archived { archive.archived = old.archived }
+            if new.order != old.order { archive.order = old.order }
+            archive.folders = reverting(now.folders, from: new.folders, to: old.folders) { now, new, old in
+                var entry = now
+                if new.name != old.name { entry.name = old.name }
+                if new.folder != old.folder { entry.folder = old.folder; entry.bookmark = old.bookmark }
+                if new.film != old.film { entry.film = old.film }
+                if new.camera != old.camera { entry.camera = old.camera }
+                if new.notes != old.notes { entry.notes = old.notes }
+                return entry
             }
-            return project
+            return archive
         }
         // The Archives' order in the sidebar, when the gesture moved them: as the catalogue reads it (`load`).
         if after.map(\.id) != before.map(\.id) || after.map(\.order) != before.map(\.order) {

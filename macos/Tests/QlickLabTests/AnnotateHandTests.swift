@@ -56,7 +56,7 @@ import XCTest
         desk.options = kept
         model.lab.annotating = false
         model.lab.sheet = options
-        model.lab.annotate("Clear", Dictionary(uniqueKeysWithValues: canvas.files.map { (ProjectStore.annotationKey($0), []) }))
+        model.lab.annotate("Clear", Dictionary(uniqueKeysWithValues: canvas.files.map { (CatalogStore.annotationKey($0), []) }))
         window.contentView = nil
         model.shutdown()
         canvas = nil; scroll = nil; window = nil; model = nil
@@ -78,7 +78,7 @@ import XCTest
         canvas.mouseUp(with: event(.leftMouseUp, points.last!))
     }
 
-    private func marks(_ frame: Int) -> [SheetMark] { model.lab.projects.annotations(on: canvas.files[frame]) }
+    private func marks(_ frame: Int) -> [SheetMark] { model.lab.store.annotations(on: canvas.files[frame]) }
 
     /// On a photograph seen large, a tiny rectangle at the foot of its left side, drawn or laid at a click.
     func testASmallRectangleGoesWhereItsDrawn() throws {

@@ -58,8 +58,8 @@ final class EditorFrameView: NSView {
     }
 }
 
-/// The band behind the traffic lights, with the trail of where the lab is beside them: Project › Roll › file. The
-/// earlier words are links (the project opens whole, the roll on its sheet); the rest of the band takes no clicks,
+/// The band behind the traffic lights, with the trail of where the lab is beside them: Archive › Folder › file. The
+/// earlier words are links (the Archive opens whole, the Folder on its sheet); the rest of the band takes no clicks,
 /// so the window drags and zooms from it as from any title bar.
 final class TitleBand: NSView {
     struct Crumb: Equatable {

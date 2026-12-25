@@ -176,7 +176,7 @@ struct SheetPagination: Equatable {
 
     var suggestedName: String {
         let heading = heading
-        let parts = [model.lab.current?.project.name ?? model.lab.workingArchive?.name, heading.title].compactMap { $0 }.filter { !$0.isEmpty }
+        let parts = [model.lab.current?.archive.name ?? model.lab.workingArchive?.name, heading.title].compactMap { $0 }.filter { !$0.isEmpty }
         return (parts.isEmpty ? "Contact Sheet" : "Contact sheet — " + parts.joined(separator: " — ")) + ".pdf"
     }
 
@@ -197,7 +197,7 @@ struct SheetPagination: Equatable {
             guard !Task.isCancelled else { return nil }
             let layout = pagination.layout(page)
             var renderer = ContactSheetRenderer(layout: layout, palette: palette, sidewaysVerticals: options.sidewaysVerticals,
-                                                edgeLabel: model.lab.current?.roll.film ?? "")
+                                                edgeLabel: model.lab.current?.entry.film ?? "")
             renderer.edgeInk = EdgeInk.of(film: renderer.edgeLabel, stocks: model.stocks)
             renderer.showsNumbers = options.numbers
             renderer.showsMarks = options.marks
@@ -234,7 +234,7 @@ struct SheetPagination: Equatable {
             if options.showsAnnotations {
                 for (slot, content) in contents {
                     let url = frames[range.lowerBound + slot].file.url
-                    renderer.drawAnnotations(context, index: slot, model.lab.projects.annotations(on: url), image: content.image, fallback: model.aspects.ratio(of: url))
+                    renderer.drawAnnotations(context, index: slot, model.lab.store.annotations(on: url), image: content.image, fallback: model.aspects.ratio(of: url))
                 }
             }
             let footerY = options.page.height - SheetPagination.margin + 4

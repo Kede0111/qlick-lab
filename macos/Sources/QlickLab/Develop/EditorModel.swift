@@ -837,7 +837,7 @@ import UserNotifications
 
     /// The last drag or click that changed the edit: before and after.
     @ObservationIgnored var lastInteraction: (start: EditState, end: EditState)?
-    /// The folder listed as the library instead of the open photograph's own (a whole project, its rolls
+    /// The folder listed as the library instead of the open photograph's own (a whole Archive, its Folders
     /// together). Opening anything else lets it go.
     var libraryRoot: URL?
     /// The batch exporting now, or the last one until its failures are seen.
@@ -947,7 +947,7 @@ import UserNotifications
     @ObservationIgnored var batchPopoverShown = false
     /// Shows the batch's popover under a view; set by the window controller.
     @ObservationIgnored var presentBatch: (NSView) -> Void = { _ in }
-    /// The lab round the editor: rooms, projects, the contact sheet.
+    /// The lab round the editor: rooms, the catalogue, the contact sheet.
     @ObservationIgnored private(set) lazy var lab = LabState(model: self)
     @ObservationIgnored var labGenerations: [String: Int] = [:]
     @ObservationIgnored var labGeneration = 1_000_000

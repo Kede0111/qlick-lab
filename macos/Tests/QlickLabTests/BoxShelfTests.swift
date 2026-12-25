@@ -57,7 +57,7 @@ final class BoxShelfTests: XCTestCase {
     }
 
     @MainActor func testABoxShowsItsOwnPhotographsAndItsShelf() throws {
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let a = catalogue.appendingPathComponent("A", isDirectory: true)
         let urls = ["A1.DNG", "A2.DNG", "A3.DNG", "A4.DNG"].map { a.appendingPathComponent($0) }
         let spain = try XCTUnwrap(store.createBox(named: "Spain", frames: [urls[0]]))

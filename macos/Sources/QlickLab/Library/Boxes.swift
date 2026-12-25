@@ -2,7 +2,7 @@
 import AppKit
 import SwiftUI
 
-/// Boxes: photographs chosen from any Archive, shown on one contact sheet (`ProjectStore.viewFolder`). The photographs
+/// Boxes: photographs chosen from any Archive, shown on one contact sheet (`CatalogStore.viewFolder`). The photographs
 /// stay in their folders, with their marks and developments; a Box or a Roll only lists them.
 extension LabState {
     /// The heading of the sheet on screen and of its print: the Folder (its Archive, film, camera, notes), the whole
@@ -11,18 +11,18 @@ extension LabState {
         var heading = SheetHeading()
         let view = openView
         if let current {
-            heading.title = current.roll.name
-            heading.subtitle = [current.project.name, current.roll.film, current.roll.camera].filter { !$0.isEmpty }.joined(separator: "  ·  ")
-            heading.notes = current.roll.notes
-        } else if case .archive(let id)? = view, let archive = projects.archive(id) {
-            let folders = projects.roots(of: archive).count
+            heading.title = current.entry.name
+            heading.subtitle = [current.archive.name, current.entry.film, current.entry.camera].filter { !$0.isEmpty }.joined(separator: "  ·  ")
+            heading.notes = current.entry.notes
+        } else if case .archive(let id)? = view, let archive = store.archive(id) {
+            let folders = store.roots(of: archive).count
             heading.title = archive.name
             heading.subtitle = "Archive  ·  \(folders) folder\(folders == 1 ? "" : "s")"
             heading.notes = archive.notes
-        } else if case .box(let id)? = view, let path = projects.boxPath(id) {
+        } else if case .box(let id)? = view, let path = store.boxPath(id) {
             heading.title = path.last?.name ?? ""
             heading.subtitle = (["Box"] + path.dropLast().map(\.name)).joined(separator: "  ·  ")
-        } else if case .roll(let id, let box)? = view, let path = projects.boxPath(box), let roll = path.last?.rolls.first(where: { $0.id == id }) {
+        } else if case .roll(let id, let box)? = view, let path = store.boxPath(box), let roll = path.last?.rolls.first(where: { $0.id == id }) {
             heading.title = roll.name
             heading.subtitle = ([roll.isSmart ? "Smart Roll" : "Roll"] + path.map(\.name)).joined(separator: "  ·  ")
         } else if let view, let title = Self.fixedTitle(view) {
@@ -50,8 +50,8 @@ extension LabState {
     var selectionTargets: [URL] { model.ratingTargets.map(\.photoFile) }
 
     func newBox(in parent: UUID? = nil, with frames: [URL] = []) {
-        guard projects.isOpen else { return NSSound.beep() }
-        naming = Naming(kind: .box(in: parent), name: projects.uniqueBoxName("New Box", in: parent), frames: frames)
+        guard store.isOpen else { return NSSound.beep() }
+        naming = Naming(kind: .box(in: parent), name: store.uniqueBoxName("New Box", in: parent), frames: frames)
     }
 
     func newRoll(in box: UUID, with frames: [URL] = []) {
@@ -60,7 +60,7 @@ extension LabState {
 
     /// Forgets a Box with what's inside it, once asked. The photographs aren't touched. One undo step.
     func deleteBox(_ id: UUID) {
-        guard let box = projects.box(id) else { return }
+        guard let box = store.box(id) else { return }
         let inside = box.all.count - 1 + box.all.reduce(0) { $0 + $1.rolls.count }
         Task {
             let answer = await model.ask(AppAlert(
@@ -69,19 +69,19 @@ extension LabState {
                     + "The photographs stay where they are, on the disk, in their Archives and in other Boxes.",
                 buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
             guard answer.button == 1 else { return }
-            undoable("Remove Box") { projects.deleteBox(id); return true }
+            undoable("Remove Box") { store.deleteBox(id); return true }
         }
     }
 
     func deleteRoll(_ id: UUID, in boxID: UUID) {
-        guard let found = projects.boxRoll(id, in: boxID) else { return }
+        guard let found = store.roll(id, in: boxID) else { return }
         Task {
             let answer = await model.ask(AppAlert(
                 title: "Remove the Roll “\(found.roll.name)”?",
                 detail: "The photographs stay where they are, on the disk, in their Archives and in other Boxes.",
                 buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
             guard answer.button == 1 else { return }
-            undoable("Remove Roll") { projects.deleteRoll(id, in: boxID); return true }
+            undoable("Remove Roll") { store.deleteRoll(id, in: boxID); return true }
         }
     }
 
@@ -94,9 +94,9 @@ extension LabState {
             for inner in box.boxes { walk(inner, path: names) }
             for roll in box.rolls { choices.append((.roll(roll.id, box: box.id), (names + [roll.name]).joined(separator: " › "), path.count + 1)) }
         }
-        for box in projects.listedBoxes { walk(box, path: []) }
+        for box in store.listedBoxes { walk(box, path: []) }
         // The Rolls at the top, in no Box, by their own names.
-        for roll in projects.looseRolls { choices.append((.roll(roll.id, box: ProjectStore.looseID), roll.name, 0)) }
+        for roll in store.looseRolls { choices.append((.roll(roll.id, box: CatalogStore.looseID), roll.name, 0)) }
         return choices.map { (holder: $0.0, name: $0.1, depth: $0.2) }
     }
 
@@ -106,8 +106,8 @@ extension LabState {
         let menu = NSMenu(title: rolls ? "Add to Roll" : "Add to Box")
         menu.appearance = NSAppearance(named: .darkAqua)
         let open = openHolder
-        for choice in holderChoicesAll where !projects.isSmart(choice.holder) && choice.holder.isRoll == rolls {
-            let name = rolls ? choice.name : projects.shortName(choice.holder) ?? choice.name
+        for choice in holderChoicesAll where !store.isSmart(choice.holder) && choice.holder.isRoll == rolls {
+            let name = rolls ? choice.name : store.shortName(choice.holder) ?? choice.name
             let item = ClosureMenuItem(name) { [weak self] in self?.add(frames, to: choice.holder) }
             item.indentationLevel = rolls ? 0 : min(choice.depth, 15)
             item.image = NSImage(systemSymbolName: { if case .roll = choice.holder { "film" } else { "shippingbox" } }(), accessibilityDescription: nil)
@@ -130,7 +130,7 @@ extension LabState {
         let addRoll = NSMenuItem(title: "Add to Roll" + several, action: nil, keyEquivalent: "")
         addRoll.submenu = addToBoxMenu(for: frames, rolls: true)
         var items = [add, addRoll, ClosureMenuItem("New Box from Selection…") { [weak self] in self?.newBox(with: frames) }]
-        if let open = openHolder, let name = projects.shortName(open) {
+        if let open = openHolder, let name = store.shortName(open) {
             items.append(ClosureMenuItem("Remove from “\(name)”" + several) { [weak self] in self?.removeFromOpenHolder(frames) })
         }
         // The stacks, on the photographs selected.
@@ -163,7 +163,7 @@ struct BoxMenuItems: View {
 
     var body: some View {
         let several = frames.count > 1 ? " (\(frames.count) photos)" : ""
-        let choices = lab.holderChoicesAll.filter { !lab.projects.isSmart($0.holder) }
+        let choices = lab.holderChoicesAll.filter { !lab.store.isSmart($0.holder) }
         let boxes = choices.filter { !$0.holder.isRoll }, rolls = choices.filter { $0.holder.isRoll }
         let open = lab.openHolder
         Menu("Add to Box" + several) {
@@ -171,7 +171,7 @@ struct BoxMenuItems: View {
                 // Nested as in the sidebar: each level a step in.
                 let indent = String(repeating: "\u{2003}", count: min(choice.depth, 15))
                 Button { lab.add(frames, to: choice.holder) } label: {
-                    Label(indent + (lab.projects.shortName(choice.holder) ?? ""), systemImage: "shippingbox")
+                    Label(indent + (lab.store.shortName(choice.holder) ?? ""), systemImage: "shippingbox")
                 }
                 .disabled(choice.holder == open)
             }
@@ -186,7 +186,7 @@ struct BoxMenuItems: View {
             if rolls.isEmpty { Text("No Rolls Yet") }
         }
         Button("New Box from Selection…") { lab.newBox(with: frames) }
-        if let open, let name = lab.projects.shortName(open) {
+        if let open, let name = lab.store.shortName(open) {
             Button("Remove from “\(name)”" + several) { lab.removeFromOpenHolder(frames) }
         }
         Divider()

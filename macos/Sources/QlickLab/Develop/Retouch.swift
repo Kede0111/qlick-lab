@@ -545,8 +545,8 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     func take(_ new: RetouchTool) {
         tool = tool == new ? nil : new
         // Its settings in view: the tab it is on, its section open.
-        if tool == .dodgeBurn { UserDefaults.standard.set(InspectorTab.lab.rawValue, forKey: "inspectorTab"); InkFolds.shared.open("develop", "Dodge & Burn") }
-        if tool == .spotting { UserDefaults.standard.set(InspectorTab.prep.rawValue, forKey: "inspectorTab"); InkFolds.shared.open("develop", "Spotting") }
+        if tool == .dodgeBurn { UserDefaults.standard.set(InspectorTab.emulsion.rawValue, forKey: "inspectorTab"); InkFolds.shared.open("develop", "Dodge & Burn") }
+        if tool == .spotting { UserDefaults.standard.set(InspectorTab.develop.rawValue, forKey: "inspectorTab"); InkFolds.shared.open("develop", "Spotting") }
     }
 
     // MARK: Geometry

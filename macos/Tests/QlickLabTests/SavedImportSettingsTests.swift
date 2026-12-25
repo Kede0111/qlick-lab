@@ -25,11 +25,11 @@ import XCTest
         // Another catalogue starts with none.
         XCTAssertEqual(SavedImportSettings.read(inCatalog: other, defaults: defaults), [:])
 
-        // The projects' list doesn't take the file for a project.
-        let store = ProjectStore(directory: catalogue)
-        XCTAssertTrue(store.projects.isEmpty)
+        // The list of Archives doesn't take the file for one.
+        let store = CatalogStore(directory: catalogue)
+        XCTAssertTrue(store.archives.isEmpty)
         store.create(named: "Coast Trip")
-        XCTAssertEqual(ProjectStore(directory: catalogue).projects.map(\.name), ["Coast Trip"])
+        XCTAssertEqual(CatalogStore(directory: catalogue).archives.map(\.name), ["Coast Trip"])
 
         // A newer file is left alone.
         try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)

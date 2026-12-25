@@ -48,16 +48,16 @@ import XCTest
 
     func testTheStoreForgetsTheCatalogueBefore() throws {
         let frames = try photos("A", count: 3)
-        let store = ProjectStore(directory: catalogue("One"))
+        let store = CatalogStore(directory: catalogue("One"))
         let archive = store.create(named: "Leica")
-        store.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
         _ = try XCTUnwrap(store.createBox(named: "Spain", frames: [frames[0]]))
         store.removeFromLab([frames[2]])
         XCTAssertTrue(store.holds(frames[0]))
         XCTAssertFalse(store.holds(frames[2]), "removed from the lab: not its own")
 
         store.open(directory: catalogue("Two"))
-        XCTAssertTrue(store.projects.isEmpty)
+        XCTAssertTrue(store.archives.isEmpty)
         XCTAssertTrue(store.boxes.isEmpty)
         XCTAssertTrue(store.removed.isEmpty)
         XCTAssertTrue(PhotoFolder.excluded.isEmpty, "the other catalogue's removed photographs aren't left out here")
@@ -65,12 +65,12 @@ import XCTest
 
         store.close()
         XCTAssertFalse(store.isOpen)
-        XCTAssertEqual(store.directory, ProjectStore.noCatalogDirectory)
+        XCTAssertEqual(store.directory, CatalogStore.noCatalogDirectory)
         XCTAssertFalse(store.holds(frames[0]))
 
         store.open(directory: catalogue("One"))
         XCTAssertTrue(store.isOpen)
-        XCTAssertEqual(store.projects.map(\.name), ["Leica"], "back as it was: nothing of it was lost")
+        XCTAssertEqual(store.archives.map(\.name), ["Leica"], "back as it was: nothing of it was lost")
         XCTAssertEqual(store.boxes.map(\.name), ["Spain"])
         XCTAssertTrue(store.holds(frames[0]))
     }
@@ -81,8 +81,8 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
         lab.open(.all)
         let list = try XCTUnwrap(model.libraryRoot)
         XCTAssertTrue(PhotoFolder.isList(list))
@@ -93,7 +93,7 @@ import XCTest
 
         lab.openCatalog(catalogue("Two"))
         XCTAssertEqual(lab.catalogName, "Two")
-        XCTAssertTrue(lab.projects.projects.isEmpty)
+        XCTAssertTrue(lab.store.archives.isEmpty)
         XCTAssertNil(model.source, "the first catalogue's photograph closed")
         XCTAssertNil(model.libraryRoot, "and its contact sheet")
         XCTAssertTrue(model.library.files.isEmpty)
@@ -109,7 +109,7 @@ import XCTest
 
         // Back in the first, everything is there again.
         lab.openCatalog(catalogue("One"))
-        XCTAssertEqual(lab.projects.projects.map(\.name), ["Leica"])
+        XCTAssertEqual(lab.store.archives.map(\.name), ["Leica"])
     }
 
     func testClosingTheCatalogueLeavesTheLabEmpty() throws {
@@ -118,23 +118,23 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
         lab.open(.archive(archive.id))
         XCTAssertNotNil(model.source)
 
         lab.closeCatalog()
-        XCTAssertFalse(lab.projects.isOpen)
+        XCTAssertFalse(lab.store.isOpen)
         XCTAssertEqual(lab.catalogName, "No Catalog")
         XCTAssertNil(model.source)
         XCTAssertNil(model.libraryRoot)
-        XCTAssertTrue(lab.projects.projects.isEmpty)
+        XCTAssertTrue(lab.store.archives.isEmpty)
         XCTAssertEqual(UserDefaults.standard.string(forKey: "qlick.catalog"), catalogue("One").labStandardized.path,
                        "the next launch opens the last catalogue open")
 
         lab.openCatalog(catalogue("One"))
-        XCTAssertTrue(lab.projects.isOpen)
-        XCTAssertEqual(lab.projects.projects.map(\.name), ["Leica"])
+        XCTAssertTrue(lab.store.isOpen)
+        XCTAssertEqual(lab.store.archives.map(\.name), ["Leica"])
     }
 
     func testRemovingTheLastArchiveClosesAllPhotographs() throws {
@@ -143,14 +143,14 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
         lab.open(.all)
         XCTAssertNotNil(model.libraryRoot)
 
-        let project = try XCTUnwrap(lab.projects.archive(archive.id))
-        lab.projects.remove(archive.id)
-        lab.closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
+        let held = try XCTUnwrap(lab.store.archive(archive.id))
+        lab.store.remove(archive.id)
+        lab.closeWhatLeftTheCatalog(gone: held.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
         XCTAssertNil(model.libraryRoot, "All Photographs holds nothing now: it closes")
         XCTAssertNil(model.source)
     }
@@ -162,24 +162,24 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
+        let archive = lab.store.create(named: "Leica")
         let folder = frames[0].deletingLastPathComponent()
-        lab.projects.addRolls([folder], to: archive.id)
+        lab.store.addFolders([folder], to: archive.id)
 
         lab.open(folder: other[0].deletingLastPathComponent())
         XCTAssertNotNil(model.source)
-        let project = try XCTUnwrap(lab.projects.archive(archive.id))
-        lab.projects.remove(archive.id)
-        lab.closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
+        let held = try XCTUnwrap(lab.store.archive(archive.id))
+        lab.store.remove(archive.id)
+        lab.closeWhatLeftTheCatalog(gone: held.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
         XCTAssertEqual(model.source?.lastPathComponent, "F0001.png", "a folder opened by hand, not the Archive's, stays")
 
-        let again = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([folder], to: again.id)
+        let again = lab.store.create(named: "Leica")
+        lab.store.addFolders([folder], to: again.id)
         lab.open(folder: folder)
         XCTAssertEqual(model.source?.deletingLastPathComponent().labStandardized.path, folder.labStandardized.path)
-        let removed = try XCTUnwrap(lab.projects.archive(again.id))
-        lab.projects.remove(again.id)
-        lab.closeWhatLeftTheCatalog(gone: removed.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
+        let removed = try XCTUnwrap(lab.store.archive(again.id))
+        lab.store.remove(again.id)
+        lab.closeWhatLeftTheCatalog(gone: removed.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
         XCTAssertNil(model.source, "the removed Archive's folder closes")
     }
 
@@ -190,9 +190,9 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
+        let archive = lab.store.create(named: "Leica")
         let folderA = first[0].deletingLastPathComponent(), folderB = second[0].deletingLastPathComponent()
-        lab.projects.addRolls([folderA, folderB], to: archive.id)
+        lab.store.addFolders([folderA, folderB], to: archive.id)
 
         // The Archive's sheet: listed again without the Folder.
         lab.open(.archive(archive.id))
@@ -200,16 +200,16 @@ import XCTest
         let watching = Task { await model.library.watch(list) }
         defer { watching.cancel() }
         try await waitUntil { model.library.files.count == 5 }
-        let rollA = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folderA.labStandardized.path })
-        lab.removeRoll(rollA, from: archive.id)
+        let rollA = try XCTUnwrap(lab.store.archive(archive.id)?.folders.first { $0.folder == folderA.labStandardized.path })
+        lab.removeFolder(rollA, from: archive.id)
         try await waitUntil("the removed Folder's photographs leave the Archive's sheet") { model.library.files.count == 3 }
         XCTAssertFalse(model.library.files.contains { $0.url.deletingLastPathComponent().labStandardized.path == folderA.labStandardized.path })
 
         // The Folder's own sheet: it closes.
         lab.open(folder: folderB)
         XCTAssertNotNil(model.libraryRoot ?? model.library.directory)
-        let rollB = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folderB.labStandardized.path })
-        lab.removeRoll(rollB, from: archive.id)
+        let rollB = try XCTUnwrap(lab.store.archive(archive.id)?.folders.first { $0.folder == folderB.labStandardized.path })
+        lab.removeFolder(rollB, from: archive.id)
         XCTAssertNil(model.libraryRoot ?? model.library.directory, "the removed Folder's sheet closes")
         XCTAssertNil(model.source)
     }
@@ -221,8 +221,8 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
 
         // On the Mac's own disk, as always: listed at once, the first photograph open.
         lab.open(.archive(archive.id))
@@ -258,29 +258,29 @@ import XCTest
         model.undoManager = undo
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
+        let archive = lab.store.create(named: "Leica")
         let folder = frames[0].deletingLastPathComponent()
-        lab.projects.addRolls([folder, kept[0].deletingLastPathComponent()], to: archive.id)
-        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames + [kept[0]]))
-        let roll = try XCTUnwrap(lab.projects.createRoll(named: "Day 1", in: box.id, frames: [frames[1], kept[1]]))
-        let entry = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first { $0.folder == folder.labStandardized.path })
+        lab.store.addFolders([folder, kept[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.store.createBox(named: "California", frames: frames + [kept[0]]))
+        let roll = try XCTUnwrap(lab.store.createRoll(named: "Day 1", in: box.id, frames: [frames[1], kept[1]]))
+        let entry = try XCTUnwrap(lab.store.archive(archive.id)?.folders.first { $0.folder == folder.labStandardized.path })
         let gone = try photos("A", count: 5).last!
-        lab.projects.replaceRemoved([gone.labStandardized.path])
+        lab.store.replaceRemoved([gone.labStandardized.path])
         let card = ImportFile(url: URL(fileURLWithPath: "/card/\(frames[2].lastPathComponent)"), size: 100, modified: nil)
         let ledger = lab.importer.ledger
         ledger.record(card, captured: nil, hash: nil, destination: frames[2])
 
-        undo.beginUndoGrouping(); lab.removeRoll(entry, from: archive.id); undo.endUndoGrouping()
-        XCTAssertTrue(lab.projects.removed.isEmpty, "what was removed from the lab there is forgotten with the Folder")
+        undo.beginUndoGrouping(); lab.removeFolder(entry, from: archive.id); undo.endUndoGrouping()
+        XCTAssertTrue(lab.store.removed.isEmpty, "what was removed from the lab there is forgotten with the Folder")
         XCTAssertNil(ledger.imported(card, captured: nil), "an import takes the Folder's photographs again")
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 2, "the sidebar counts what's left: the other Folder's")
-        XCTAssertEqual(lab.projects.frames(of: .roll(roll.id, box: box.id)).count, 1)
-        XCTAssertEqual(lab.projects.ownFrames(of: .box(box.id)).count, 1, "the Box's sheet lists the same")
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)).count, 2, "the sidebar counts what's left: the other Folder's")
+        XCTAssertEqual(lab.store.frames(of: .roll(roll.id, box: box.id)).count, 1)
+        XCTAssertEqual(lab.store.ownFrames(of: .box(box.id)).count, 1, "the Box's sheet lists the same")
 
         undo.undo()
-        XCTAssertEqual(lab.projects.archive(archive.id)?.rolls.count, 2, "the Folder is back in its Archive")
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 6, "and its photographs in their Boxes")
-        XCTAssertEqual(lab.projects.removed, [gone.labStandardized.path])
+        XCTAssertEqual(lab.store.archive(archive.id)?.folders.count, 2, "the Folder is back in its Archive")
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)).count, 6, "and its photographs in their Boxes")
+        XCTAssertEqual(lab.store.removed, [gone.labStandardized.path])
         XCTAssertNotNil(ledger.imported(card, captured: nil), "the import remembers them again")
         undo.redo()
         XCTAssertNil(ledger.imported(card, captured: nil))
@@ -294,16 +294,16 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
-        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
-        let entry = try XCTUnwrap(lab.projects.archive(archive.id)?.rolls.first)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.store.createBox(named: "California", frames: frames))
+        let entry = try XCTUnwrap(lab.store.archive(archive.id)?.folders.first)
         lab.open(.box(box.id))
         let list = try XCTUnwrap(model.libraryRoot ?? model.library.directory)
         let watching = Task { await model.library.watch(list) }
         defer { watching.cancel() }
         try await waitUntil("listed") { model.library.files.count == 3 }
-        lab.removeRoll(entry, from: archive.id)
+        lab.removeFolder(entry, from: archive.id)
         try await waitUntil("the sheet shows what the sidebar counts") { model.library.files.isEmpty }
     }
 
@@ -316,26 +316,26 @@ import XCTest
         model.undoManager = undo
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
-        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
-        let project = try XCTUnwrap(lab.projects.archive(archive.id))
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.store.createBox(named: "California", frames: frames))
+        let held = try XCTUnwrap(lab.store.archive(archive.id))
 
-        undo.beginUndoGrouping(); lab.dropArchiveForTests(project); undo.endUndoGrouping()
-        XCTAssertNil(lab.projects.archive(archive.id))
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)), [], "out of its Boxes, as Remove from Qlick Lab does")
-        XCTAssertNotNil(lab.projects.box(box.id), "the Box itself stays")
+        undo.beginUndoGrouping(); lab.dropArchiveForTests(held); undo.endUndoGrouping()
+        XCTAssertNil(lab.store.archive(archive.id))
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)), [], "out of its Boxes, as Remove from Qlick Lab does")
+        XCTAssertNotNil(lab.store.box(box.id), "the Box itself stays")
         XCTAssertTrue(frames.allSatisfy { FileManager.default.fileExists(atPath: $0.path) }, "nothing leaves the disk")
 
         undo.undo()
-        XCTAssertNotNil(lab.projects.archive(archive.id), "Undo brings the Archive back")
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).count, 3, "in its Box too")
+        XCTAssertNotNil(lab.store.archive(archive.id), "Undo brings the Archive back")
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)).count, 3, "in its Box too")
         XCTAssertTrue(FileManager.default.fileExists(atPath: catalogue("One").appendingPathComponent("\(archive.id.uuidString).json").path))
-        XCTAssertEqual(ProjectStore(directory: catalogue("One")).projects.map(\.id), [archive.id], "written again")
+        XCTAssertEqual(CatalogStore(directory: catalogue("One")).archives.map(\.id), [archive.id], "written again")
 
         undo.redo()
-        XCTAssertNil(lab.projects.archive(archive.id))
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)), [])
+        XCTAssertNil(lab.store.archive(archive.id))
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)), [])
     }
 
     func testAPhotographDeletedFromTheDiskLeavesItsBoxesUntilUndo() async throws {
@@ -354,15 +354,15 @@ import XCTest
         model.undoManager = undo
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
-        let box = try XCTUnwrap(lab.projects.createBox(named: "California", frames: frames))
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
+        let box = try XCTUnwrap(lab.store.createBox(named: "California", frames: frames))
 
         undo.beginUndoGrouping(); model.delete(model.deletePlan([frames[1]])); undo.endUndoGrouping()
-        try await waitUntil("a file sent to the Trash leaves its Box") { lab.projects.frames(of: .box(box.id)).count == 2 }
+        try await waitUntil("a file sent to the Trash leaves its Box") { lab.store.frames(of: .box(box.id)).count == 2 }
         XCTAssertFalse(FileManager.default.fileExists(atPath: frames[1].path))
         undo.undo()
-        try await waitUntil("Undo puts it back in its Box") { lab.projects.frames(of: .box(box.id)).count == 3 }
+        try await waitUntil("Undo puts it back in its Box") { lab.store.frames(of: .box(box.id)).count == 3 }
         try await waitUntil("out of the Trash") { FileManager.default.fileExists(atPath: frames[1].path) }
 
         // One that can't be deleted keeps its place, and its Box.
@@ -372,8 +372,8 @@ import XCTest
             return try trash.trash(file)
         }, remove: { _ in })
         undo.beginUndoGrouping(); model.delete(model.deletePlan([frames[0], frames[2]])); undo.endUndoGrouping()
-        try await waitUntil("only the one that went") { lab.projects.frames(of: .box(box.id)).count == 2 }
-        XCTAssertEqual(lab.projects.frames(of: .box(box.id)).map { ($0 as NSString).lastPathComponent }, [frames[0], frames[1]].map(\.lastPathComponent))
+        try await waitUntil("only the one that went") { lab.store.frames(of: .box(box.id)).count == 2 }
+        XCTAssertEqual(lab.store.frames(of: .box(box.id)).map { ($0 as NSString).lastPathComponent }, [frames[0], frames[1]].map(\.lastPathComponent))
         XCTAssertTrue(FileManager.default.fileExists(atPath: frames[0].path))
         XCTAssertNotNil(model.error)
     }
@@ -391,14 +391,14 @@ import XCTest
             return landed
         }, remove: { _ in XCTFail("never deleted outright") })
         model.lab.openCatalog(catalogue(name))
-        model.lab.projects.create(named: "Leica")
-        model.lab.projects.createBox(named: "Spain")
+        model.lab.store.create(named: "Leica")
+        model.lab.store.createBox(named: "Spain")
         return (model, bin)
     }
 
     private func names(_ name: String) -> [String] {
-        let store = ProjectStore(directory: catalogue(name))
-        return store.projects.map(\.name) + store.boxes.map(\.name)
+        let store = CatalogStore(directory: catalogue(name))
+        return store.archives.map(\.name) + store.boxes.map(\.name)
     }
 
     func testSaveCatalogAsOverItselfLosesNothing() throws {
@@ -411,7 +411,7 @@ import XCTest
             model.lab.saveCatalog(as: url)
             XCTAssertNil(model.error)
             XCTAssertEqual(names("One"), ["Leica", "Spain"])
-            XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"], "still open")
+            XCTAssertEqual(model.lab.store.archives.map(\.name), ["Leica"], "still open")
         }
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: bin.path), [])
         // Nor inside itself.
@@ -421,7 +421,7 @@ import XCTest
     }
 
     func testSaveCatalogAsOverAnotherPutsItInTheTrashOnceTheCopyIsMade() throws {
-        let other = ProjectStore(directory: catalogue("Two"))
+        let other = CatalogStore(directory: catalogue("Two"))
         other.create(named: "Nikon")
         let (model, bin) = try openCatalogue("One")
         defer { model.shutdown() }
@@ -432,7 +432,7 @@ import XCTest
         model.lab.saveCatalog(as: catalogue("Two"))
         XCTAssertNotNil(model.error)
         XCTAssertEqual(names("Two"), ["Nikon"])
-        XCTAssertEqual(model.lab.projects.directory.lastPathComponent, "One.qlicklab")
+        XCTAssertEqual(model.lab.store.directory.lastPathComponent, "One.qlicklab")
         try FileManager.default.removeItem(at: locked)
         model.error = nil
 
@@ -440,8 +440,8 @@ import XCTest
         XCTAssertNil(model.error)
         XCTAssertEqual(names("Two"), ["Leica", "Spain"])
         XCTAssertEqual(names("One"), ["Leica", "Spain"], "the first is left as it was")
-        XCTAssertEqual(model.lab.projects.directory.lastPathComponent, "Two.qlicklab", "the copy stays open")
-        XCTAssertEqual(ProjectStore(directory: bin.appendingPathComponent("Two.qlicklab", isDirectory: true)).projects.map(\.name), ["Nikon"])
+        XCTAssertEqual(model.lab.store.directory.lastPathComponent, "Two.qlicklab", "the copy stays open")
+        XCTAssertEqual(CatalogStore(directory: bin.appendingPathComponent("Two.qlicklab", isDirectory: true)).archives.map(\.name), ["Nikon"])
     }
 
     func testANewCatalogueInPlaceOfAnotherPutsItInTheTrash() throws {
@@ -453,15 +453,15 @@ import XCTest
         model.lab.newCatalog(at: catalogue("One"))
         XCTAssertNotNil(model.error)
         XCTAssertEqual(names("One"), ["Leica", "Spain"])
-        XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"])
+        XCTAssertEqual(model.lab.store.archives.map(\.name), ["Leica"])
         model.trash = trash; model.error = nil
 
         model.lab.newCatalog(at: catalogue("One"))
         XCTAssertNil(model.error)
-        XCTAssertTrue(model.lab.projects.isOpen)
-        XCTAssertEqual(model.lab.projects.projects.map(\.name), [], "empty")
+        XCTAssertTrue(model.lab.store.isOpen)
+        XCTAssertEqual(model.lab.store.archives.map(\.name), [], "empty")
         XCTAssertEqual(names("One"), [])
-        XCTAssertEqual(ProjectStore(directory: bin.appendingPathComponent("One.qlicklab", isDirectory: true)).projects.map(\.name), ["Leica"])
+        XCTAssertEqual(CatalogStore(directory: bin.appendingPathComponent("One.qlicklab", isDirectory: true)).archives.map(\.name), ["Leica"])
     }
 
     // MARK: Changes that can't be written
@@ -470,55 +470,55 @@ import XCTest
         let (model, _) = try openCatalogue("One")
         defer { model.shutdown() }
         let lab = model.lab, folder = catalogue("One")
-        lab.projects.retryDelays = [.milliseconds(50)]
+        lab.store.retryDelays = [.milliseconds(50)]
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
 
-        lab.projects.create(named: "Nikon")
+        lab.store.create(named: "Nikon")
         XCTAssertTrue(try XCTUnwrap(model.error).contains("One"))
         model.error = nil
-        lab.projects.createBox(named: "Italy")
+        lab.store.createBox(named: "Italy")
         XCTAssertNil(model.error, "said once")
-        XCTAssertEqual(lab.projects.unwritten.count, 2)
-        XCTAssertEqual(lab.projects.projects.map(\.name), ["Leica", "Nikon"], "the lab keeps it")
+        XCTAssertEqual(lab.store.unwritten.count, 2)
+        XCTAssertEqual(lab.store.archives.map(\.name), ["Leica", "Nikon"], "the lab keeps it")
 
         // Leaving it asks first; Cancel stays.
         lab.closeCatalog()
         try await waitUntil("asked") { model.alerts.shown != nil }
-        XCTAssertTrue(lab.projects.isOpen)
+        XCTAssertTrue(lab.store.isOpen)
         let question = try XCTUnwrap(model.alerts.shown?.alert)
         XCTAssertEqual(question.buttons[question.defaultIndex].role, .cancel, "Return is the safe answer")
         model.confirmAlert()
         try await Task.sleep(for: .milliseconds(50))
-        XCTAssertTrue(lab.projects.isOpen)
+        XCTAssertTrue(lab.store.isOpen)
 
         // Save Catalog As has everything.
         lab.saveCatalog(as: catalogue("Copy"))
         XCTAssertEqual(Set(names("Copy")), ["Leica", "Nikon", "Spain", "Italy"])
-        XCTAssertEqual(lab.projects.directory.lastPathComponent, "Copy.qlicklab")
+        XCTAssertEqual(lab.store.directory.lastPathComponent, "Copy.qlicklab")
         XCTAssertEqual(names("One"), ["Leica", "Spain"])
     }
 
     func testAChangeIsWrittenOnceTheDiskTakesItAgain() async throws {
         let (model, _) = try openCatalogue("One")
         defer { model.shutdown() }
-        let projects = model.lab.projects, folder = catalogue("One")
-        projects.retryDelays = [.milliseconds(50)]
+        let store = model.lab.store, folder = catalogue("One")
+        store.retryDelays = [.milliseconds(50)]
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-        let leica = try XCTUnwrap(projects.projects.first)
-        projects.rename(leica.id, to: "M11")
-        projects.createBox(named: "Italy")
+        let leica = try XCTUnwrap(store.archives.first)
+        store.rename(leica.id, to: "M11")
+        store.createBox(named: "Italy")
         XCTAssertEqual(names("One"), ["Leica", "Spain"])
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
-        try await waitUntil("tried again by itself") { projects.unwritten.isEmpty }
+        try await waitUntil("tried again by itself") { store.unwritten.isEmpty }
         XCTAssertEqual(names("One"), ["M11", "Spain", "Italy"])
         // Closing asks nothing then.
         model.lab.closeCatalog()
-        XCTAssertFalse(projects.isOpen)
+        XCTAssertFalse(store.isOpen)
     }
 
     func testChangesThatCantBeWrittenCanBeLetGo() async throws {
-        let store = ProjectStore(directory: catalogue("One"))
+        let store = CatalogStore(directory: catalogue("One"))
         store.create(named: "Leica")
         let folder = catalogue("One")
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
@@ -526,16 +526,16 @@ import XCTest
         defer { model.shutdown() }
         model.lab.openCatalog(folder)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-        model.lab.projects.create(named: "Nikon")
+        model.lab.store.create(named: "Nikon")
         model.lab.closeCatalog()
         try await waitUntil("asked") { model.alerts.shown != nil }
         model.alerts.answer(1)
-        try await waitUntil("closed") { !model.lab.projects.isOpen }
+        try await waitUntil("closed") { !model.lab.store.isOpen }
         XCTAssertEqual(names("One"), ["Leica"])
     }
 
     func testAFileThatCantBeReadIsSaidAndNeverWrittenOver() throws {
-        let store = ProjectStore(directory: catalogue("One"))
+        let store = CatalogStore(directory: catalogue("One"))
         store.create(named: "Leica")
         store.createBox(named: "Spain")
         let boxes = BoxesFile.url(inCatalog: catalogue("One")), damaged = Data("{ damaged".utf8)
@@ -544,35 +544,35 @@ import XCTest
         defer { model.shutdown() }
         model.lab.openCatalog(catalogue("One"))
         XCTAssertTrue(try XCTUnwrap(model.error).contains("boxes.json"))
-        XCTAssertEqual(model.lab.projects.projects.map(\.name), ["Leica"])
-        model.lab.projects.createBox(named: "Italy")
+        XCTAssertEqual(model.lab.store.archives.map(\.name), ["Leica"])
+        model.lab.store.createBox(named: "Italy")
         model.lab.saveCatalog()
         XCTAssertEqual(try Data(contentsOf: boxes), damaged)
-        model.lab.projects.forgetUnwritten()
+        model.lab.store.forgetUnwritten()
     }
 
     func testOpeningACatalogueTakesOutOfItsBoxesWhatNoArchiveHolds() throws {
         let held = try photos("A", count: 2), left = try photos("B", count: 2)
-        let store = ProjectStore(directory: catalogue("One"))
+        let store = CatalogStore(directory: catalogue("One"))
         let archive = store.create(named: "Leica")
-        store.addRolls([held[0].deletingLastPathComponent()], to: archive.id)
+        store.addFolders([held[0].deletingLastPathComponent()], to: archive.id)
         let box = try XCTUnwrap(store.createBox(named: "California", frames: held + left))
         _ = try XCTUnwrap(store.createRoll(named: "Day 1", in: box.id, frames: [left[0], held[1]]))
 
         let model = EditorModel(sidecars: nil)
         defer { model.shutdown() }
         model.lab.openCatalog(catalogue("One"))
-        XCTAssertEqual(model.lab.projects.box(box.id)?.frames, held.map { $0.labStandardized.path }, "a Folder removed before left them there")
-        XCTAssertEqual(model.lab.projects.box(box.id)?.rolls.first?.frames, [held[1].labStandardized.path])
+        XCTAssertEqual(model.lab.store.box(box.id)?.frames, held.map { $0.labStandardized.path }, "a Folder removed before left them there")
+        XCTAssertEqual(model.lab.store.box(box.id)?.rolls.first?.frames, [held[1].labStandardized.path])
 
         // An Archive the lab can't read keeps every Box as it is.
-        let other = ProjectStore(directory: catalogue("Two"))
+        let other = CatalogStore(directory: catalogue("Two"))
         let leica = other.create(named: "Leica")
-        other.addRolls([held[0].deletingLastPathComponent()], to: leica.id)
+        other.addFolders([held[0].deletingLastPathComponent()], to: leica.id)
         let kept = try XCTUnwrap(other.createBox(named: "Kept", frames: left))
         try Data("{".utf8).write(to: catalogue("Two").appendingPathComponent("\(UUID().uuidString).json"))
         model.lab.openCatalog(catalogue("Two"))
-        XCTAssertEqual(model.lab.projects.box(kept.id)?.frames.count, 2)
+        XCTAssertEqual(model.lab.store.box(kept.id)?.frames.count, 2)
     }
 
     func testTheLastPhotographIsReopenedOnlyInItsCatalogue() throws {
@@ -581,8 +581,8 @@ import XCTest
         defer { model.shutdown() }
         let lab = model.lab
         lab.openCatalog(catalogue("One"))
-        let archive = lab.projects.create(named: "Leica")
-        lab.projects.addRolls([frames[0].deletingLastPathComponent()], to: archive.id)
+        let archive = lab.store.create(named: "Leica")
+        lab.store.addFolders([frames[0].deletingLastPathComponent()], to: archive.id)
 
         var session = EditorSession(source: frames[0])
         session.catalog = catalogue("One").labStandardized.path
@@ -623,7 +623,7 @@ import XCTest
         XCTAssertNotNil(lab.importer.run, "its account stays until Done")
         lab.openCatalog(catalogue("Two"))
         XCTAssertNil(model.error)
-        XCTAssertEqual(lab.projects.directory.labStandardized.path, catalogue("Two").labStandardized.path)
+        XCTAssertEqual(lab.store.directory.labStandardized.path, catalogue("Two").labStandardized.path)
         XCTAssertNil(lab.importer.run)
     }
 }

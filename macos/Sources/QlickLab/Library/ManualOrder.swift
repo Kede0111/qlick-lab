@@ -93,16 +93,16 @@ extension LabState {
     /// becomes Custom Order so the result shows.
     @discardableResult func reorderOpen(_ photos: [URL], slot: Int, shown: [URL]) -> Bool {
         guard let holder = openHolder else { return false }
-        let list = projects.ownFrames(of: holder)
+        let list = store.ownFrames(of: holder)
         let custom = sort.key == .custom
         // Matched by one spelling, written back in the list's own.
         var own: [String: String] = [:]
         for path in list { own[ManualOrder.canonical(path)] = path }
-        func spelled(_ urls: [URL]) -> [String] { ProjectStore.paths(urls).map { own[ManualOrder.canonical($0)] ?? $0 } }
+        func spelled(_ urls: [URL]) -> [String] { CatalogStore.paths(urls).map { own[ManualOrder.canonical($0)] ?? $0 } }
         let order = ManualOrder.reordered(list, shown: spelled(shown), moving: spelled(photos), slot: slot,
                                           ascending: custom ? sort.ascending : true)
         if !custom { sort = LibrarySort(key: .custom, ascending: true) }
         guard order != list else { return false }
-        return undoable("Reorder \(Self.title(photos.count))") { projects.setOrder(order, of: holder); return true }
+        return undoable("Reorder \(Self.title(photos.count))") { store.setOrder(order, of: holder); return true }
     }
 }

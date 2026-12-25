@@ -72,9 +72,9 @@ import XCTest
         try write(#"{"schema":1,"id":"\#(trip.uuidString)","name":"Trip","notes":"","createdAt":"2026-01-02T00:00:00Z","rolls":[],"archived":false}"#, trip)
         try write(#"{"schema":1,"id":"\#(portfolio.uuidString)","name":"Portfolio","notes":"","createdAt":"2026-01-03T00:00:00Z","rolls":[],"archived":false,"kind":"selection","frames":["\#(card.path)/L2.DNG"]}"#, portfolio)
 
-        let store = ProjectStore(directory: catalogue)
-        XCTAssertEqual(store.projects.map(\.name), ["To Sort", "Trip"], "Arrivals is the Archive To Sort; a selection is no Archive")
-        XCTAssertEqual(store.archive(arrivals)?.rolls.map(\.folder), [card.path])
+        let store = CatalogStore(directory: catalogue)
+        XCTAssertEqual(store.archives.map(\.name), ["To Sort", "Trip"], "Arrivals is the Archive To Sort; a selection is no Archive")
+        XCTAssertEqual(store.archive(arrivals)?.folders.map(\.folder), [card.path])
         XCTAssertEqual(store.boxes.map(\.name), ["Portfolio"], "each selection a Box on top, of the same name")
         XCTAssertEqual(store.boxes.first?.id, portfolio)
         XCTAssertEqual(store.boxes.first?.frames, [card.appendingPathComponent("L2.DNG").path])
@@ -83,24 +83,24 @@ import XCTest
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: card.path).sorted(), ["L1.DNG", "L2.DNG"], "nothing on disk moves")
 
         // Once: read again, the same.
-        let again = ProjectStore(directory: catalogue)
-        XCTAssertEqual(again.projects.map(\.name), ["To Sort", "Trip"])
+        let again = CatalogStore(directory: catalogue)
+        XCTAssertEqual(again.archives.map(\.name), ["To Sort", "Trip"])
         XCTAssertEqual(again.boxes.map(\.name), ["Portfolio"])
-        XCTAssertTrue(again.projects.allSatisfy { $0.kind == nil })
+        XCTAssertTrue(again.archives.allSatisfy { $0.kind == nil })
         // The converted Archive is written in the new schema; an untouched one keeps its file as it was.
         let data = try Data(contentsOf: catalogue.appendingPathComponent(arrivals.uuidString + ".json"))
-        XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["schema"] as? Int, LabProject.schema)
+        XCTAssertEqual((try JSONSerialization.jsonObject(with: data) as? [String: Any])?["schema"] as? Int, Archive.schema)
     }
 
     func testAnEmptyArrivalsGoesAway() throws {
         let id = UUID()
         try write(#"{"schema":1,"id":"\#(id.uuidString)","name":"Arrivals","notes":"","createdAt":"2026-01-01T00:00:00Z","rolls":[],"archived":false,"kind":"arrivals"}"#, id)
-        XCTAssertTrue(ProjectStore(directory: catalogue).projects.isEmpty)
+        XCTAssertTrue(CatalogStore(directory: catalogue).archives.isEmpty)
     }
 
     func testBoxesNestToAnyDepthAndShowEverythingUnderThem() throws {
         let a = try photos("A", ["A1.DNG", "A2.DNG", "A3.DNG"]), b = try photos("B", ["B1.DNG"])
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let spain = try XCTUnwrap(store.createBox(named: "Spain", frames: [a.appendingPathComponent("A1.DNG")]))
         let madrid = try XCTUnwrap(store.createBox(named: "Madrid", in: spain.id, frames: [b.appendingPathComponent("B1.DNG")]))
         let night = try XCTUnwrap(store.createBox(named: "Night", in: madrid.id))
@@ -130,12 +130,12 @@ import XCTest
         store.renameRoll(day.id, in: night.id, to: "Día 1")
 
         // Kept, read back, and deleted with what's inside: the photographs stay.
-        let again = ProjectStore(directory: catalogue)
+        let again = CatalogStore(directory: catalogue)
         XCTAssertEqual(again.name(of: .roll(day.id, box: night.id)), "Spain › Madrid › Noche › Día 1")
         again.deleteBox(madrid.id)
         XCTAssertNil(again.box(night.id))
         XCTAssertNil(again.view(of: list.deletingLastPathComponent().appendingPathComponent(madrid.id.uuidString)))
-        XCTAssertEqual(ProjectStore(directory: catalogue).allBoxes.map(\.name), ["Spain", "Madrid 2", "Madrid"])
+        XCTAssertEqual(CatalogStore(directory: catalogue).allBoxes.map(\.name), ["Spain", "Madrid 2", "Madrid"])
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: a.path).count, 3)
     }
 
@@ -144,11 +144,11 @@ import XCTest
         try photos("Trip/2026/09", ["M1.DNG"])
         try photos("Trip/Empty/Nothing", [])
         let trip = root.appendingPathComponent("photos/Trip", isDirectory: true)
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         let archive = store.create(named: "Trip")
-        store.addRolls([trip], to: archive.id)
+        store.addFolders([trip], to: archive.id)
         // A folder already under one of its Folders isn't one on top.
-        store.addRolls([deep], to: archive.id)
+        store.addFolders([deep], to: archive.id)
         let found = try XCTUnwrap(store.archive(archive.id))
         XCTAssertEqual(store.roots(of: found).map(\.lastPathComponent), ["Trip"])
 
@@ -167,7 +167,7 @@ import XCTest
         XCTAssertEqual(store.folder(month, in: found).name, "09", "the disk's name for a folder without a card")
 
         // A card on a folder under a Folder gives it an entry; the disk isn't touched otherwise.
-        store.updateRoll(store.archive(archive.id)!.rolls[0].id, in: archive.id) { $0.film = "Portra 400" }
+        store.updateFolder(store.archive(archive.id)!.folders[0].id, in: archive.id) { $0.film = "Portra 400" }
         XCTAssertEqual(store.folder(month, in: store.archive(archive.id)!).film, "Portra 400", "the film of the Folder holding it")
         let entry = try XCTUnwrap(store.folderEntry(month, in: archive.id))
         XCTAssertEqual(store.folderEntry(month, in: archive.id)?.id, entry.id, "made once")
@@ -178,7 +178,7 @@ import XCTest
         try FileManager.default.createDirectory(at: catalogue, withIntermediateDirectories: true)
         let newer = #"{"qlick":{"schema":99,"boxes":[]}}"#
         try Data(newer.utf8).write(to: BoxesFile.url(inCatalog: catalogue))
-        let store = ProjectStore(directory: catalogue)
+        let store = CatalogStore(directory: catalogue)
         XCTAssertTrue(store.boxes.isEmpty)
         store.createBox(named: "New")
         XCTAssertEqual(try String(contentsOf: BoxesFile.url(inCatalog: catalogue), encoding: .utf8), newer, "never written over")

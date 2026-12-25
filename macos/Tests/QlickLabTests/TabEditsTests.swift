@@ -21,11 +21,11 @@ import XCTest
         let model = EditorModel()
         model.set("prep.contrast", .number(12))
         model.set("film_render.halation.strength", .number(2))
-        let lab = InspectorEdits.count(.lab, model)
-        XCTAssertGreaterThan(InspectorEdits.count(.prep, model), 0)
-        model.resetEdits(tab: .prep)
-        XCTAssertEqual(InspectorEdits.count(.prep, model), 0)
-        XCTAssertEqual(InspectorEdits.count(.lab, model), lab)
+        let lab = InspectorEdits.count(.emulsion, model)
+        XCTAssertGreaterThan(InspectorEdits.count(.develop, model), 0)
+        model.resetEdits(tab: .develop)
+        XCTAssertEqual(InspectorEdits.count(.develop, model), 0)
+        XCTAssertEqual(InspectorEdits.count(.emulsion, model), lab)
     }
 
     func testOneEditResetsAlone() {

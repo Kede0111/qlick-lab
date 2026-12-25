@@ -699,7 +699,7 @@ private struct SheetCell: View {
                     .allowsHitTesting(false)
             }
         }
-        .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.projects.stackBadge(file.url)) }
+        .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.store.stackBadge(file.url)) }
         .modifier(PlaceReport(image: image, placed: placed))
         .opacity(waiting ? 0 : 1)
         .offset(y: waiting ? 14 : 0)

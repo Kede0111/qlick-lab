@@ -215,7 +215,7 @@ extension SheetMark: Codable {
 }
 
 /// The catalogue's annotations, `annotations.json` beside the Archives, top-level key `qlick`: what's drawn on each
-/// photograph, by its path (`ProjectStore.annotationKey`). Nothing beside the photographs changes.
+/// photograph, by its path (`CatalogStore.annotationKey`). Nothing beside the photographs changes.
 enum AnnotationsFile {
     static let fileName = "annotations.json"
     /// 2: texts, and boxes turned.
@@ -246,7 +246,7 @@ enum AnnotationsFile {
     }
 }
 
-extension ProjectStore {
+extension CatalogStore {
     /// A photograph's place in the annotations: its path in one spelling, and its version's id for a version.
     nonisolated static func annotationKey(_ item: URL) -> String {
         let path = ManualOrder.canonical(item.photoFile.labStandardized.path)
@@ -266,9 +266,9 @@ extension ProjectStore {
 extension LabState {
     /// Changes what's drawn on some photographs, as one undo step named `name`.
     func annotate(_ name: String, _ changes: [String: [SheetMark]]) {
-        let before = changes.reduce(into: [String: [SheetMark]]()) { $0[$1.key] = projects.annotations[$1.key] ?? [] }
+        let before = changes.reduce(into: [String: [SheetMark]]()) { $0[$1.key] = store.annotations[$1.key] ?? [] }
         guard before != changes else { return }
-        projects.setAnnotations(changes)
+        store.setAnnotations(changes)
         registerAnnotationUndo(name, now: changes, back: before)
     }
 
@@ -278,7 +278,7 @@ extension LabState {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 let undoing = undo?.isRedoing != true
-                self.projects.setAnnotations(back)
+                self.store.setAnnotations(back)
                 self.registerAnnotationUndo(name, now: back, back: now)
                 if self.annotateDesk.canvas?.shows(now.keys) != true { self.note(undoing ? "Undone" : "Redone", name) }
             }

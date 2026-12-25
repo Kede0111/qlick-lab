@@ -44,8 +44,8 @@ enum PhotoFolder {
         try listing(in: directory).photos
     }
 
-    /// Lists of photographs that aren't one folder: a whole project's rolls, a selection's frames. A list is
-    /// named by a path that needn't exist (`<catalogue>/Views/<id>`, `ProjectStore.listFolder`); its sources are
+    /// Lists of photographs that aren't one folder: a whole Archive's Folders, a Box's photographs. A list is
+    /// named by a path that needn't exist (`<catalogue>/Views/<id>`, `CatalogStore.listFolder`); its sources are
     /// folders (every photograph in them, a URL with a directory path) or photographs. Nothing is made on disk.
     nonisolated(unsafe) private static var lists: [String: [URL]] = [:]
     private static let listsLock = NSLock()
@@ -73,7 +73,7 @@ enum PhotoFolder {
         }
         return folders
     }
-    /// The photographs removed from the lab (`ProjectStore.removed`), by standardized path: no listing
+    /// The photographs removed from the lab (`CatalogStore.removed`), by standardized path: no listing
     /// shows them. Their files stay where they are.
     nonisolated(unsafe) private static var excludedPaths: Set<String> = []
     static var excluded: Set<String> {
@@ -686,7 +686,7 @@ private struct StripFrame: View {
         Button(action: open) {
             VStack(spacing: 0) {
                 StripPicture(image: image, width: width, current: current, selected: selected, rejected: summary.flag == .reject)
-                    .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.projects.stackBadge(file.url)) }
+                    .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.store.stackBadge(file.url)) }
                     .modifier(PlaceReport(image: image, placed: placed))
                 ZStack(alignment: .top) {
                     if current {

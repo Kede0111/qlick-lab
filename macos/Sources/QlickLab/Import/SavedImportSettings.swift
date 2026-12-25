@@ -1,7 +1,7 @@
 // Qlick Lab — GPL-3.0-only.
 import Foundation
 
-/// The import's Saved Settings, kept in the catalogue beside its projects (`saved-settings.json`, top-level key
+/// The import's Saved Settings, kept in the catalogue beside its Archives (`saved-settings.json`, top-level key
 /// `qlick`), so they travel with it when it's copied, saved as another or opened on another Mac.
 enum SavedImportSettings {
     static let fileName = "saved-settings.json"

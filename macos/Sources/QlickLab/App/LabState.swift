@@ -219,12 +219,12 @@ struct SheetOptions: Codable, Equatable, Sendable {
     }
 }
 
-/// What Qlick Lab keeps round the editor: which room is open, the projects, and the contact sheet's state.
+/// What Qlick Lab keeps round the editor: which room is open, the catalogue, and the contact sheet's state.
 /// The photographs, their marks, their developments and the selection stay the editor's (`EditorModel`), so every
 /// command of the editor (rating, copy and paste of edits, batch export, duplicates) works on the sheet as it is.
 @MainActor @Observable final class LabState {
     @ObservationIgnored unowned let model: EditorModel
-    let projects: ProjectStore
+    let store: CatalogStore
     let keys = ShortcutStore()
     let catalogs = CatalogList()
     /// Builds the photographs' previews ahead, in the background.
@@ -413,17 +413,17 @@ struct SheetOptions: Codable, Equatable, Sendable {
     init(model: EditorModel) {
         self.model = model
         importer = ImportSession(model: model)
-        projects = ProjectStore(directory: CatalogList().initial)
-        importer.loadProfiles(inCatalog: projects.directory)
+        store = CatalogStore(directory: CatalogList().initial)
+        importer.loadProfiles(inCatalog: store.directory)
         // The Binder's folders and the import's old Recent list (before 0.4): the Archives' Folders replace them.
         for key in ["qlick.binderRoots", "qlick.importRecent"] { UserDefaults.standard.removeObject(forKey: key) }
-        if NSClassFromString("XCTestCase") == nil { projects.folders.start(); followReach() }
+        if NSClassFromString("XCTestCase") == nil { store.folders.start(); followReach() }
         model.canvasScale.contextMenu = { [weak self] point in self?.developCommands.menu(at: point) }
-        projects.removedChanged = { [weak self] in self?.followRemoved($0) }
+        store.removedChanged = { [weak self] in self?.followRemoved($0) }
         // What the catalogue opened at launch had to say waits for the window.
-        if NSClassFromString("XCTestCase") == nil { projects.problem = { [weak self] in self?.tellOnWindow(.error($0)) } }
-        projects.problem = { [weak self] in self?.model.error = $0 }
-        projects.forgetFramesNoArchiveHolds()
+        if NSClassFromString("XCTestCase") == nil { store.problem = { [weak self] in self?.tellOnWindow(.error($0)) } }
+        store.problem = { [weak self] in self?.model.error = $0 }
+        store.forgetFramesNoArchiveHolds()
         setUpFinding()
     }
 
@@ -442,7 +442,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             guard let volume = note.userInfo?["volume"] as? String, !VolumeReach.isSilent(volume) else { return }
             MainActor.assumeIsolated {
                 guard let self else { return }
-                for roll in self.projects.projects.flatMap(\.rolls) where roll.folder.hasPrefix(volume + "/") { self.projects.count(roll) }
+                for entry in self.store.archives.flatMap(\.folders) where entry.folder.hasPrefix(volume + "/") { self.store.count(entry) }
                 // The Folders on that disk are looked at again.
                 let again = self.lookedRoots.filter { $0.hasPrefix(volume + "/") }
                 self.lookedRoots.subtract(again)
@@ -497,7 +497,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         }
         seenMode = model.mode
         if next == .library {
-            projects.sidecars = model.sidecarLookup?.store; projects.countAll()
+            store.sidecars = model.sidecarLookup?.store; store.countAll()
             // Changes made on the disk meanwhile (another Mac, the Finder): the index lists the folders again and
             // reads only what changed; the counts follow (`indexChanged`).
             catalog.refresh(after: .seconds(1))
@@ -564,32 +564,32 @@ struct SheetOptions: Codable, Equatable, Sendable {
     // MARK: Where the lab is
 
     /// The list open on the sheet, if one is: a whole Archive, a Folder with those under it, a Box, a Roll.
-    var openView: LabView? { projects.view(of: model.library.directory) }
+    var openView: LabView? { store.view(of: model.library.directory) }
     /// The place the sidebar lights: the one open, unless the Library's overview of the Archives or the
     /// Boxes is in front (then its entry is the one lit). One entry lit at a time.
     var litView: LabView? { workspace == .library ? nil : openView }
 
     /// The Box or Roll open on the sheet; a Smart Roll is none (its rules fill it, not the hand).
     var openHolder: Holder? {
-        guard let holder = openView?.holder, !projects.isSmart(holder) else { return nil }
+        guard let holder = openView?.holder, !store.isSmart(holder) else { return nil }
         return holder
     }
 
     /// The Folder being worked on, with its Archive: the folder open (or the Folder whose list is open), as the lab
-    /// knows it (`ProjectStore.folder`).
-    var current: (project: LabProject, roll: LabRoll)? {
+    /// knows it (`CatalogStore.folder`).
+    var current: (archive: Archive, entry: ArchiveFolder)? {
         let path: String
         if case .folder(let folder, _)? = openView { path = folder }
         else if let directory = model.library.directory, !PhotoFolder.isList(directory) { path = directory.labStandardized.path }
         else { return nil }
-        guard let place = projects.place(of: path) else { return nil }
-        return (place.archive, projects.folder(path, in: place.archive))
+        guard let place = store.place(of: path) else { return nil }
+        return (place.archive, store.folder(path, in: place.archive))
     }
 
     /// The Archive being worked on: the one open, or the one whose folder is.
-    var workingArchive: LabProject? {
-        if case .archive(let id)? = openView { return projects.archive(id) }
-        return current?.project
+    var workingArchive: Archive? {
+        if case .archive(let id)? = openView { return store.archive(id) }
+        return current?.archive
     }
 
     /// The window's title, as a trail: where the photographs come from, then the photograph. Archive › Folder ›
@@ -612,13 +612,13 @@ struct SheetOptions: Codable, Equatable, Sendable {
         var folder: [Crumb] = []
         let view = openView
         if let current {
-            folder = [Crumb(text: current.project.name, target: .view(.archive(current.project.id))),
-                      Crumb(text: current.roll.name, target: .view(.folder(current.roll.folder, archive: current.project.id)))]
-        } else if case .archive(let id)? = view, let archive = projects.archive(id) {
+            folder = [Crumb(text: current.archive.name, target: .view(.archive(current.archive.id))),
+                      Crumb(text: current.entry.name, target: .view(.folder(current.entry.folder, archive: current.archive.id)))]
+        } else if case .archive(let id)? = view, let archive = store.archive(id) {
             folder = [Crumb(text: archive.name, target: .view(.archive(id)))]
-        } else if case .box(let id)? = view, let path = projects.boxPath(id) {
+        } else if case .box(let id)? = view, let path = store.boxPath(id) {
             folder = path.map { Crumb(text: $0.name, target: .view(.box($0.id))) }
-        } else if case .roll(let id, let boxID)? = view, let path = projects.boxPath(boxID), let roll = path.last?.rolls.first(where: { $0.id == id }) {
+        } else if case .roll(let id, let boxID)? = view, let path = store.boxPath(boxID), let roll = path.last?.rolls.first(where: { $0.id == id }) {
             folder = path.map { Crumb(text: $0.name, target: .view(.box($0.id))) } + [Crumb(text: roll.name, target: .view(.roll(id, box: boxID)))]
         } else if let view, let fixed = fixedCrumbs(view) {
             folder = fixed
@@ -696,8 +696,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
         defer { walking = false }
         if let folder = target.folder, folder != model.library.directory?.labStandardized {
             // A list is listed again (its Box may have changed since); a list whose Box went is skipped.
-            if let view = projects.view(of: folder) { projects.viewFolder(for: view) }
-            let gone = folder.path.hasPrefix(projects.directory.appendingPathComponent("Views").path + "/") && projects.view(of: folder) == nil
+            if let view = store.view(of: folder) { store.viewFolder(for: view) }
+            let gone = folder.path.hasPrefix(store.directory.appendingPathComponent("Views").path + "/") && store.view(of: folder) == nil
             guard !gone, PhotoFolder.isList(folder) || VolumeReach.exists(folder.path) else {
                 // The folder went (a card taken out): that place is skipped.
                 places.remove(at: index)
@@ -715,22 +715,22 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Removes an Archive from the catalogue, once asked. Its photographs leave the catalogue and its Boxes; the files
     /// and their sidecars stay where they are. Its contact sheet closes and the import
     /// forgets it, so it can come back whole. One undo step brings it back, in its Boxes too.
-    func removeProject(_ project: LabProject) {
+    func removeArchive(_ archive: Archive) {
         Task {
             let answer = await model.ask(AppAlert(
-                title: "Remove the Archive “\(project.name)” from the catalog?",
+                title: "Remove the Archive “\(archive.name)” from the catalog?",
                 detail: "Its photographs leave the catalog and its Boxes. The files and their edits stay on the disk; its folders can be added again at any time.",
                 buttons: [.init(title: "Cancel", role: .cancel), .init(title: "Remove", role: .destructive)]))
-            guard answer.button == 1, projects.projects.contains(where: { $0.id == project.id }) else { return }
-            let others = Set(projects.projects.filter { $0.id != project.id }.flatMap { $0.rolls.map(\.folder) })
-            let folders = projects.photoFolders(of: project).filter { !others.contains($0.labStandardized.path) }
+            guard answer.button == 1, store.archives.contains(where: { $0.id == archive.id }) else { return }
+            let others = Set(store.archives.filter { $0.id != archive.id }.flatMap { $0.folders.map(\.folder) })
+            let folders = store.photoFolders(of: archive).filter { !others.contains($0.labStandardized.path) }
             // What's open of it closes: its contact sheet, its photograph, and a list (All Photographs, a day…) left
             // with nothing of the catalogue's in it.
-            let showing = workingArchive?.id == project.id
+            let showing = workingArchive?.id == archive.id
             if showing { model.closeFolder() }
             previewBuilder.cancel(); proxyMaker.cancel()
-            dropArchive(project)
-            closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
+            dropArchive(archive)
+            closeWhatLeftTheCatalog(gone: archive.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
             if showing || workspace == .contactSheet || workspace == .develop { show(.library) }
             letGo(folders)
             catalog.refresh(after: .milliseconds(300))
@@ -738,26 +738,26 @@ struct SheetOptions: Codable, Equatable, Sendable {
     }
 
     /// Remove Archive without its question, for the tests.
-    func dropArchiveForTests(_ project: LabProject) { dropArchive(project) }
+    func dropArchiveForTests(_ archive: Archive) { dropArchive(archive) }
 
     /// The Archive out of the catalogue and its photographs out of the Boxes, as one undo step (Redo removes it again).
-    private func dropArchive(_ project: LabProject) {
-        let before = projects.snapshot
-        projects.remove(project.id)
-        projects.forgetFrames(under: project.rolls.map(\.folder))
-        let after = projects.snapshot
+    private func dropArchive(_ archive: Archive) {
+        let before = store.snapshot
+        store.remove(archive.id)
+        store.forgetFrames(under: archive.folders.map(\.folder))
+        let after = store.snapshot
         libraryChanged()
         guard let undo = model.undoManager else { return }
         undo.registerUndo(withTarget: libraryEdits) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
-                self.projects.reinstate(project)
-                self.projects.revert(from: after, to: before)
+                self.store.reinstate(archive)
+                self.store.revert(from: after, to: before)
                 undo.registerUndo(withTarget: self.libraryEdits) { [weak self] _ in
                     MainActor.assumeIsolated {
                         guard let self else { return }
-                        self.dropArchive(project)
-                        self.closeWhatLeftTheCatalog(gone: project.rolls.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
+                        self.dropArchive(archive)
+                        self.closeWhatLeftTheCatalog(gone: archive.folders.map { URL(fileURLWithPath: $0.folder, isDirectory: true) })
                     }
                 }
                 undo.setActionName("Remove Archive")
@@ -773,7 +773,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// cache, which drops the oldest past its size: an undone removal finds them there. A folder another Archive still
     /// holds is kept.
     private func letGo(_ folders: [URL]) {
-        let folders = Set(folders.map { $0.labStandardized.path }.filter { projects.place(of: $0) == nil })
+        let folders = Set(folders.map { $0.labStandardized.path }.filter { store.place(of: $0) == nil })
         let ledger = importer.ledger
         Self.forget(folders, in: ledger, undo: model.undoManager, target: libraryEdits)
     }
@@ -791,16 +791,16 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Removes a Folder from an Archive (nothing on the disk changes), as one undo step: its photographs leave the
     /// Boxes too unless another Archive holds them, its contact sheet closes, an Archive's sheet holding it is listed
     /// again without it, its photograph in hand is let go, and the catalogue's index forgets its photographs.
-    func removeRoll(_ roll: LabRoll, from archive: UUID) {
+    func removeFolder(_ entry: ArchiveFolder, from archive: UUID) {
         let open = model.libraryRoot != nil || model.library.directory != nil
-        let folders = projects.node(roll.folder)?.all.filter { $0.photos > 0 }.map(\.url) ?? [URL(fileURLWithPath: roll.folder, isDirectory: true)]
-        let name = (roll.folder as NSString).lastPathComponent
+        let folders = store.node(entry.folder)?.all.filter { $0.photos > 0 }.map(\.url) ?? [URL(fileURLWithPath: entry.folder, isDirectory: true)]
+        let name = (entry.folder as NSString).lastPathComponent
         guard undoable("Remove Folder", {
-            projects.removeRoll(roll.id, from: archive)
-            projects.forgetFrames(under: [roll.folder])
+            store.removeFolder(entry.id, from: archive)
+            store.forgetFrames(under: [entry.folder])
             return true
         }) else { return }
-        closeWhatLeftTheCatalog(gone: [URL(fileURLWithPath: roll.folder, isDirectory: true)])
+        closeWhatLeftTheCatalog(gone: [URL(fileURLWithPath: entry.folder, isDirectory: true)])
         // Its own sheet closed: the Library shows what's left, as when a whole Archive goes.
         let closed = open && model.libraryRoot == nil && model.library.directory == nil
         if closed, workspace == .contactSheet || workspace == .develop { show(.library) }
@@ -816,17 +816,17 @@ struct SheetOptions: Codable, Equatable, Sendable {
         let gonePaths = gone.map { $0.labStandardized.path }
         func wasGone(_ folder: URL) -> Bool {
             let path = folder.labStandardized.path
-            guard projects.place(of: path) == nil else { return false }
-            return !projects.isOpen || gonePaths.contains { path == $0 || path.hasPrefix($0 + "/") }
+            guard store.place(of: path) == nil else { return false }
+            return !store.isOpen || gonePaths.contains { path == $0 || path.hasPrefix($0 + "/") }
         }
         if let directory = (model.libraryRoot ?? model.library.directory)?.labStandardized {
-            let views = projects.directory.appendingPathComponent("Views", isDirectory: true).labStandardized.path
+            let views = store.directory.appendingPathComponent("Views", isDirectory: true).labStandardized.path
             if PhotoFolder.isList(directory) || directory.path.hasPrefix(views + "/") {
-                guard projects.isOpen, directory.path.hasPrefix(views + "/"), let view = projects.view(of: directory) else {
+                guard store.isOpen, directory.path.hasPrefix(views + "/"), let view = store.view(of: directory) else {
                     model.closeFolder(); return
                 }
                 if view.holder != nil { return libraryChanged() }
-                let sources = PhotoFolder.sources(ofList: projects.viewFolder(for: view)) ?? []
+                let sources = PhotoFolder.sources(ofList: store.viewFolder(for: view)) ?? []
                 if sources.isEmpty { model.closeFolder() } else { model.library.refreshNow() }
             } else if wasGone(directory) {
                 model.closeFolder()
@@ -837,35 +837,35 @@ struct SheetOptions: Codable, Equatable, Sendable {
     }
 
     /// Opens every Folder of an Archive on one contact sheet.
-    func openWhole(_ project: LabProject) { open(.archive(project.id)) }
+    func openWhole(_ archive: Archive) { open(.archive(archive.id)) }
 
     /// Opens a list on the contact sheet: a whole Archive, a Folder with those under it, a Box, a Roll of a Box.
     func open(_ view: LabView) {
         switch view {
         case .archive(let id):
-            guard let archive = projects.archive(id), !archive.rolls.isEmpty else { return show(.library) }
+            guard let archive = store.archive(id), !archive.folders.isEmpty else { return show(.library) }
         case .folder(let path, let id):
             // A folder with nothing under it opens as itself. Before its tree is read (a Folder just added), the disk
             // is asked now: a folder whose photographs are all in folders under it opens as their list, never as an
             // empty folder.
-            let tree = projects.node(path) ?? FolderTrees.read(URL(fileURLWithPath: path, isDirectory: true))
+            let tree = store.node(path) ?? FolderTrees.read(URL(fileURLWithPath: path, isDirectory: true))
             if tree?.photosBelow != true {
-                if let archive = projects.archive(id), let entry = archive.rolls.first(where: { $0.folder == path }) { return open(entry, in: archive) }
+                if let archive = store.archive(id), let entry = archive.folders.first(where: { $0.folder == path }) { return open(entry, in: archive) }
                 return open(folder: URL(fileURLWithPath: path, isDirectory: true))
             }
         case .box(let id):
             // A Box always opens: its shelf of Boxes and Rolls, its own photographs, or what to put in it.
-            guard projects.box(id) != nil else { return }
+            guard store.box(id) != nil else { return }
         case .roll:
-            guard let holder = view.holder, let name = projects.name(of: holder) else { return }
-            guard !projects.frames(of: holder).isEmpty else {
-                model.error = projects.isSmart(holder)
-                    ? (catalog.ready ? "No photographs meet the rules of “\(projects.shortName(holder) ?? name)” yet." : "The lab is still reading the catalog's photographs. Try again in a moment.")
+            guard let holder = view.holder, let name = store.name(of: holder) else { return }
+            guard !store.frames(of: holder).isEmpty else {
+                model.error = store.isSmart(holder)
+                    ? (catalog.ready ? "No photographs meet the rules of “\(store.shortName(holder) ?? name)” yet." : "The lab is still reading the catalog's photographs. Try again in a moment.")
                     : "“\(name)” is empty. Put photographs in it from a contact sheet: right-click › Add to Box."
                 return
             }
         case .all:
-            guard projects.projects.contains(where: { !$0.rolls.isEmpty }) else { return show(.library) }
+            guard store.archives.contains(where: { !$0.folders.isEmpty }) else { return show(.library) }
         case .lastImport, .picks, .day, .found:
             guard !listedFrames(view).isEmpty else {
                 model.error = !catalog.ready && view != .lastImport ? "The lab is still reading the catalog's photographs. Try again in a moment."
@@ -876,26 +876,26 @@ struct SheetOptions: Codable, Equatable, Sendable {
                 return
             }
         }
-        let folder = projects.viewFolder(for: view)
+        let folder = store.viewFolder(for: view)
         // Listed again, in case the Archive's folders or the Box's photographs changed since.
         if model.library.directory?.labStandardized.path == folder.labStandardized.path { model.library.refreshNow() }
         open(folder: folder)
     }
 
     /// Opens a Folder on its contact sheet.
-    func open(_ roll: LabRoll, in project: LabProject) {
-        guard let folder = projects.resolve(roll, in: project.id) else {
+    func open(_ entry: ArchiveFolder, in archive: Archive) {
+        guard let folder = store.resolve(entry, in: archive.id) else {
             // Offered at once, where it can be put right: Locate Folder.
-            let offline = VolumeReach.offline(roll.folder)
-            let why = offline ? "Its disk, “\(VolumeReach.volumeName(of: roll.folder))”, \(VolumeReach.isSilent(roll.folder) ? "isn’t answering" : "isn’t connected")."
+            let offline = VolumeReach.offline(entry.folder)
+            let why = offline ? "Its disk, “\(VolumeReach.volumeName(of: entry.folder))”, \(VolumeReach.isSilent(entry.folder) ? "isn’t answering" : "isn’t connected")."
                 : "It may have been moved or renamed."
             Task { [weak self] in
                 guard let self else { return }
                 let answer = await self.model.ask(AppAlert(
-                    title: "The folder “\(roll.name)” is \(offline ? "offline" : "not found")",
+                    title: "The folder “\(entry.name)” is \(offline ? "offline" : "not found")",
                     detail: why + " If a copy of it is elsewhere, Locate Folder points the Archive there; its Boxes and Rolls follow.",
                     buttons: [.init(title: "Locate Folder…"), .init(title: "Cancel", role: .cancel)]))
-                if answer.button == 0 { self.locateFolderPanel(roll.folder, archive: project.id) }
+                if answer.button == 0 { self.locateFolderPanel(entry.folder, archive: archive.id) }
             }
             return
         }
@@ -906,10 +906,10 @@ struct SheetOptions: Codable, Equatable, Sendable {
         guard !model.cropping else { NSSound.beep(); return }
         loupe = nil
         if model.library.directory?.labStandardized.path != folder.labStandardized.path || model.source == nil {
-            // A whole project or a selection is a list of photographs, not a folder on disk.
+            // A whole Archive or a Box is a list of photographs, not a folder on disk.
             if PhotoFolder.isList(folder) {
                 // A Box opens even with no photographs of its own: its shelf shows what it holds.
-                let box: Bool = { if case .box? = projects.view(of: folder) { return true }; return false }()
+                let box: Bool = { if case .box? = store.view(of: folder) { return true }; return false }()
                 model.openList(folder, allowEmpty: box)
             } else {
                 model.open(folder)
@@ -922,42 +922,42 @@ struct SheetOptions: Codable, Equatable, Sendable {
         notePlace(Place(workspace: .contactSheet, folder: folder.labStandardized))
     }
 
-    /// Folders dropped on the window or chosen in the panel: Folders of `project`, or of a new Archive that asks its name.
-    func importFolders(_ urls: [URL], into project: UUID? = nil) {
+    /// Folders dropped on the window or chosen in the panel: Folders of `archive`, or of a new Archive that asks its name.
+    func importFolders(_ urls: [URL], into archive: UUID? = nil) {
         // No catalogue open: nothing can join one (the window asks for one first).
-        guard projects.isOpen else { return NSSound.beep() }
+        guard store.isOpen else { return NSSound.beep() }
         let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
         // A photograph dropped alone opens.
         guard !folders.isEmpty else {
             if let file = urls.first(where: \.isFileURL) { model.open(file); show(.develop) }
             return
         }
-        guard folders.contains(where: ProjectStore.holdsPhotographs) else {
+        guard folders.contains(where: CatalogStore.holdsPhotographs) else {
             model.error = "No readable photographs in “\(folders[0].lastPathComponent)”."
             return
         }
         // One counter: a single folder opens the Import room on it, Leave in Place chosen, the Archive already named, so
         // the recipe, the marks and the words are chosen as for a card. Several at once are added directly.
-        let target = (project ?? workingArchive?.id).flatMap { projects.archive($0) }
+        let target = (archive ?? workingArchive?.id).flatMap { store.archive($0) }
         if folders.count == 1, importer.run == nil {
             importer.open(ImportVolumes.folder(folders[0]))
             importer.options.mode = .add
-            importer.choose(project: target)
+            importer.choose(archive: target)
             show(.importer)
         } else if let target {
             add(folders, to: target.id)
         } else {
-            naming = Naming(kind: .archive, name: projects.uniqueName(folders.count == 1 ? folders[0].lastPathComponent : "New Archive"), folders: folders)
+            naming = Naming(kind: .archive, name: store.uniqueName(folders.count == 1 ? folders[0].lastPathComponent : "New Archive"), folders: folders)
         }
     }
 
-    func add(_ folders: [URL], to project: UUID) {
-        projects.sidecars = model.sidecarLookup?.store
-        let added = projects.addRolls(folders, to: project)
+    func add(_ folders: [URL], to archive: UUID) {
+        store.sidecars = model.sidecarLookup?.store
+        let added = store.addFolders(folders, to: archive)
         // Opened as the sidebar opens it: with the folders under it, read from the disk now if they aren't yet.
         if let first = added.first {
-            if projects.node(first.folder) == nil { projects.folders.rescanNow(first.url) }
-            open(.folder(first.folder, archive: project))
+            if store.node(first.folder) == nil { store.folders.rescanNow(first.url) }
+            open(.folder(first.folder, archive: archive))
         }
     }
 
@@ -965,30 +965,30 @@ struct SheetOptions: Codable, Equatable, Sendable {
         self.naming = nil
         switch naming.kind {
         case .archive:
-            let project = projects.create(named: naming.name)
-            if !naming.folders.isEmpty { add(naming.folders, to: project.id) }
+            let archive = store.create(named: naming.name)
+            if !naming.folders.isEmpty { add(naming.folders, to: archive.id) }
         case .box(let parent):
             // One undo step, as every change to the Boxes.
             guard undoable(naming.frames.isEmpty ? "New Box" : "New Box from Selection", {
-                projects.createBox(named: naming.name, in: parent, frames: naming.frames) != nil
+                store.createBox(named: naming.name, in: parent, frames: naming.frames) != nil
             }) else { return }
             if let parent { sidebarFold.unfold(.box(parent)) }
         case .roll(let boxID):
-            guard undoable("New Roll", { projects.createRoll(named: naming.name, in: boxID == ProjectStore.looseID ? projects.looseBoxID() : boxID, frames: naming.frames) != nil }) else { return }
+            guard undoable("New Roll", { store.createRoll(named: naming.name, in: boxID == CatalogStore.looseID ? store.looseBoxID() : boxID, frames: naming.frames) != nil }) else { return }
             sidebarFold.unfold(.box(boxID))
-        case .renameArchive(let id): undoable("Rename Archive") { projects.rename(id, to: naming.name); return true }
-        case .renameBox(let id): undoable("Rename Box") { projects.renameBox(id, to: naming.name); return true }
-        case .renameRoll(let id, let boxID): undoable("Rename Roll") { projects.renameRoll(id, in: boxID, to: naming.name); return true }
+        case .renameArchive(let id): undoable("Rename Archive") { store.rename(id, to: naming.name); return true }
+        case .renameBox(let id): undoable("Rename Box") { store.renameBox(id, to: naming.name); return true }
+        case .renameRoll(let id, let boxID): undoable("Rename Roll") { store.renameRoll(id, in: boxID, to: naming.name); return true }
         }
     }
 
     func newArchive() {
-        guard projects.isOpen else { return NSSound.beep() }
-        naming = Naming(kind: .archive, name: projects.uniqueName("New Archive"))
+        guard store.isOpen else { return NSSound.beep() }
+        naming = Naming(kind: .archive, name: store.uniqueName("New Archive"))
     }
 
-    func importPanel(into project: UUID? = nil) {
-        guard projects.isOpen else { return NSSound.beep() }
+    func importPanel(into archive: UUID? = nil) {
+        guard store.isOpen else { return NSSound.beep() }
         let panel = NSOpenPanel()
         panel.title = "Import a Folder"
         panel.message = "Choose a folder of photographs. Import opens on it: copy it, move it, or leave it where it is."
@@ -996,7 +996,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         panel.canChooseFiles = false; panel.canChooseDirectories = true; panel.allowsMultipleSelection = true
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK else { return }
-            MainActor.assumeIsolated { self?.importFolders(panel.urls, into: project) }
+            MainActor.assumeIsolated { self?.importFolders(panel.urls, into: archive) }
         }
     }
 
@@ -1006,8 +1006,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
     var frames: [PhotoFile] { model.library.filtering ? [] : model.shownPhotos }
 
     /// Counts for the sheet's filters, over the whole roll.
-    var counts: RollStats {
-        var stats = RollStats()
+    var counts: FolderStats {
+        var stats = FolderStats()
         for item in model.library.items {
             stats.total += 1
             let summary = model.library.summary(for: item.url)

@@ -471,7 +471,7 @@ import SwiftUI
         case #selector(showBoxes), #selector(chooseBox), #selector(newBoxFromSelection):
             return !model.lab.selectionTargets.isEmpty && Self.takesRatingKeys(NSApp.keyWindow)
         case #selector(removeFromBox):
-            let open = model.lab.openHolder.flatMap { model.lab.projects.shortName($0) }
+            let open = model.lab.openHolder.flatMap { model.lab.store.shortName($0) }
             let count = model.lab.selectionTargets.count
             item.title = open.map { "Remove " + (count > 1 ? "\(count) Photographs " : "") + "from “\($0)”" } ?? "Remove from Box"
             return open != nil && count > 0 && Self.takesRatingKeys(NSApp.keyWindow)

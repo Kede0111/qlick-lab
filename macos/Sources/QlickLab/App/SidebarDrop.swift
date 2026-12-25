@@ -54,7 +54,7 @@ struct SidebarDropRowsKey: PreferenceKey {
         let row = row(at: point)
         let plan: DropPlan? = {
             guard let item, let row else { return nil }
-            return lab.projects.plan(item, onto: row.target, at: Double((point.y - row.frame.minY) / max(row.frame.height, 1)), copying: copying)
+            return lab.store.plan(item, onto: row.target, at: Double((point.y - row.frame.minY) / max(row.frame.height, 1)), copying: copying)
         }()
         let next = row.map { Hover(row: $0, plan: plan) }
         if next != hover { hover = next }
@@ -136,7 +136,7 @@ struct SidebarDropDelegate: DropDelegate {
         guard let item = item(info) else { return false }
         let row = lab.sidebarDrop.row(at: info.location)
         if item == .finder {
-            let plan = row.flatMap { lab.projects.plan(.finder, onto: $0.target, at: 0.5, copying: false) }
+            let plan = row.flatMap { lab.store.plan(.finder, onto: $0.target, at: 0.5, copying: false) }
             if case .newArchive? = plan?.action, let plan {
                 return LabDrop.load(info.itemProviders(for: [.fileURL])) { [lab] urls in lab.perform(plan, finder: urls) }
             }
@@ -144,7 +144,7 @@ struct SidebarDropDelegate: DropDelegate {
             let archive: UUID? = { if case .importFinder(let id)? = plan?.action { return id }; return nil }()
             return LabDrop.load(info.itemProviders(for: [.fileURL])) { [lab] urls in lab.importFolders(urls, into: archive) }
         }
-        guard let row, let plan = lab.projects.plan(item, onto: row.target, at: Double((info.location.y - row.frame.minY) / max(row.frame.height, 1)), copying: copying),
+        guard let row, let plan = lab.store.plan(item, onto: row.target, at: Double((info.location.y - row.frame.minY) / max(row.frame.height, 1)), copying: copying),
               plan.operation != .refused else { return false }
         lab.dragging = nil
         lab.perform(plan)

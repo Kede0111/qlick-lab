@@ -332,8 +332,8 @@ struct IndexedVariant: Codable, Equatable, Sendable {
     }
 
     /// What each of `folders` holds, it and the folders under it, counted from the index without reading the disk:
-    /// only the folders it has listed are answered (`ProjectStore.countAll`).
-    nonisolated static func stats(of folders: [String], photos: [String: IndexedPhoto], order: [String], listed: Set<String>) -> [String: RollStats] {
+    /// only the folders it has listed are answered (`CatalogStore.countAll`).
+    nonisolated static func stats(of folders: [String], photos: [String: IndexedPhoto], order: [String], listed: Set<String>) -> [String: FolderStats] {
         // The index's folders in its order, each with its photographs.
         var inFolder: [String: [String]] = [:], sequence: [String] = []
         for path in order {
@@ -341,12 +341,12 @@ struct IndexedVariant: Codable, Equatable, Sendable {
             if inFolder[parent] == nil { sequence.append(parent) }
             inFolder[parent, default: []].append(path)
         }
-        var counted: [String: RollStats] = [:]
+        var counted: [String: FolderStats] = [:]
         for folder in folders where counted[folder] == nil {
             let below = folder + "/"
             let parts = sequence.filter { $0 == folder || $0.hasPrefix(below) }
             guard listed.contains(folder) || listed.contains(where: { $0.hasPrefix(below) }) else { continue }
-            var stats = RollStats()
+            var stats = FolderStats()
             // The folder's own photographs first, then those under it.
             for part in parts.filter({ $0 == folder }) + parts.filter({ $0 != folder }) {
                 let prefix = part == folder ? "" : String(part.dropFirst(below.count)) + "/"

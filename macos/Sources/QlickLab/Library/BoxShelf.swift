@@ -127,7 +127,7 @@ struct BoxShelfLayout: Equatable, Sendable {
     func index(at point: CGPoint) -> Int? { rects.firstIndex { $0.contains(point) } }
 }
 
-extension ProjectStore {
+extension CatalogStore {
     /// What the Box `id` shows on its shelf: its Boxes, then its Rolls (Smart Rolls too), in their order.
     func shelf(of id: UUID) -> [BoxShelfItem] {
         guard let box = box(id) else { return [] }
@@ -170,8 +170,8 @@ struct BoxShelfContent: Equatable, Sendable {
 extension LabState {
     /// The shelf of the Box open on the sheet, if a Box is open and there's something to show above its photographs.
     var openShelf: BoxShelfContent? {
-        guard case .box(let id)? = openView, let box = projects.box(id) else { return nil }
-        let items = projects.shelf(of: id)
+        guard case .box(let id)? = openView, let box = store.box(id) else { return nil }
+        let items = store.shelf(of: id)
         let own = !box.frames.isEmpty
         let note: BoxShelfLayout.Note = own ? .none : items.isEmpty ? .empty : .nothingLoose
         guard !items.isEmpty || note != .none else { return nil }

@@ -194,8 +194,8 @@ struct NamingSheet: View {
     private var title: String {
         switch naming.kind {
         case .archive: "New Archive"
-        case .box(let parent): parent.flatMap { lab.projects.box($0) }.map { "New Box in “\($0.name)”" } ?? "New Box"
-        case .roll(let box): (box == ProjectStore.looseID ? nil : lab.projects.box(box)).map { "New Roll in “\($0.name)”" } ?? "New Roll"
+        case .box(let parent): parent.flatMap { lab.store.box($0) }.map { "New Box in “\($0.name)”" } ?? "New Box"
+        case .roll(let box): (box == CatalogStore.looseID ? nil : lab.store.box(box)).map { "New Roll in “\($0.name)”" } ?? "New Roll"
         case .renameArchive: "Rename the Archive"
         case .renameBox: "Rename the Box"
         case .renameRoll: "Rename the Roll"
@@ -237,11 +237,11 @@ private struct CatalogMenu: View {
         Menu {
             Button("New Catalog…") { lab.newCatalogPanel() }
             Button("Open Catalog…") { lab.openCatalogPanel() }
-            Button("Save Catalog As…") { lab.saveCatalogAsPanel() }.disabled(!lab.projects.isOpen)
-            Button("Close Catalog") { lab.closeCatalog() }.disabled(!lab.projects.isOpen)
+            Button("Save Catalog As…") { lab.saveCatalogAsPanel() }.disabled(!lab.store.isOpen)
+            Button("Close Catalog") { lab.closeCatalog() }.disabled(!lab.store.isOpen)
             Divider()
             ForEach([CatalogList.defaultDirectory] + lab.catalogs.recent, id: \.self) { url in
-                Button(CatalogList.name(of: url) + (lab.projects.isOpen && url.labStandardized == lab.projects.directory.labStandardized ? "  ✓" : "")) { lab.openCatalog(url) }
+                Button(CatalogList.name(of: url) + (lab.store.isOpen && url.labStandardized == lab.store.directory.labStandardized ? "  ✓" : "")) { lab.openCatalog(url) }
             }
         } label: {
             Text(lab.catalogName + "  ⌄").font(.system(size: 10.5)).foregroundStyle(Theme.quiet).lineLimit(1)

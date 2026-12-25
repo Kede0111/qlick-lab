@@ -310,11 +310,11 @@ import XCTest
         model.set("enlarger.m_filter_shift", .number(-5))
         XCTAssertEqual(InspectorEdits.count(enlarger, model), 1)
         XCTAssertEqual(InspectorEdits.count(.print, model), 1)
-        XCTAssertEqual(InspectorEdits.count(.lab, model), baseline[1] + 1)
+        XCTAssertEqual(InspectorEdits.count(.emulsion, model), baseline[1] + 1)
 
         model.set("prep.highlights", .number(-40))
         model.set("prep.shadows", .number(20))
-        XCTAssertEqual(InspectorEdits.count(.prep, model), baseline[0] + 2)
+        XCTAssertEqual(InspectorEdits.count(.develop, model), baseline[0] + 2)
 
         // Development time sits at the top of the Film and Print sections.
         let film = InspectorEdits.count(.film, model)
