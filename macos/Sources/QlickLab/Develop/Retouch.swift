@@ -777,7 +777,6 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
     }
     /// Whether `p` is on the mask itself.
     private func covers(_ mask: LabMask, _ p: CGPoint) -> Bool {
-        let near = onScreen(6)
         switch mask.kind {
         case .card: return Self.inside(Self.smoothClosed(mask.point), p)
         case .wand: return Self.inside(ellipse(mask), p)
@@ -1808,12 +1807,14 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
                 guard tool == .dodgeBurn, let i = selectedMask else { return false }
                 change(i, action: "Invert") { $0.invert.toggle() }
                 return true
-            case "o", "O" where !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.command):
+            case "o", "O":
+                guard event.modifierFlags.isDisjoint(with: [.option, .command]) else { return false }
                 if !event.isARepeat {
                     if event.modifierFlags.contains(.shift) { nextMaskView() } else { maskOverlay.toggle() }
                 }
                 return true
-            case "h", "H" where !event.modifierFlags.contains(.option) && !event.modifierFlags.contains(.command):
+            case "h", "H":
+                guard event.modifierFlags.isDisjoint(with: [.option, .command]) else { return false }
                 if !event.isARepeat { marksHidden.toggle() }
                 return true
             default: return false

@@ -118,7 +118,9 @@ final class FocusAnchorView: NSView, InkFocusTarget {
     override func keyDown(with event: NSEvent) {
         switch event.keyCode {
         case 49, 36, 76: activate?()
-        case 51, 117 where delete != nil: delete?()
+        // ⌫ stops here even with nothing to delete; ⌦ goes on.
+        case 51: delete?()
+        case 117 where delete != nil: delete?()
         case 48: if let root = InkKeyLoop.root(of: self) { InkKeyLoop.advance(in: root, from: self, forward: !event.modifierFlags.contains(.shift)) }
         case 125: if let root = InkKeyLoop.root(of: self) { InkKeyLoop.advance(in: root, from: self, forward: true) }
         case 126: if let root = InkKeyLoop.root(of: self) { InkKeyLoop.advance(in: root, from: self, forward: false) }
@@ -226,7 +228,7 @@ struct TickRow: View {
         .contentShape(Rectangle())
         .onHover { hovered = $0 }
         .onTapGesture { isOn.toggle() }
-        .inkFocus { isOn.toggle() }
+        .inkFocus(activate: { isOn.toggle() })
         .tooltip(help)
         .accessibilityRepresentation { Toggle(title, isOn: $isOn) }
     }
@@ -684,7 +686,7 @@ struct InkModule<Content: View>: View {
             .contentShape(Rectangle())
             .onHover { hovered = $0 }
             .onTapGesture { if !skipped { open.toggle() } }
-            .inkFocus { if !skipped { open.toggle() } }
+            .inkFocus(activate: { if !skipped { open.toggle() } })
             .accessibilityElement(children: .contain)
             .accessibilityLabel(title)
             if open && !skipped {

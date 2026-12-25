@@ -80,7 +80,7 @@ struct FolderNode: Identifiable, Equatable, Sendable {
         // thread: making it asks the disk for the folder's real path, which a NAS gone away never answers.
         guard !VolumeReach.isSilent(root.path) else { return }
         let changed: @Sendable () -> Void = { [weak self] in
-            DispatchQueue.main.async { MainActor.assumeIsolated { self?.rescan(root) } }
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.rescan(root) } }
         }
         Task { [weak self] in
             let watcher = await Task.detached(priority: .utility) { () -> FolderWatcher? in

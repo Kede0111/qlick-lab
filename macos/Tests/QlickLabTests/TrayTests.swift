@@ -258,7 +258,7 @@ import XCTest
     }
 
     func testTheTriedStocksTileShowsAtOnce() async throws {
-        let (model, undo, fixture) = try await opened()
+        let (model, _, fixture) = try await opened()
         defer { model.shutdown(); try? FileManager.default.removeItem(at: fixture) }
         let target = try XCTUnwrap(others(model, count: 1).first)
         model.openTray(paper: false)

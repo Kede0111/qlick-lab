@@ -128,7 +128,7 @@ final class RenderedPreviewCache: @unchecked Sendable {
     /// Retains the finished surface until its bytes are safely on disk. It
     /// never reads the helper's preview file, which the next render can reuse.
     func save(_ surface: IOSurface, photoSize: CGSize, sourceSize: CGSize, workingSize: CGSize, raw: Bool, key: String) {
-        queue.async {
+        queue.async { [self] in
             self.staged = Staged(surface: surface, photoSize: photoSize, sourceSize: sourceSize, workingSize: workingSize, raw: raw, key: key)
             self.stagedWrite?.cancel()
             let write = DispatchWorkItem { [weak self] in self?.writeStaged() }

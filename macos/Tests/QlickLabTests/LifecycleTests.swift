@@ -227,7 +227,7 @@ import XCTest
         }
         try await Task.sleep(nanoseconds: 100_000_000)
         job.cancel()
-        do { try await task.value; XCTFail("Expected cancellation") } catch is CancellationError {} catch { XCTFail(error.localizedDescription) }
+        do { _ = try await task.value; XCTFail("Expected cancellation") } catch is CancellationError {} catch { XCTFail(error.localizedDescription) }
         XCTAssertEqual(try Data(contentsOf: destination), original)
         XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: directory.path).contains { $0.hasPrefix(".qlick-") })
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: scratch.directory.path), [])

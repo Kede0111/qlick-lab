@@ -44,7 +44,7 @@ final class SidecarFormatTests: XCTestCase {
     /// What a new photograph starts with besides the engine's parameters is
     /// the newest table's; the engine's own are checked with the helper
     /// (`SidecarModelTests`).
-    func testLatestTableMatchesTheAppsOwnDefaults() throws {
+    @MainActor func testLatestTableMatchesTheAppsOwnDefaults() throws {
         let table = try SidecarDefaults.load(version: SidecarDefaults.latest, data: data)
         XCTAssertEqual(table.film, EditState().film)
         XCTAssertEqual(table.paper, EditState().paper)

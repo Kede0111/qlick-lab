@@ -21,6 +21,28 @@ import XCTest
         XCTAssertNil(LabNumbers.typed("abc", decimals: 1))
     }
 
+    // MARK: Space and Return
+
+    /// A switch with the focus box turns with Space, and ⌫ leaves it alone.
+    func testSpaceTurnsAFocusedSwitch() throws {
+        final class Held { var on = false }
+        let held = Held()
+        let host = NSHostingView(rootView: TickRow(title: "Grain", isOn: Binding(get: { held.on }, set: { held.on = $0 })))
+        host.frame = NSRect(x: 0, y: 0, width: 300, height: 30)
+        host.layoutSubtreeIfNeeded()
+        func anchors(_ view: NSView) -> [FocusAnchorView] { (view as? FocusAnchorView).map { [$0] } ?? view.subviews.flatMap(anchors) }
+        let anchor = try XCTUnwrap(anchors(host).first)
+        func press(_ code: UInt16, _ characters: String) throws {
+            anchor.keyDown(with: try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil,
+                                                                characters: characters, charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)))
+        }
+        try press(49, " ")
+        XCTAssertTrue(held.on)
+        try press(51, "\u{7f}")
+        XCTAssertTrue(held.on)
+        XCTAssertNil(anchor.delete, "⌫ stays with the menu")
+    }
+
     // MARK: Typed numbers past either end
 
     func testClampNoteNamesTheEndANumberWasSetTo() {

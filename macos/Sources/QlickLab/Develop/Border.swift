@@ -360,7 +360,7 @@ struct BorderStylePicker: View {
                 }
                 .buttonStyle(InkPressStyle())
                 .disabled(photo.map { !style.fits($0) } ?? false)
-                .inkFocus { if photo.map(style.fits) ?? true { selection = style } }
+                .inkFocus(activate: { if photo.map(style.fits) ?? true { selection = style } })
                 .help(style.help)
                 .accessibilityLabel("\(style.title) border")
                 .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)

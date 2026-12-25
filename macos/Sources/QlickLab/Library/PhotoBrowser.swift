@@ -521,7 +521,7 @@ struct PhotoBrowser: View {
 
     init() {
         let centre = NotificationCenter.default
-        let observe = { (name: Notification.Name, action: @escaping @MainActor @Sendable (StripSettling) -> Void) in
+        let observe = { [self] (name: Notification.Name, action: @escaping @MainActor @Sendable (StripSettling) -> Void) in
             self.observers.append(centre.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
                 // The editing window's own, not Settings'.
                 guard note.object is EditorWindow else { return }

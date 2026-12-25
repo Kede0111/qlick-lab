@@ -200,9 +200,9 @@ import SwiftUI
                 if let rootNote { self.notice = rootNote }
                 let counter = ByteCounter()
                 self.activity = ("Copying from the iPhone…", 0)
-                _ = try await transport.pull(device.udid, paths: all.map(\.path), into: folder) { bytes in
+                _ = try await transport.pull(device.udid, paths: all.map(\.path), into: folder) { [weak self] bytes in
                     let done = counter.add(bytes)
-                    Task { @MainActor [weak self] in self?.activity = ("Copying from the iPhone…", min(Double(done) / Double(total), 1)) }
+                    Task { @MainActor in self?.activity = ("Copying from the iPhone…", min(Double(done) / Double(total), 1)) }
                 }
                 let anyListed = listed.contains { !$0.path.hasPrefix("Recipes/") && PhotoFolder.extensions.contains(($0.path as NSString).pathExtension.lowercased()) }
                 let none = !anyListed ? "No photographs in QLab’s folder." : photos.isEmpty ? "Every photograph on the iPhone is imported already." : nil

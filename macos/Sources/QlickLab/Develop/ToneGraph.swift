@@ -235,7 +235,7 @@ struct ToneGraphView: View {
                             .pencilUnderline(chosen, height: 4, offset: 3)
                     }
                     .buttonStyle(InkPressStyle())
-                    .inkFocus { channelTag = tag }
+                    .inkFocus(activate: { channelTag = tag })
                     .accessibilityLabel(["rgb": "All channels", "r": "Red", "g": "Green", "b": "Blue"][tag] ?? tag)
                     .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
                 }

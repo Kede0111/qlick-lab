@@ -137,7 +137,7 @@ struct PhotoWordsEditor: View {
                         added(typed, model.ratingTargets)
                         focus = .add
                     }
-                    .onExitCommand { adding = ""; focus = nil; lab.sheetView.map { $0.window?.makeFirstResponder($0) } }
+                    .onExitCommand { adding = ""; focus = nil; if let sheet = lab.sheetView { sheet.window?.makeFirstResponder(sheet) } }
             }
             .padding(.horizontal, 9).frame(height: 28)
             .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(0.07)))

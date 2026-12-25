@@ -265,9 +265,7 @@ struct PreviewStorageSection: View {
         panel.allowsMultipleSelection = false
         LabPanel.begin(panel) { response in
             guard response == .OK, let url = panel.url else { return }
-            MainActor.assumeIsolated {
-                Task { busy = true; await model.movePreviews(to: url); folder = PreviewStorage.directory; await refresh(); busy = false }
-            }
+            Task { busy = true; await model.movePreviews(to: url); folder = PreviewStorage.directory; await refresh(); busy = false }
         }
     }
 }

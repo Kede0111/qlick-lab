@@ -376,7 +376,7 @@ extension EditorModel {
         panel.message = "One file holding the \(recipes.count) recipes, to import into Qlick Lab elsewhere."
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            MainActor.assumeIsolated { Task { await self.exportRecipes(recipes, to: url) } }
+            Task { await self.exportRecipes(recipes, to: url) }
         }
     }
 
@@ -404,11 +404,9 @@ extension EditorModel {
         panel.message = "spektrafilm’s format, shared with QLab: opens in Qlick Lab, QLab and spektrafilm."
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            MainActor.assumeIsolated {
-                Task {
-                    do { try await self.presetLibrary.read(preset).write(to: url, options: .atomic) }
-                    catch { self.report(error); await self.refreshPresets() }
-                }
+            Task {
+                do { try await self.presetLibrary.read(preset).write(to: url, options: .atomic) }
+                catch { self.report(error); await self.refreshPresets() }
             }
         }
     }

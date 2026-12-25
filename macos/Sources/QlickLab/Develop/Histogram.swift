@@ -216,7 +216,7 @@ struct ScopePanelView: View {
                         Text(item.rawValue).font(Theme.ui(11, weight: .medium)).foregroundStyle(mode == item && shown ? Theme.paper : Theme.dim)
                     }
                     .buttonStyle(InkPressStyle())
-                    .inkFocus { choose(item) }
+                    .inkFocus(activate: { choose(item) })
                     .accessibilityAddTraits(mode == item && shown ? [.isButton, .isSelected] : .isButton)
                 }
                 Spacer()

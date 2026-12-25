@@ -364,7 +364,8 @@ import AppKit
                     .compactMap { $0[kCGWindowNumber] as? Int }
                 try? ids.map(String.init).joined(separator: "\n").write(toFile: file, atomically: true, encoding: .utf8)
             }
-            let close = Timer(timeInterval: 4, repeats: false) { _ in menu.cancelTracking() }
+            nonisolated(unsafe) let shown = menu
+            let close = Timer(timeInterval: 4, repeats: false) { _ in MainActor.assumeIsolated { shown.cancelTracking() } }
             for timer in [note, close] { RunLoop.main.add(timer, forMode: .common) }
             menu.popUp(positioning: nil, at: NSPoint(x: screen.visibleFrame.minX + 80, y: screen.visibleFrame.maxY - 40), in: nil)
         case "back": lab.goBack()
@@ -771,16 +772,6 @@ import AppKit
             if rest == "off" { lab.caption.visible = false }
             else if rest == "usual" { lab.caption = CaptionOptions() }
             else { lab.caption = CaptionOptions(visible: true, fields: Set(rest.split(separator: ",").compactMap { CaptionField(rawValue: String($0)) })) }
-        case "developmenu":
-            func lines(_ menu: NSMenu, _ indent: String) -> [String] {
-                menu.update()
-                return menu.items.flatMap { item -> [String] in
-                    if item.isSeparatorItem { return [indent + "—"] }
-                    let line = indent + (item.state == .on ? "✓ " : "") + item.title + (item.isEnabled ? "" : "  (off)")
-                    return [line] + (item.submenu.map { lines($0, indent + "    ") } ?? [])
-                }
-            }
-            try? (lab.developCommands.menu(at: nil).map { lines($0, "").joined(separator: "\n") } ?? "no menu").write(toFile: rest, atomically: true, encoding: .utf8)
         case "developmenu-do":
             func find(_ menu: NSMenu) -> NSMenuItem? {
                 for item in menu.items { if item.title == rest, item.action != nil { return item }; if let hit = item.submenu.flatMap(find) { return hit } }
@@ -957,7 +948,6 @@ import AppKit
                 self.note("printed \(path) \(data?.count ?? 0)")
             }
         case "printdialog": lab.printing = rest != "off"
-        case "settings": lab.openSettings()
         case "resize":
             if words.count == 2, let width = Double(words[0]), let height = Double(words[1]), let window {
                 window.setFrame(NSRect(x: window.frame.minX, y: window.frame.maxY - height, width: width, height: height), display: true)

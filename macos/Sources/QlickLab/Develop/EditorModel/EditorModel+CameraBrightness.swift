@@ -154,7 +154,7 @@ extension EditorModel {
                     if self.matchTask == nil { self.showHeldPreview(); self.settleQuickFrame(); self.renderAfterMatch() }
                 }
             }
-            @MainActor func stillWanted() throws {
+            let stillWanted: @MainActor @Sendable () throws -> Void = { [weak self] in
                 guard let self, !self.closing, self.sourceGeneration == generation, self.matchRequest == id else { throw CancellationError() }
             }
             if let key, let kept = cache.solved(key) {
@@ -242,7 +242,7 @@ extension EditorModel {
     /// the helper's `preview_colour_space` answer, if it was read already.
     nonisolated static func solveBrightnessMatch(engine: EngineClient, source: URL, generation: Int, size: CGSize, raw: Bool, request: EditState,
                                                  reference: URL, declared given: JSONValue? = nil, prepared: Task<CameraBrightnessReference.Prepared, Never>? = nil,
-                                                 stillWanted: @MainActor () throws -> Void = {}) async throws -> (exposure: Double, limited: Bool) {
+                                                 stillWanted: @MainActor @Sendable () throws -> Void = {}) async throws -> (exposure: Double, limited: Bool) {
         // What the RAW says its preview is in, read by the engine as on the
         // web and Windows.
         let declared: PreviewColourSpace?

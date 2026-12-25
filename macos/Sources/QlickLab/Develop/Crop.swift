@@ -965,7 +965,7 @@ private struct OrientationRow: View {
                 .pencilUnderline(chosen, offset: 3)
         }
         .buttonStyle(InkPressStyle())
-        .inkFocus { choose(portrait) }
+        .inkFocus(activate: { choose(portrait) })
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
@@ -1010,7 +1010,7 @@ private struct RatioSide: View {
                 .contentShape(Rectangle())
                 .onHover { pointed = $0 }
                 .onTapGesture { editing = true; typing(true) }
-                .inkFocus { editing = true; typing(true) }
+                .inkFocus(activate: { editing = true; typing(true) })
                 .help("Click to type the \(title.lowercased())")
                 .accessibilityLabel("\(title) ratio")
                 .accessibilityValue(Double(value).formatted(.number.locale(.lab)))

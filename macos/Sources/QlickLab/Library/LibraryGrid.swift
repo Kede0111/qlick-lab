@@ -135,7 +135,9 @@ private struct FilterWord: View {
 
     var body: some View {
         Button {
-            FilterMenu(model: model).popUp(below: anchor.view)
+            // The items hold their target weakly: it lives until the menu closes.
+            let filters = FilterMenu(model: model)
+            withExtendedLifetime(filters) { filters.popUp(below: anchor.view) }
         } label: {
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text(word)

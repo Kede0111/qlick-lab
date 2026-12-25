@@ -334,7 +334,7 @@ struct AdjustmentControl: View {
                 }
                 .buttonStyle(OutlinedButtonStyle())
                 .disabled(!model.canBalancePrint)
-                .inkFocus { if model.canBalancePrint { model.balancePrint() } }
+                .inkFocus(activate: { if model.canBalancePrint { model.balancePrint() } })
                 .help(help)
             }
             .padding(.horizontal, Theme.Size.gutter)
@@ -366,7 +366,7 @@ struct PrintToneHead: View {
             }
             .buttonStyle(OutlinedButtonStyle())
             .disabled(!model.canAutoPrint)
-            .inkFocus { if model.canAutoPrint { model.autoPrint() } }
+            .inkFocus(activate: { if model.canAutoPrint { model.autoPrint() } })
             .help(PrintTone.autoHelp)
         }
         .padding(.horizontal, Theme.Size.gutter)
@@ -907,7 +907,7 @@ struct AdjustmentInspector: View {
     @AppStorage(Self.moreKey) private var moreShown = ""
     /// The column is too short for the scope over the settings, which come first.
     @State private var short = false
-    static let shortHeight: CGFloat = 470
+    nonisolated static let shortHeight: CGFloat = 470
     static let allControlsKey = "labAllControls", moreKey = "moreAdjustments"
 
     var body: some View {
@@ -1263,7 +1263,7 @@ struct ExportFoot: View {
             Button(model.exportTitle, action: model.exportPanel)
                 .buttonStyle(PencilButtonStyle())
                 .disabled(!model.canExport || model.cropping)
-                .inkFocus { if model.canExport && !model.cropping { model.exportPanel() } }
+                .inkFocus(activate: { if model.canExport && !model.cropping { model.exportPanel() } })
                 .help(model.exportTitle == "Export Photograph…" ? "Export photograph (⌘S)" : "Export the selected photographs (⌘S)")
         }
         .padding(.horizontal, Theme.Size.gutter)
