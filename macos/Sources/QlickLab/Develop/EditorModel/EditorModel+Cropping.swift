@@ -17,6 +17,7 @@ extension EditorModel {
     func beginCrop() {
         guard !cropping, image != nil, imageSize != .zero else { return }
         retouch.tool = nil
+        lab.annotating = false
         holdOriginal(false)
         holdUpsideDown(false)
         // Its tools are in the inspector and the status line.

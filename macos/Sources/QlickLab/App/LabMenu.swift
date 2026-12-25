@@ -61,6 +61,7 @@ import AppKit
         add(view, "Vertical Strips", #selector(toggleStripsDown))
         add(view, "Red Pencil", #selector(togglePencil))
         add(view, "Pencil Marks", #selector(toggleMarks), "m", [.command, .shift, .option])
+        add(view, "Annotate", #selector(annotate), "9", [.command, .option])
         add(view, "Annotations", #selector(toggleAnnotations))
     }
 
@@ -136,7 +137,7 @@ import AppKit
             item.toolTip = url.path
         }
     }
-    @objc private func printSheet() { if lab.workspace != .contactSheet, lab.workspace != .annotate { lab.show(.contactSheet) }; lab.printing = true }
+    @objc private func printSheet() { if lab.workspace != .contactSheet { lab.show(.contactSheet) }; lab.printing = true }
     @objc private func compare() { lab.compareSelection() }
     @objc private func loupe() { if let current = model.selection.current { lab.loupe = lab.loupe == nil ? current : nil } }
     @objc private func togglePencil() { lab.sheet.tool = lab.sheet.tool == .pencil ? .pointer : .pencil }
@@ -147,7 +148,9 @@ import AppKit
     @objc private func toggleRawJPEGs() { model.library.hidesRawJPEGs.toggle() }
     @objc private func toggleOriginals() { model.showsOriginals.toggle() }
     @objc private func toggleMarks() { lab.sheet.showMarks.toggle() }
+    @objc private func annotate() { lab.annotating.toggle() }
     @objc private func toggleAnnotations() {
+        lab.annotating = false
         if lab.workspace == .develop { lab.developAnnotations.toggle() } else { lab.sheet.showAnnotations.toggle() }
     }
     @objc private func toggleSidebar() { lab.sidebarVisible.toggle() }
@@ -177,6 +180,9 @@ import AppKit
         case #selector(toggleRawJPEGs): item.state = model.library.hidesRawJPEGs ? .on : .off; return true
         case #selector(toggleOriginals): item.state = model.showsOriginals ? .on : .off; return true
         case #selector(toggleMarks): item.state = lab.sheet.showMarks ? .on : .off; return sheet
+        case #selector(annotate):
+            item.state = lab.annotating ? .on : .off
+            return photo && !model.cropping && (sheet || lab.workspace == .develop && model.mode == .photo)
         case #selector(toggleAnnotations):
             let develop = lab.workspace == .develop
             item.state = (develop ? lab.developAnnotations : lab.sheet.showAnnotations) ? .on : .off

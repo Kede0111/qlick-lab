@@ -65,7 +65,7 @@ struct SheetPrintOptions: Codable, Equatable, Sendable {
         get { stripsDown == true }
         set { stripsDown = newValue ? true : nil }
     }
-    /// What's drawn in the Annotate room. Never printed unless asked for; optional so options saved before read as not.
+    /// What's drawn with the Annotate tool. Never printed unless asked for; optional so options saved before read as not.
     var annotations: Bool? = nil
     var showsAnnotations: Bool {
         get { annotations == true }

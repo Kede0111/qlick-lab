@@ -118,6 +118,7 @@ import SwiftUI
 
     func open() {
         guard available, let item = model.sourceItem, model.mode == .photo, model.lab.workspace == .develop else { return }
+        model.lab.annotating = false
         model.retouch.tool = nil
         model.lab.developLoupe = false
         model.lab.pickingWhite = false

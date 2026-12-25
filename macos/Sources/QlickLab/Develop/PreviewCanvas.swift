@@ -31,7 +31,7 @@ struct PreviewCanvas: NSViewRepresentable {
     var doubleClick: ((_ zoomed: Bool) -> Void)?
     /// What the spotting and dodge & burn tools draw over the photograph.
     var overlay: RetouchOverlay?
-    /// What's drawn on the photograph in the Annotate room, over its print.
+    /// What's drawn on the photograph by hand, over its print.
     var annotations: [SheetMark] = []
 
     func makeNSView(context: Context) -> ImageScrollView {
@@ -77,6 +77,7 @@ struct PreviewCanvas: NSViewRepresentable {
         photo.showDetail(detail?.image, rect: detail?.rect ?? .zero)
         photo.showOverlay(overlay)
         photo.showAnnotations(annotations)
+        photo.glazed = scale?.placed != nil
         if oldSize != documentSize {
             if commanded || scroll.fitting || oldSize.width == 0 {
                 photo.setFrameSize(documentSize)
@@ -122,6 +123,8 @@ struct PreviewCanvas: NSViewRepresentable {
     var changed: (() -> Void)?
     /// The canvas scrolled or zoomed: another part of the photograph is on screen.
     var moved: (() -> Void)?
+    /// The same, for what's laid over the canvas; also when the photograph's own size changes.
+    var placed: (() -> Void)? { didSet { (view?.documentView as? PhotographView)?.glazed = placed != nil } }
     /// The part of the whole photograph on screen, as fractions of its width and height from its top left,
     /// before the crop and the turns; nil with no canvas, or with none of it on screen.
     var visiblePhotoRect: CGRect? { fixedVisible ?? (view?.documentView as? PhotographView)?.visiblePhotoRect() }
@@ -302,6 +305,7 @@ final class ImageScrollView: NSScrollView {
         super.reflectScrolledClipView(clipView)
         reportMagnification()
         canvasScale?.moved?()
+        canvasScale?.placed?()
         photograph?.refreshSharp()
         photograph?.refreshOverlayLines()
     }
@@ -468,7 +472,7 @@ final class PhotographView: NSView {
     private let marks = CALayer()
     private var overlay: RetouchOverlay?
     /// Over the print and its border, which the contact sheet shows too, and cut at its edges: what's drawn in the
-    /// Annotate room.
+    /// Annotate tool.
     private let drawingsClip = CALayer(), drawings = CALayer()
     private var annotations: [SheetMark] = []
     private var drawingsRect = CGRect.zero
@@ -552,6 +556,16 @@ final class PhotographView: NSView {
     }
     // MARK: The annotations
 
+    /// The Annotate tool's glass is over the photograph and draws them itself.
+    var glazed = false {
+        didSet {
+            guard glazed != oldValue else { return }
+            CATransaction.begin(); CATransaction.setDisableActions(true)
+            drawingsClip.isHidden = glazed
+            CATransaction.commit()
+        }
+    }
+
     /// Shows `marks` over the print, once drawn off the main thread, or nothing.
     func showAnnotations(_ marks: [SheetMark]) {
         guard marks != annotations else { return }
@@ -575,8 +589,9 @@ final class PhotographView: NSView {
     /// The photograph's space (its centre, its long side) on the print, as the contact sheet lays it. Layers are y-up.
     private func placeAnnotations() {
         let long = max(bounds.width, bounds.height), rect = drawingsRect
-        drawingsClip.frame = CGRect(origin: .zero, size: bounds.size)
-        drawings.frame = CGRect(x: bounds.width / 2 + rect.minX * long, y: bounds.height / 2 - rect.maxY * long, width: rect.width * long, height: rect.height * long)
+        let past = long * SheetMarkDrawing.margin
+        drawingsClip.frame = CGRect(origin: .zero, size: bounds.size).insetBy(dx: -past, dy: -past)
+        drawings.frame = CGRect(x: past + bounds.width / 2 + rect.minX * long, y: past + bounds.height / 2 - rect.maxY * long, width: rect.width * long, height: rect.height * long)
     }
 
     // MARK: The tools' marks
@@ -729,6 +744,7 @@ final class PhotographView: NSView {
         borderLayers.layout(border, photo: displaySize, host: turn, texture: filmTexture, filmStrip: filmStrip)
         refreshSharp()
         CATransaction.commit()
+        (enclosingScrollView as? ImageScrollView)?.canvasScale?.placed?()
     }
 
     // MARK: The fitted photograph, resampled

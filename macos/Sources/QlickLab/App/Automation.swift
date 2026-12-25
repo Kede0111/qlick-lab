@@ -647,9 +647,9 @@ import AppKit
                 }
             }
             if let up = event(.leftMouseUp, last) { photo.mouseUp(with: up) }
-        // annotate tool <kind|pointer|eraser> [version|varied] | set light=0 flags=1 ink=white size=0.8 sizing=1 tray=1 | hover <frame> u v [alt|cmd] | type <text> | key <code> <character> | zoom <frame>|out | alone <frame>|off
-        // | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real mouse events on the canvas)
-        // | state <file> | bench <file>
+        // annotate on|off | tool <kind|pointer|eraser> [version|varied] | set ink=white size=0.8 sizing=1 tray=1 | hover <frame> u v [alt|cmd] | type <text>
+        // | key <code> <character> | press <frame> u v [u v…] [shift|double] (fractions of the picture from its top left, as real
+        // mouse events on the glass) | state <file>
         case "annotate":
             let desk = lab.annotateDesk
             switch words.first {
@@ -662,8 +662,6 @@ import AppKit
                     let pair = word.split(separator: "=", maxSplits: 1).map(String.init)
                     guard pair.count == 2 else { continue }
                     switch pair[0] {
-                    case "light": desk.options.lightTable = pair[1] == "1"
-                    case "flags": desk.options.showsFlags = pair[1] == "1"
                     case "ink": if let ink = SheetMark.Ink(rawValue: pair[1]) { desk.dip(ink) }
                     case "size": if let size = Double(pair[1]) { desk.thickness(size) }
                     case "sizing": desk.size(pair[1] == "1")
@@ -671,8 +669,8 @@ import AppKit
                     default: break
                     }
                 }
-            case "zoom": if words.count > 1, let index = Int(words[1]) { desk.canvas?.fly(to: index) } else { desk.canvas?.flyHome() }
-            case "alone": if words.count > 1, let index = Int(words[1]) { desk.canvas?.show(index) } else { desk.canvas?.showSheet() }
+            case "on": lab.annotating = true
+            case "off": lab.annotating = false
             case "press":
                 let numbers = words.compactMap(Double.init)
                 guard let window, let canvas = desk.canvas, numbers.count >= 3 else { break }
@@ -713,11 +711,10 @@ import AppKit
                     if type == .keyDown, window.performKeyEquivalent(with: event) { break }
                     if type == .keyDown { window.firstResponder?.keyDown(with: event) } else { window.firstResponder?.keyUp(with: event) }
                 }
-            case "bench": if words.count > 1 { try? String(format: "%.1f ms", desk.canvas?.benchmark() ?? 0).write(toFile: words[1], atomically: true, encoding: .utf8) }
             case "state":
                 guard words.count > 1 else { break }
-                let marks = lab.projects.annotations, seen = desk.canvas?.picturesInView ?? (held: 0, shown: 0, large: 0)
-                var lines = ["tool \(desk.tool.title) zoomed \(desk.zoomed) selected \(desk.selected.count) still \(desk.canvas?.still ?? true) scale \(String(format: "%.3f", desk.canvas?.scale ?? 0)) pictures \(seen.held)/\(seen.shown) large \(seen.large) undo \(window?.undoManager?.undoActionName ?? "")"]
+                let marks = lab.projects.annotations
+                var lines = ["annotating \(lab.annotating) tool \(desk.tool.title) selected \(desk.selected.count) undo \(window?.undoManager?.undoActionName ?? "")"]
                 for (key, list) in marks.sorted(by: { $0.key < $1.key }) {
                     lines.append((key as NSString).lastPathComponent + ": " + list.map { "\($0.kind.rawValue)/\($0.variant) \($0.ink.rawValue) \($0.points.count)pt \($0.text) [\($0.points.prefix(2).map { String(format: "%.3f %.3f", $0.x, $0.y) }.joined(separator: " "))] w\(String(format: "%.4f", $0.line)) t\(String(format: "%.2f", $0.turn))" }.joined(separator: ", "))
                 }

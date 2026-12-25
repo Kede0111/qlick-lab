@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The lab's rooms. `develop` is the editor underneath; the others are laid over it.
 enum Workspace: String, CaseIterable, Identifiable, Sendable {
-    case library, contactSheet, develop, compare, recipes, films, papers, importer, print, annotate
+    case library, contactSheet, develop, compare, recipes, films, papers, importer, print
     var id: String { rawValue }
 
     var title: String {
@@ -18,7 +18,6 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
         case .films, .papers: "Stocks"
         case .importer: "Import"
         case .print: "Print"
-        case .annotate: "Annotate"
         }
     }
 
@@ -34,25 +33,21 @@ enum Workspace: String, CaseIterable, Identifiable, Sendable {
         case .papers: "doc.plaintext"
         case .importer: LabGlyph.card.symbol
         case .print: LabGlyph.enlarger.symbol
-        case .annotate: LabGlyph.pencil.symbol
         }
     }
 
-    /// ⌥⌘1…⌥⌘7 in View › Rooms; Import ⌥⌘0, Print ⌥⌘8, Annotate ⌥⌘9.
+    /// ⌥⌘1…⌥⌘7 in View › Rooms; Import ⌥⌘0, Print ⌥⌘8.
     var key: String {
         switch self {
         case .importer: "0"
         case .print: "8"
-        case .annotate: "9"
         default: String((Workspace.allCases.firstIndex(of: self) ?? 0) + 1)
         }
     }
 
     /// As the sidebar and the menu list them: Import first, where a session starts; the others keep their keys.
     /// Films and papers are one room, Stocks, with a switch inside (`StockLibrary`): only `films` is listed.
-    /// Annotate follows the contact sheet it draws on.
-    static let ordered: [Workspace] = [.importer] + allCases.filter { $0 != .importer && $0 != .papers && $0 != .annotate }
-        .flatMap { $0 == .contactSheet ? [$0, .annotate] : [$0] }
+    static let ordered: [Workspace] = [.importer] + allCases.filter { $0 != .importer && $0 != .papers }
 
     /// The room a sidebar row or menu item stands for: Stocks is lit for its films and its papers.
     func listed(as room: Workspace) -> Bool { self == room || (room == .films && self == .papers) }
@@ -89,7 +84,7 @@ enum LabPart: String, CaseIterable, Identifiable, Sendable {
     var rooms: [Workspace] {
         switch self {
         case .library: [.importer, .contactSheet]
-        case .lab: [.develop, .annotate, .compare, .recipes, .films]
+        case .lab: [.develop, .compare, .recipes, .films]
         case .print: [.print]
         }
     }
@@ -107,7 +102,7 @@ enum LabPart: String, CaseIterable, Identifiable, Sendable {
     static func of(_ room: Workspace) -> LabPart? {
         switch room {
         case .library, .importer: .library
-        case .develop, .annotate, .compare, .recipes, .films, .papers: .lab
+        case .develop, .compare, .recipes, .films, .papers: .lab
         case .print: .print
         case .contactSheet: nil
         }
@@ -150,7 +145,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         get { hideMarks != true }
         set { hideMarks = newValue ? nil : true }
     }
-    /// What's drawn in the Annotate room, hidden from the sheet (View › Annotations).
+    /// What's drawn with the Annotate tool, hidden from the sheet (View › Annotations).
     var hideAnnotations: Bool? = nil
     var showAnnotations: Bool {
         get { hideAnnotations != true }
@@ -287,7 +282,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// The targets of Develop's right-click menu and of the caption's.
     @ObservationIgnored private(set) lazy var developCommands = DevelopCommands(lab: self)
     @ObservationIgnored private(set) lazy var captionCommands = CaptionCommands(lab: self)
-    /// What's drawn on the photograph in the Annotate room shows over it in Develop (View › Annotations).
+    /// What's drawn on the photograph shows over it in Develop (View › Annotations).
     var developAnnotations = UserDefaults.standard.bool(forKey: "qlick.developAnnotations") {
         didSet { UserDefaults.standard.set(developAnnotations, forKey: "qlick.developAnnotations") }
     }
@@ -299,12 +294,31 @@ struct SheetOptions: Codable, Equatable, Sendable {
         didSet { UserDefaults.standard.set(sidebarVisible, forKey: "qlick.sidebar") }
     }
     var sheet = SheetOptions.load() {
-        didSet { if sheet != oldValue { sheet.save() } }
+        didSet {
+            if sheet != oldValue { sheet.save() }
+            if sheet.style == .grid, oldValue.style != .grid, workspace == .contactSheet { annotating = false }
+        }
     }
+    /// The Annotate tool is in hand: over the photograph in Develop, over the strips on the contact sheet, until it's put
+    /// down or another room opens. What's drawn then stays in view in both.
+    var annotating = false {
+        didSet {
+            guard annotating != oldValue else { return }
+            guard annotating else { annotateDesk.selected = []; annotateDesk.showsVersions = false; return }
+            developLoupe = false; pickingWhite = false; model.retouch.tool = nil
+            if testStrip.shown { testStrip.toggle() }
+            model.holdUpsideDown(false)
+            developAnnotations = true; sheet.showAnnotations = true
+            // The Grid has no film to draw on: the strips do.
+            if workspace == .contactSheet, sheet.style == .grid { sheet.style = .classic }
+        }
+    }
+    var annotatesSheet: Bool { annotating && workspace == .contactSheet && sheet.style != .grid }
+    var annotatesPhoto: Bool { annotating && workspace == .develop && model.mode == .photo && !model.cropping && model.sourceItem != nil }
     /// Développement's loupe tool (Z): a click on the photograph zooms to its pixels there.
-    var developLoupe = false { didSet { model.canvasScale.loupe = developLoupe; if developLoupe { pickingWhite = false; model.retouch.tool = nil } } }
+    var developLoupe = false { didSet { model.canvasScale.loupe = developLoupe; if developLoupe { annotating = false; pickingWhite = false; model.retouch.tool = nil } } }
     /// The white balance eyedropper is out (W): a click on the photograph balances it there.
-    var pickingWhite = false { didSet { model.canvasScale.picking = pickingWhite; if pickingWhite { developLoupe = false; model.retouch.tool = nil } } }
+    var pickingWhite = false { didSet { model.canvasScale.picking = pickingWhite; if pickingWhite { annotating = false; developLoupe = false; model.retouch.tool = nil } } }
     /// The photographs' order (`LibrarySort`): a folder's and a list's, and apart from it a Box's or a Roll's, which
     /// is Custom Order (`ManualOrder`) unless another is chosen there.
     var sort: LibrarySort {
@@ -334,7 +348,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored var keywordFocusPending = false
     /// The photographs laid side by side in Comparaison.
     var compare = CompareSetup()
-    /// The Annotate room: its tool, its ink, what's selected.
+    /// The Annotate tool: what's in hand, its ink, what's selected.
     @ObservationIgnored private(set) lazy var annotateDesk = AnnotateDesk()
     /// The print dialog of the contact sheet.
     var printing = false
@@ -476,11 +490,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
         switch next {
         case .contactSheet:
             if model.source != nil, model.mode != .grid { model.showGrid() }
-        case .annotate:
-            // From the photograph in Develop, that photograph; from the sheet, the sheet.
-            if workspace == .develop, model.mode == .photo { annotateDesk.asked = model.sourceItem }
-            else if workspace == .contactSheet { annotateDesk.alone = nil }
-            if model.source != nil, model.mode != .grid { model.showGrid() }
         case .develop, .print:
             if model.mode == .grid { model.editCurrent() }
             // Print with nothing open opens the frame in hand on the contact sheet (or the first), so it
@@ -502,6 +511,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             let selected = comparedSelection()
             if selected.count >= 2 && (model.selection.selected.count >= 2 || compare.items.isEmpty) { compare.items = selected }
         }
+        if next != .develop, next != .contactSheet { annotating = false }
         if workspace != next { workspace = next }
         // The contact sheet stays in the part it was opened from (the Library's or the Lab's); from Print, the Library's.
         let nextPart = LabPart.of(next) ?? chosen ?? (part == .print ? .library : part)
@@ -545,7 +555,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
         if mode == .grid, workspace == .develop { workspace = .contactSheet; lastRoom[part] = .contactSheet }
         // From Print, the contact sheet is the Library's.
         if mode == .grid, workspace == .print { workspace = .contactSheet; part = .library; lastRoom[.library] = .contactSheet }
-        if mode == .photo, workspace == .contactSheet || workspace == .annotate {
+        if mode == .photo, workspace == .contactSheet {
             workspace = .develop
             if part != .lab { part = .lab }
             lastRoom[.lab] = .develop
@@ -624,8 +634,7 @@ struct SheetOptions: Codable, Equatable, Sendable {
             guard let item = model.sourceItem else { return [Crumb(text: "Qlick Lab")] }
             crumbs = folder + [Crumb(text: model.library.name(of: item))]
         case .contactSheet: crumbs = folder.isEmpty ? [room] : folder
-        case .annotate where annotateDesk.alone != nil: crumbs = folder + [Crumb(text: annotateDesk.alone.map(model.library.name(of:)) ?? "")]
-        case .compare, .annotate: crumbs = folder.isEmpty ? [room] : folder + [room]
+        case .compare: crumbs = folder.isEmpty ? [room] : folder + [room]
         default: crumbs = [room]
         }
         // Where the lab is leads nowhere: the last word, and any word that is the list already open.

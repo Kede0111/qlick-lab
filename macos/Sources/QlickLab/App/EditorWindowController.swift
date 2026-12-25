@@ -263,6 +263,7 @@ final class EdgeSplitView: NSSplitView {
         if alertKeys(event) { return true }
         // The import room has its own keys, on its own frames: none of the editor's act there.
         if model.lab.workspace == .importer { return false }
+        if annotateKeys(event) { return true }
         // While a room covers the editor, the editor's own keys
         // (its strip's arrows, the original, the tray) wait. Esc closes the
         // loupe, then leaves the sheet for the photograph as it leaves the grid.
@@ -282,6 +283,16 @@ final class EdgeSplitView: NSSplitView {
         }
         return spaceHand(event) || testStripKeys(event) || retouchKeys(event) || whitePicker(event) || toggleOriginal(event) || developLoupe(event) || holdOriginal(event) || holdUpsideDown(event) || trayKeys(event) || cropKeys(event)
             || enterInspector(event) || escapeToGrid(event) || arrowsToStep(event)
+    }
+
+    /// The Annotate tool's keys, in Develop as on the contact sheet, wherever the last click was.
+    private func annotateKeys(_ event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.window === window, model.lab.annotating, model.lab.loupe == nil, !(window?.firstResponder is NSText),
+              let canvas = model.lab.annotateDesk.canvas, canvas.window === window, canvas.takes(event) else { return false }
+        // A control of the adjustments reached by Tab keeps its own.
+        if let current = window?.firstResponder as? NSView, InkKeyLoop.root(of: current) != nil { return false }
+        canvas.keyDown(with: event)
+        return true
     }
 
     /// A key let go in another window never reaches this one, so held keys
@@ -322,7 +333,7 @@ final class EdgeSplitView: NSSplitView {
         guard event.type == .keyDown, event.window === window, model.alert == nil, event.modifierFlags.contains(.numericPad),
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
               let digit = event.charactersIgnoringModifiers.flatMap(Int.init), (0...5).contains(digit),
-              model.lab.takesPhotoKeys || model.mode == .grid && model.lab.workspace != .annotate,
+              model.lab.takesPhotoKeys || model.mode == .grid,
               !(window?.firstResponder is NSText), !model.cropping else { return false }
         if !event.isARepeat { model.lab.menuRate(digit) }
         return true
@@ -343,7 +354,7 @@ final class EdgeSplitView: NSSplitView {
     private func filterBarKey(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, event.characters == "\\",
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
-              model.mode == .grid && model.lab.workspace != .annotate || (model.lab.workspace == .contactSheet && shell.roomCoversEditor),
+              model.mode == .grid || (model.lab.workspace == .contactSheet && shell.roomCoversEditor),
               !(window?.firstResponder is NSText) else { return false }
         model.lab.filterBarVisible.toggle()
         return true

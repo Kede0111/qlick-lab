@@ -298,6 +298,11 @@ struct EditorCanvas: View {
     let model: EditorModel
     @State private var dropTargeted = false
 
+    /// To the middle of the photograph's place, which the floating panes at the canvas's sides move.
+    private var annotateShift: CGFloat {
+        ((model.lab.infoVisible && !model.imageOnly ? PhotoInfoPanel.width + 2 * PhotoInfoPanel.margin : 0) - (FloatingInspector.shown(model) ? FloatingInspector.room : 0)) / 2
+    }
+
     var body: some View {
         let grid = model.mode == .grid
         VStack(spacing: 0) {
@@ -310,6 +315,10 @@ struct EditorCanvas: View {
                 .overlay(alignment: .topTrailing) { FloatingInspector(model: model, grid: grid) }
                 // The photograph's metadata, on glass at the other corner (View › Information).
                 .overlay(alignment: .topLeading) { PhotoInfoPanel(model: model, grid: grid) }
+                // The Annotate tool's bar, under the photograph in its label's band.
+                .overlay(alignment: .bottom) {
+                    if model.lab.annotatesPhoto, !dropTargeted { AnnotatePalette(desk: model.lab.annotateDesk).padding(.bottom, 12).offset(x: annotateShift) }
+                }
             // The tray takes the strip's and the status line's place (§4.5),
             // in Image Only too, which comes back when it closes.
             if let tray = model.tray, !grid {
@@ -444,6 +453,7 @@ struct CanvasArea: View {
                     photograph
                         .grayscale(failure == nil ? 0 : 1)
                         .opacity(dropping ? 0 : failure == nil ? 1 : 0.12)
+                        .overlay { if annotates { AnnotateHost(model: model, single: true) } }
                     Color.clear.frame(height: Self.labelBand)
                 }
                 .overlay(alignment: .topLeading) {
@@ -469,6 +479,8 @@ struct CanvasArea: View {
             if over != overPrint { overPrint = over }
         }
     }
+
+    private var annotates: Bool { model.lab.annotatesPhoto && !dropping && model.developFailure == nil }
 
     /// The print's place on the canvas, once it's laid out.
     private var shownPrint: CGRect? {
@@ -526,7 +538,7 @@ struct CanvasArea: View {
         .allowsHitTesting(false)
     }
 
-    /// What's drawn on the photograph in the Annotate room, when Develop shows it.
+    /// What's drawn on the photograph by hand, when Develop shows it.
     private var annotations: [SheetMark] {
         guard model.lab.developAnnotations, model.lab.workspace == .develop, let item = model.sourceItem else { return [] }
         return model.lab.projects.annotations(on: item)
@@ -572,7 +584,7 @@ struct CanvasArea: View {
             // The film and the paper are chosen in the panel (`StockPicker`), not under the photograph.
             // Not zoomed in: the corners are off the canvas then (§4.3).
             // Nor in Image Only, which crops nothing.
-            if !geometry.zoomed, !model.imageOnly, model.image != nil, model.developFailure == nil, !model.lab.testStrip.shown {
+            if !geometry.zoomed, !model.imageOnly, !annotates, model.image != nil, model.developFailure == nil, !model.lab.testStrip.shown {
                 CropTrimMarks(print: print, lit: overPrint, crop: model.beginCrop)
             }
             // Never under the original held up.

@@ -2,7 +2,7 @@
 import AppKit
 import Observation
 
-/// What's in hand in the Annotate room.
+/// What's in hand while annotating.
 enum AnnotateTool: Hashable, Sendable {
     /// Takes a drawing to move, resize or remove it.
     case pointer
@@ -84,7 +84,7 @@ extension SheetMark.Kind {
     }
 }
 
-/// The Annotate room's choices, kept between launches.
+/// The Annotate tool's choices, kept between launches.
 struct AnnotateOptions: Codable, Equatable, Sendable {
     var ink = SheetMark.Ink.red
     /// The thickness of the line (`AnnotateSize`). Optional so options saved before read as the fine,
@@ -104,10 +104,8 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
     }
     /// The version held of each element; none, and each one laid is another version.
     var variants: [String: Int] = [:]
-    /// The strips lie on a light table.
-    var lightTable = true
-    /// The picks' rings and the rejects' crosses, under what's drawn.
-    var showsFlags = false
+    /// The element taken last, which stands for them all in the bar. Optional as `reach` is.
+    var element: SheetMark.Kind?
 
     static let key = "qlick.annotateOptions"
     static func load(_ defaults: UserDefaults = .standard) -> AnnotateOptions {
@@ -118,7 +116,7 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
     }
 }
 
-/// The Annotate room's state: the tool in hand, its ink, and what's selected.
+/// The Annotate tool's state, one for Develop and the contact sheet: the tool in hand, its ink, and what's selected.
 ///
 /// Drawing is one gesture for everything: an element is as large as the hand draws it, where the hand draws it; a click
 /// lays the last one again. What was just laid stays in hand, to stretch, turn, move or change, until the next.
@@ -128,21 +126,18 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
             guard tool != oldValue else { return }
             canvas?.endTyping()
             if tool != .pointer { selected = [] }
-            showsVersions = tool.kind.map { InkShapes.count($0) > 1 } ?? false
+            let element = tool.kind.flatMap { AnnotateTool.elements.contains($0) ? $0 : nil }
+            if let element { options.element = element }
+            showsVersions = element != nil
         }
     }
     var options = AnnotateOptions.load() { didSet { if options != oldValue { options.save() } } }
     var selected: Set<UUID> = []
-    /// The tray of versions is open over the tools; it folds as soon as the hand draws.
+    var element: SheetMark.Kind { options.element ?? .arrow }
+    /// The tray of elements and versions is open over the tools; it folds as soon as the hand draws.
     var showsVersions = false
     /// The thickness is being changed in the bar: it shows on the selection, or in the middle of the view.
     private(set) var sizing = false
-    /// The photograph alone on the table; none, and the whole sheet is.
-    var alone: URL?
-    /// The view is close on a frame of the sheet.
-    var zoomed = false
-    /// The photograph to open alone, asked for from elsewhere (the contact sheet's menu, Develop's photograph).
-    @ObservationIgnored var asked: URL?
     @ObservationIgnored weak var canvas: AnnotateCanvas?
     /// What the next element of each kind will be, shown under the pointer before it's laid.
     private(set) var coming: [SheetMark.Kind: Coming] = [:]
@@ -151,9 +146,9 @@ struct AnnotateOptions: Codable, Equatable, Sendable {
     @ObservationIgnored private var bags: [SheetMark.Kind: [Int]] = [:]
     @ObservationIgnored private var last: [SheetMark.Kind: Int] = [:]
 
-    /// Takes a tool; the one in hand opens and folds its versions.
+    /// Takes a tool; the element in hand opens and folds the others and its versions.
     func take(_ next: AnnotateTool) {
-        if tool == next, let kind = next.kind, InkShapes.count(kind) > 1 { showsVersions.toggle() } else { tool = next }
+        if tool == next, let kind = next.kind, AnnotateTool.elements.contains(kind) { showsVersions.toggle() } else { tool = next }
     }
 
     // MARK: Versions

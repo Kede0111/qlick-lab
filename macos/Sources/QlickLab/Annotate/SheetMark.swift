@@ -280,7 +280,7 @@ extension LabState {
                 let undoing = undo?.isRedoing != true
                 self.projects.setAnnotations(back)
                 self.registerAnnotationUndo(name, now: back, back: now)
-                if self.workspace != .annotate { self.note(undoing ? "Undone" : "Redone", name) }
+                if self.annotateDesk.canvas?.shows(now.keys) != true { self.note(undoing ? "Undone" : "Redone", name) }
             }
         }
         undo.setActionName(name)

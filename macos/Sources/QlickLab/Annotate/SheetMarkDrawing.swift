@@ -3,8 +3,12 @@
 import Foundation
 import os
 
-/// Draws what's drawn on the photographs, wherever their pictures lie: the Annotate room, the contact sheet, a print.
+/// Draws what's drawn on the photographs, wherever their pictures lie: the contact sheet, Develop, a print.
 enum SheetMarkDrawing {
+    /// How far past the print a drawing still shows in Develop, in the photograph's long side: a ring round a face at its
+    /// edge is whole there, as on the film.
+    static let margin: CGFloat = 0.05
+
     /// A mark's ink in its photograph's space, made once.
     final class Ink: Sendable {
         let paths: [CGPath]
@@ -55,7 +59,7 @@ enum SheetMarkDrawing {
     /// `marks` as one picture, for a layer over the photograph, and the place it takes in the photograph's space: what
     /// they cover of it. `unit` is the photograph's long side in pixels.
     static func picture(_ marks: [SheetMark], unit: CGFloat = 4096) -> (image: CGImage, rect: CGRect)? {
-        let covered = marks.reduce(CGRect.null) { $0.union(ink($1).bounds) }.intersection(CGRect(x: -0.5, y: -0.5, width: 1, height: 1))
+        let covered = marks.reduce(CGRect.null) { $0.union(ink($1).bounds) }.intersection(CGRect(x: -0.5, y: -0.5, width: 1, height: 1).insetBy(dx: -margin, dy: -margin))
         guard !covered.isNull, covered.width > 0, covered.height > 0 else { return nil }
         let k = unit, width = Int((covered.width * k).rounded(.up)), height = Int((covered.height * k).rounded(.up))
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.displayP3)!,

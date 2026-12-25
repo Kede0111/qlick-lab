@@ -75,6 +75,9 @@ struct DevelopToolbar: View {
                 ToolButton(on: lab.testStrip.shown, help: "Test Strip: click the band with the right exposure", action: lab.testStrip.toggle) { TestStripGlyph() }
                     .disabled(!photo || !lab.testStrip.available)
             }
+            group {
+                tool("pencil.and.scribble", "Annotate (⌥⌘9)", on: lab.annotating) { lab.annotating.toggle() }.disabled(!photo || model.cropping)
+            }
             // The zoom and the loupe are under the photograph, in the status line; before and after are Y (and the
             // status line's word), side by side is Compare's.
             group {
@@ -93,7 +96,7 @@ struct DevelopToolbar: View {
                 tool("film", "Film Strip (⌥⌘F)", on: model.filmstripOpen) { model.toggleFilmstrip() }
                 // The light table, as on the contact sheet: the photograph on white, or back on black.
                 tool("lightbulb", "Light Table (⌥⇧⌘L)", on: model.lab.sheet.lightTable) { model.lab.sheet.lightTable.toggle() }
-                tool("scribble", "Annotations", on: lab.developAnnotations) { lab.developAnnotations.toggle() }
+                tool("scribble", "Annotations", on: lab.developAnnotations) { lab.annotating = false; lab.developAnnotations.toggle() }
                 tool("sidebar.right", "Adjustments (⌥⌘I)", on: model.inspectorVisible) { model.togglePane(.adjustments) }
             }
         }

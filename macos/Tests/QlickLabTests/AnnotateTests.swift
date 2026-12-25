@@ -3,7 +3,7 @@ import AppKit
 import XCTest
 @testable import QlickLab
 
-/// The Annotate room: what's drawn on the contact sheet, kept in the catalogue, following its photograph, and never
+/// The Annotate tool: what's drawn on the contact sheet, kept in the catalogue, following its photograph, and never
 /// more than a drawing.
 @MainActor final class AnnotateTests: XCTestCase {
     private func mark(_ kind: SheetMark.Kind = .arrow, variant: Int = 0, _ points: [CGPoint] = [CGPoint(x: -0.3, y: 0.2), CGPoint(x: 0.1, y: -0.1)]) -> SheetMark {
@@ -183,9 +183,9 @@ import XCTest
         XCTAssertEqual(made.rect.midX, 0.2, accuracy: 0.03)
         XCTAssertEqual(made.rect.midY, 0.15, accuracy: 0.03)
         XCTAssertEqual(CGFloat(made.image.width), made.rect.width * 1000, accuracy: 1)
-        // A drawing as long as the strip is only drawn where it crosses the photograph.
+        // A drawing as long as the strip is only drawn where it crosses the photograph, and a little past it.
         let line = SheetMark(kind: .line, seed: 7, weight: 0.04, points: [CGPoint(x: -3, y: 0), CGPoint(x: 3, y: 0)])
-        XCTAssertEqual(try XCTUnwrap(SheetMarkDrawing.picture([line], unit: 1000)).rect.width, 1, accuracy: 0.002)
+        XCTAssertEqual(try XCTUnwrap(SheetMarkDrawing.picture([line], unit: 1000)).rect.width, 1 + 2 * SheetMarkDrawing.margin, accuracy: 0.002)
         let away = SheetMark(kind: .cross, seed: 7, weight: 0.02, points: [CGPoint(x: 1, y: 1), CGPoint(x: 1.2, y: 1.2)])
         XCTAssertNil(SheetMarkDrawing.picture([away]))
     }
@@ -258,11 +258,6 @@ import XCTest
         undo.redo()
         XCTAssertEqual(lab.projects.annotations(on: photo).count, 2)
         undo.undo()
-    }
-
-    func testTheRoomFollowsTheContactSheetInTheLab() {
-        XCTAssertEqual(LabPart.of(.annotate), .lab)
-        XCTAssertEqual(Workspace.ordered.firstIndex(of: .annotate), Workspace.ordered.firstIndex(of: .contactSheet).map { $0 + 1 })
     }
 
     /// Shown on the sheet unless hidden; never printed unless asked for.

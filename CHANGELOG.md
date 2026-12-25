@@ -33,14 +33,14 @@
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
   the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
 
-- **Annotate**, a room of the Lab: the contact sheet on a light table, or one photograph alone, upright and whole, to
-  draw on with the mouse or a pen (Space, a double-click or the Sheet and Photo switch; ← and → go through the
-  photographs). A drawing made on one shows on the other. Pencil, brush and eraser in red, white or black; words written in wax capitals; and elements drawn by
-  hand: 14 arrows, lines, rectangles, rings, crosses, blocks, scribbles and stars. An element is as large as it's drawn,
-  where it's drawn; it shows under the pointer before it's laid, and a click lays the last one again (⌥-click, round the
-  whole photograph). What was just laid stays selected, to stretch, turn, move, or change its ink, thickness or version
-  (N). ⌘D, ⌘C and ⌘V copy it, from one photograph to another. It shows on the contact sheet (View › Annotations hides
-  it), in Develop with the toolbar's Annotations button, and never changes a pick, a reject or a star.
+- **Annotate** (⌥⌘9), a tool of Develop and of the contact sheet: draw with the mouse or a pen on the photograph open,
+  or on the strips themselves. A drawing made on one shows on the other. Pencil, brush and eraser in red, white or black;
+  words written in wax capitals; and elements drawn by hand: 14 arrows, lines, rectangles, rings, crosses, blocks,
+  scribbles and stars. An element is as large as it's drawn, where it's drawn; it shows under the pointer before it's
+  laid, and a click lays the last one again (⌥-click, round the whole photograph). What was just laid stays selected, to
+  stretch, turn, move, or change its ink, thickness or version (N). ⌘D, ⌘C and ⌘V copy it, from one photograph to
+  another. View › Annotations, or the toolbar's button in Develop, hides the drawings; they never change a pick, a
+  reject or a star.
   Print leaves it out unless Add annotations is on.
 
 ## 0.2.5 — dodge and burn, spotting

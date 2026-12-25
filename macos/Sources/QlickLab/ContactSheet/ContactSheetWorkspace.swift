@@ -15,6 +15,7 @@ struct ContactSheetWorkspace: View {
                     SheetEmpty(model: model)
                 } else {
                     ContactSheetHost(model: model)
+                        .overlay { if lab.annotatesSheet { AnnotateHost(model: model, single: false) } }
                         .overlay {
                             if library.loading || library.filtering { ProgressView().controlSize(.small) }
                             else if library.failed { SheetMessage(text: library.unreadable) }
@@ -23,7 +24,9 @@ struct ContactSheetWorkspace: View {
                         }
                 }
             }
-            if library.directory != nil, lab.filterBarVisible {
+            if lab.annotatesSheet, !lab.frames.isEmpty {
+                AnnotatePalette(desk: lab.annotateDesk).padding(.bottom, 14)
+            } else if library.directory != nil, lab.filterBarVisible {
                 VStack(spacing: 8) {
                     LibraryFindBar(model: model)
                     LibraryFilterBar(model: model)
@@ -77,12 +80,13 @@ struct SheetToolbar: View {
         return HStack(spacing: fit == .full ? 10 : 6) {
             // In the Lab, back to Develop in one click (or G).
             if lab.part == .lab { LabSheetToggle(lab: lab) }
-            // The pointer selects, the pencil marks at a click, the loupe looks closer.
-            QChoice(options: [(SheetOptions.Tool.pointer, "Pointer", "Select (\(ShortcutStore.display(lab.keys.key(.pencil))) for the pencil)"),
-                                 (SheetOptions.Tool.pencil, "Pencil", "Click marks, ⌥-click the other mark, drag to mark a run"),
-                                 (SheetOptions.Tool.loupe, "Loupe", "Magnifier (\(ShortcutStore.display(lab.keys.key(.loupeTool))))")],
-                       selection: $lab.sheet.tool, menu: fit != .full)
-            if lab.sheet.tool == .pencil {
+            // The pointer selects, the pencil marks at a click, the loupe looks closer; the last draws on the film.
+            QChoice(options: [(SheetOptions.Tool?.some(.pointer), "Pointer", "Select (\(ShortcutStore.display(lab.keys.key(.pencil))) for the pencil)"),
+                                 (.pencil, "Pencil", "Click marks, ⌥-click the other mark, drag to mark a run"),
+                                 (.loupe, "Loupe", "Magnifier (\(ShortcutStore.display(lab.keys.key(.loupeTool))))"),
+                                 (nil, "Annotate", "Draw on the photographs (⌥⌘9)")],
+                       selection: Binding { lab.annotating ? nil : lab.sheet.tool } set: { lab.annotating = $0 == nil; if let tool = $0 { lab.sheet.tool = tool } }, menu: fit != .full)
+            if lab.sheet.tool == .pencil, !lab.annotating {
                 HStack(spacing: 2) {
                     markButton(.ring, flag: .pick, help: "The pencil rings: picks")
                     markButton(.cross, flag: .reject, help: "The pencil crosses out: rejects")

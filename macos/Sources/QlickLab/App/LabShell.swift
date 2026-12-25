@@ -14,7 +14,6 @@ struct WorkspaceOverlay: View {
             case .develop: EmptyView()
             case .library: LibraryHome(model: model)
             case .contactSheet: ContactSheetWorkspace(model: model)
-            case .annotate: AnnotateWorkspace(model: model)
             case .compare: CompareWorkspace(model: model)
             case .recipes: RecipesWorkspace(model: model)
             case .films: StockLibrary(model: model, papers: false)
@@ -139,9 +138,9 @@ struct WorkspaceOverlay: View {
     func focusRoom() {
         guard let window = view.window, !overlay.isHidden else { return }
         if window.firstResponder is NSText { return }
-        if model.lab.workspace == .contactSheet, let sheet = model.lab.sheetView, sheet.window === window { window.makeFirstResponder(sheet) }
+        if model.lab.annotating, let canvas = model.lab.annotateDesk.canvas, canvas.window === window { window.makeFirstResponder(canvas) }
+        else if model.lab.workspace == .contactSheet, let sheet = model.lab.sheetView, sheet.window === window { window.makeFirstResponder(sheet) }
         else if model.lab.workspace == .compare, let canvas = model.lab.compareModel.canvas, canvas.window === window { window.makeFirstResponder(canvas) }
-        else if model.lab.workspace == .annotate, let canvas = model.lab.annotateDesk.canvas, canvas.window === window { window.makeFirstResponder(canvas) }
     }
 
     /// The room is the one that shows: the editor's own keys (its strip's arrows, its crop) wait.

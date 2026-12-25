@@ -109,7 +109,7 @@ import SwiftUI
         return context.makeImage() ?? image
     }
 
-    /// What's drawn on the frames by hand (the Annotate room), over their film as over them.
+    /// What's drawn on the frames by hand (the Annotate tool), over their film as over them.
     private var annotated: [(index: Int, marks: [SheetMark])] = []
 
     // Marks as last drawn, to animate the ones that change.
@@ -268,7 +268,8 @@ import SwiftUI
         _ = library.looks
         if options.style == .detail { _ = lab.facts.facts }
         needsDisplay = true
-        annotated = options.showAnnotations && !lab.projects.annotations.isEmpty
+        // With the tool in hand, its glass over the sheet draws them.
+        annotated = !lab.annotatesSheet && options.showAnnotations && !lab.projects.annotations.isEmpty
             ? files.indices.compactMap { index in
                 let marks = lab.projects.annotations(on: files[index].url)
                 return marks.isEmpty ? nil : (index, marks)
@@ -279,6 +280,7 @@ import SwiftUI
             if let current, let index = indexOf[current], !isPainting { reveal(index) }
         }
         loadVisible()
+        lab.annotateDesk.canvas?.follow()
     }
 
     /// Each photograph's place in the roll, a version's its photograph's with a letter.
@@ -314,6 +316,7 @@ import SwiftUI
                                             edgeLabel: edgeLabel)
         renderer.edgeInk = EdgeInk.of(film: edgeLabel, stocks: model.stocks)
         renderer.showsMarks = options.showMarks
+        renderer.boxesInGrey = lab.annotatesSheet
         return renderer
     }
 
@@ -385,11 +388,20 @@ import SwiftUI
         if shelfHost?.frame != frame { shelfHost?.frame = frame }
     }
 
-    @objc private func scrolled() { hideLens(); loadVisible() }
+    @objc private func scrolled() { hideLens(); loadVisible(); lab.annotateDesk.canvas?.follow() }
     @objc private func resized() {
         relayout(options: options, heading: heading)
         loadVisible()
+        lab.annotateDesk.canvas?.follow()
     }
+
+    /// Where a frame's picture lies, and whether it's on its side: what's drawn on it is laid there.
+    func picture(_ index: Int) -> (rect: CGRect, turned: Bool) {
+        let url = files[index].url
+        let aspect = pictures.image(url).map { CGFloat($0.width) / CGFloat(max($0.height, 1)) } ?? model.aspects.ratio(of: url)
+        return ContactSheetLayout.fit(aspect: aspect, in: layout.picture(index), sideways: options.sidewaysVerticals)
+    }
+    var shelfFrame: CGRect? { shelfHost?.frame }
 
     /// Scrolls just far enough to show a frame with its bands.
     func reveal(_ index: Int) {
@@ -454,6 +466,7 @@ import SwiftUI
                 self.model.aspects.note(url, image: image)
                 // The marks and the box are drawn round the picture, which now has its size.
                 self.setNeedsDisplay(self.renderer.markBounds(index))
+                self.lab.annotateDesk.canvas?.follow()
             }
         }
         // Far from the view: a few screens are kept, the rest is read again when scrolled to.
@@ -1011,7 +1024,7 @@ extension ContactSheetView: NSDraggingSource {
     @objc private func unmark() { model.setFlag(nil) }
     @objc private func rate(_ sender: NSMenuItem) { model.setRating(sender.tag) }
     @objc private func develop() { model.click(item); sheet.lab.show(.develop) }
-    @objc private func annotate() { sheet.lab.annotateDesk.asked = item; sheet.lab.show(.annotate) }
+    @objc private func annotate() { sheet.lab.annotating = true }
     @objc private func loupe() { sheet.lab.loupe = item }
     @objc private func compare() { sheet.lab.compareSelection() }
     @objc private func copyEdits() { model.copyEdits(from: item) }

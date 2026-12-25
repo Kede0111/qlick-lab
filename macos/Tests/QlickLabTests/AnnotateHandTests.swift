@@ -5,13 +5,13 @@ import UniformTypeIdentifiers
 import XCTest
 @testable import QlickLab
 
-/// The hand in the Annotate room, with the mouse's own events: a drawing is where the hand puts it, as large as the hand
+/// The Annotate tool's hand over the contact sheet, with the mouse's own events: a drawing is where the hand puts it, as large as the hand
 /// draws it.
 @MainActor final class AnnotateHandTests: XCTestCase {
-    private var model: EditorModel!, canvas: AnnotateCanvas!, window: NSWindow!, kept = AnnotateOptions(), sideways = true
+    private var model: EditorModel!, canvas: AnnotateCanvas!, window: NSWindow!, kept = AnnotateOptions(), options = SheetOptions(), scroll: NSScrollView!
     private var desk: AnnotateDesk { model.lab.annotateDesk }
 
-    /// Two photographs, one lying and one upright (lying on its side on the strip), and the canvas over them.
+    /// Two photographs, one lying and one upright (lying on its side on the strip), the contact sheet of both and the glass over it.
     override func setUp() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("annotate-hand-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -30,25 +30,36 @@ import XCTest
         for file in library.files { model.aspects.note(file.url, image: Self.blank(file.url.lastPathComponent == "a.jpg" ? (60, 40) : (40, 60))) }
         kept = desk.options
         desk.options = AnnotateOptions()
-        sideways = model.lab.sheet.sidewaysVerticals
+        options = model.lab.sheet
+        model.lab.sheet = SheetOptions()
         model.lab.sheet.sidewaysVerticals = true
-        canvas = AnnotateCanvas(model: model)
+        model.lab.sheet.frameWidth = 420
+        model.lab.show(.contactSheet)
+        model.lab.annotating = true
+        let content = NSView(frame: CGRect(x: 0, y: 0, width: 1300, height: 860))
+        let sheet = ContactSheetView(model: model)
+        model.lab.sheetView = sheet
+        scroll = NSScrollView(frame: content.bounds)
+        scroll.documentView = sheet
+        canvas = AnnotateCanvas(model: model, single: false)
         desk.canvas = canvas
-        canvas.frame = CGRect(x: 0, y: 0, width: 1300, height: 860)
-        window = NSWindow(contentRect: canvas.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        canvas.frame = content.bounds
+        content.addSubview(scroll); content.addSubview(canvas)
+        window = NSWindow(contentRect: content.frame, styleMask: .borderless, backing: .buffered, defer: true)
         window.isReleasedWhenClosed = false
-        window.contentView = canvas
+        window.contentView = content
         XCTAssertEqual(canvas.files.count, 2)
         addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
     }
 
     override func tearDown() async throws {
         desk.options = kept
-        model.lab.sheet.sidewaysVerticals = sideways
-        model.lab.annotate("Clear", Dictionary(uniqueKeysWithValues: canvas.files.map { (ProjectStore.annotationKey($0.url), []) }))
+        model.lab.annotating = false
+        model.lab.sheet = options
+        model.lab.annotate("Clear", Dictionary(uniqueKeysWithValues: canvas.files.map { (ProjectStore.annotationKey($0), []) }))
         window.contentView = nil
         model.shutdown()
-        canvas = nil; window = nil; model = nil
+        canvas = nil; scroll = nil; window = nil; model = nil
     }
 
     private static func blank(_ size: (Int, Int)) -> CGImage {
@@ -67,11 +78,10 @@ import XCTest
         canvas.mouseUp(with: event(.leftMouseUp, points.last!))
     }
 
-    private func marks(_ frame: Int) -> [SheetMark] { model.lab.projects.annotations(on: canvas.files[frame].url) }
+    private func marks(_ frame: Int) -> [SheetMark] { model.lab.projects.annotations(on: canvas.files[frame]) }
 
-    /// Close on one photograph, a tiny rectangle at the foot of its left side, drawn or laid at a click.
+    /// On a photograph seen large, a tiny rectangle at the foot of its left side, drawn or laid at a click.
     func testASmallRectangleGoesWhereItsDrawn() throws {
-        canvas.fly(to: 0, animated: false)
         desk.tool = .draw(.frame)
         press(0, (0.05, 0.9), (0.06, 0.92), (0.08, 0.94))
         let drawn = try XCTUnwrap(marks(0).first)
@@ -94,7 +104,6 @@ import XCTest
 
     /// Every element is laid under the pointer, wherever that is, and ⌥ takes the whole photograph.
     func testAClickLaysUnderThePointer() throws {
-        canvas.fly(to: 0, animated: false)
         for kind in AnnotateTool.elements {
             desk.tool = .draw(kind)
             press(0, (0.12, 0.8))
@@ -102,7 +111,7 @@ import XCTest
             let at = kind == .arrow ? mark.points[1] : CGPoint(x: (mark.points[0].x + mark.points[1].x) / 2, y: (mark.points[0].y + mark.points[1].y) / 2)
             XCTAssertEqual(at.x, p.x, accuracy: 2e-3, "\(kind)")
             XCTAssertEqual(at.y, p.y, accuracy: 2e-3, "\(kind)")
-            XCTAssertLessThan(max(abs(mark.points[1].x - mark.points[0].x), abs(mark.points[1].y - mark.points[0].y)), 0.2, "\(kind)")
+            XCTAssertLessThan(max(abs(mark.points[1].x - mark.points[0].x), abs(mark.points[1].y - mark.points[0].y)), 0.3, "\(kind)")
         }
         desk.tool = .draw(.ring)
         press(0, (0.9, 0.9), with: .option)
@@ -169,32 +178,60 @@ import XCTest
         XCTAssertEqual(marks(1).count, 1)
     }
 
-    /// A photograph alone is upright and whole, and its drawings are the ones on the strip.
-    func testAPhotographAloneIsUprightAndKeepsItsDrawings() throws {
-        let upright = try XCTUnwrap(canvas.files.firstIndex { $0.url.lastPathComponent == "b.jpg" }), other = 1 - upright
-        XCTAssertTrue(canvas.picture(upright).turned)
-        canvas.show(upright)
-        XCTAssertEqual(desk.alone, canvas.files[upright].url)
-        let seen = canvas.picture(upright)
-        XCTAssertFalse(seen.turned)
-        XCTAssertGreaterThan(seen.rect.height, seen.rect.width)
-        XCTAssertNil(canvas.windowPoint(frame: other, 0.5, 0.5))
-        desk.tool = .draw(.frame)
-        press(upright, (0.1, 0.8), (0.2, 0.9))
-        let mark = try XCTUnwrap(marks(upright).first)
-        XCTAssertEqual(mark.box.midX, -0.35 * 2 / 3, accuracy: 0.01)
-        XCTAssertEqual(mark.box.midY, 0.35, accuracy: 0.01)
-        // Off the photograph, the hand draws nothing.
-        press(upright, (-0.6, 0.5), (-0.4, 0.6))
-        XCTAssertEqual(marks(upright).count, 1)
-        // The next one, then the strips: the first keeps what was drawn on it.
-        canvas.step(other - upright)
-        XCTAssertEqual(desk.alone, canvas.files[other].url)
-        press(other, (0.3, 0.3), (0.5, 0.5))
-        XCTAssertEqual(marks(other).count, 1)
-        canvas.showSheet()
-        XCTAssertNil(desk.alone)
-        XCTAssertTrue(canvas.picture(upright).turned)
-        XCTAssertEqual(marks(upright), [mark])
+    /// Scrolled or laid out anew, the sheet keeps its drawings under the hand; the tool put down, they stay.
+    func testTheDrawingsFollowTheSheet() throws {
+        let before = canvas.picture(0).rect
+        model.lab.sheet.frameWidth = 300
+        model.lab.sheet.runsDown = true
+        let seen = expectation(description: "laid out"); DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { seen.fulfill() }
+        wait(for: [seen], timeout: 2)
+        let after = canvas.picture(0).rect
+        XCTAssertNotEqual(before.width, after.width)
+        desk.tool = .draw(.ring)
+        press(0, (0.4, 0.4), (0.6, 0.6))
+        let mark = try XCTUnwrap(marks(0).first)
+        XCTAssertEqual(mark.box.midX, 0, accuracy: 2e-3)
+        XCTAssertEqual(mark.box.midY, 0, accuracy: 2e-3)
+        XCTAssertTrue(model.lab.sheet.showAnnotations)
+        model.lab.annotating = false
+        XCTAssertEqual(marks(0), [mark])
+        XCTAssertTrue(desk.selected.isEmpty)
+    }
+
+    /// One tool at a time, and none in a room without photographs to draw on.
+    func testTheToolIsPutDownForAnother() {
+        model.lab.developLoupe = true
+        XCTAssertFalse(model.lab.annotating)
+        model.lab.annotating = true
+        XCTAssertFalse(model.lab.developLoupe)
+        model.lab.sheet.style = .grid
+        XCTAssertFalse(model.lab.annotating)
+        model.lab.annotating = true
+        XCTAssertEqual(model.lab.sheet.style, .classic)
+        model.lab.show(.recipes)
+        XCTAssertFalse(model.lab.annotating)
+    }
+
+    /// Its keys are its own while it's in hand: the letters, and the arrows only for what the pointer holds.
+    func testTheKeysItTakes() throws {
+        func key(_ code: UInt16, _ typed: String, _ flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: typed, charactersIgnoringModifiers: typed, isARepeat: false, keyCode: code)!
+        }
+        XCTAssertTrue(canvas.takes(key(15, "r")))
+        XCTAssertFalse(canvas.takes(key(15, "r", .command)))
+        XCTAssertFalse(canvas.takes(key(18, "1")))
+        XCTAssertFalse(canvas.takes(key(5, "g")))
+        XCTAssertFalse(canvas.takes(key(124, "")))
+        canvas.keyDown(with: key(15, "r"))
+        XCTAssertEqual(desk.tool, .draw(.frame))
+        press(0, (0.3, 0.3), (0.5, 0.5))
+        desk.tool = .pointer
+        desk.selected = Set(marks(0).map(\.id))
+        XCTAssertTrue(canvas.takes(key(124, "")))
+        canvas.keyDown(with: key(53, "\u{1b}"))
+        XCTAssertTrue(desk.selected.isEmpty)
+        XCTAssertTrue(model.lab.annotating)
+        canvas.keyDown(with: key(53, "\u{1b}"))
+        XCTAssertFalse(model.lab.annotating)
     }
 }

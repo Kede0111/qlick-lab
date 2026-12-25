@@ -229,7 +229,7 @@
 		B152EA07B585949AF01B2CEB /* Library.swift in Sources */ = {isa = PBXBuildFile; fileRef = 981ED381EE309EC0F8A4C7B1 /* Library.swift */; };
 		B428787159211F26EFA90659 /* BoxShelfTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB6C1B981A2349BD375BF124 /* BoxShelfTests.swift */; };
 		B443D951F5C1DE68B538ADB3 /* SectionPresets.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83F5CCD4E0685728A82F0526 /* SectionPresets.swift */; };
-		B5BC57AA8062A946AFD5CAF9 /* AnnotateWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C904E188DB49C7E49C304F1 /* AnnotateWorkspace.swift */; };
+		B5BC57AA8062A946AFD5CAF9 /* AnnotatePalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4C904E188DB49C7E49C304F1 /* AnnotatePalette.swift */; };
 		B5D1CEFC0A3272228DBF8B2A /* ExportFinisher.swift in Sources */ = {isa = PBXBuildFile; fileRef = AE040A7F18CE4384C254CF69 /* ExportFinisher.swift */; };
 		B69365B4947B703710C5FCF8 /* ImportJournal.swift in Sources */ = {isa = PBXBuildFile; fileRef = C97AB03C79AE1C790D84536B /* ImportJournal.swift */; };
 		B69F518CBA785E7C44C1A401 /* DNGMetadata.swift in Sources */ = {isa = PBXBuildFile; fileRef = 108A487C5E197ACAC9EA1A98 /* DNGMetadata.swift */; };
@@ -437,7 +437,7 @@
 		4B23B844F1CE1338ABF82AE5 /* EditorModel+Edits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorModel+Edits.swift"; sourceTree = "<group>"; };
 		4B55A1D1FAF6A7AA18FDFF86 /* EditorModel+ImageSize.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorModel+ImageSize.swift"; sourceTree = "<group>"; };
 		4BC6177166D4D9FEDF5ACA98 /* Fonts */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Fonts; path = macos/Fonts; sourceTree = SOURCE_ROOT; };
-		4C904E188DB49C7E49C304F1 /* AnnotateWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotateWorkspace.swift; sourceTree = "<group>"; };
+		4C904E188DB49C7E49C304F1 /* AnnotatePalette.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotatePalette.swift; sourceTree = "<group>"; };
 		4C9E635B3ED8BB2BF873A8EB /* AutoStraighten.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoStraighten.swift; sourceTree = "<group>"; };
 		4D3B8F775F50B0DC54ABACDA /* PickBoxTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PickBoxTests.swift; sourceTree = "<group>"; };
 		4E4056C8DB04AADFB36DA344 /* EngineCommand.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EngineCommand.swift; sourceTree = "<group>"; };
@@ -1108,7 +1108,7 @@
 			children = (
 				A6BC1FC7D654D6F2C2756A12 /* AnnotateCanvas.swift */,
 				DB81668AF47211EFC9017C4C /* AnnotateDesk.swift */,
-				4C904E188DB49C7E49C304F1 /* AnnotateWorkspace.swift */,
+				4C904E188DB49C7E49C304F1 /* AnnotatePalette.swift */,
 				FD4EB1576AAF2F811FEBBDE4 /* BristleInk.swift */,
 				370D05563B30780EB5AF7685 /* InkShapes.swift */,
 				D933B17892D17DA753372BBF /* SheetMark.swift */,
@@ -1283,7 +1283,7 @@
 				0FF38C627ABF0433FCFDF0F5 /* AlertSheet.swift in Sources */,
 				1E55A7D694F0459414D659E0 /* AnnotateCanvas.swift in Sources */,
 				DB076D6A6B2546B36C34A8F7 /* AnnotateDesk.swift in Sources */,
-				B5BC57AA8062A946AFD5CAF9 /* AnnotateWorkspace.swift in Sources */,
+				B5BC57AA8062A946AFD5CAF9 /* AnnotatePalette.swift in Sources */,
 				0C564CCBD9AB2C061783033A /* AppData.swift in Sources */,
 				07534DF01FB744DA83694D55 /* AppIcon.swift in Sources */,
 				EB50BA5544CFB1B153AB6981 /* ArchiveSidebar.swift in Sources */,

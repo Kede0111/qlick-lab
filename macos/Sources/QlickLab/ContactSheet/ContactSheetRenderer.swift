@@ -485,6 +485,8 @@ struct ContactSheetRenderer {
 
     /// The pencil that boxes the frame the keys act on: the lab's red, as the Grid draws its box in the accent.
     static let boxColour = SheetPalette.pencilRed
+    /// In grey while the red is for annotating, so the box isn't taken for a drawing.
+    var boxesInGrey = false
 
     /// Every selected frame is boxed by hand in red pencil, round the picture itself, so the eye finds the selection
     /// at once; the frame the keys act on has the heavier line, the others a finer one of the same pencil.
@@ -492,9 +494,9 @@ struct ContactSheetRenderer {
         guard content.current || content.selected else { return }
         let picture = pictureRect(index, content)
         let full = min(max(layout.long / 70, 1.6), 3.4)
-        let weight = content.current ? full : max(full * 0.5, 1)
+        let weight = content.current ? full : max(full * 0.5, 1), colour = boxesInGrey ? CGColor(gray: 0.55, alpha: 1) : Self.boxColour
         for stroke in GreasePencil.box(in: picture.insetBy(dx: -full * 1.6, dy: -full * 1.6), seed: content.name, weight: weight) {
-            context.setFillColor(Self.boxColour.copy(alpha: CGFloat(stroke.opacity)) ?? Self.boxColour)
+            context.setFillColor(colour.copy(alpha: CGFloat(stroke.opacity)) ?? colour)
             context.addPath(stroke.path())
             context.fillPath()
         }
