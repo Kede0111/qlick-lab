@@ -19,7 +19,7 @@ the knowledge lives now:
 | `prep.md` | Preparing a RAW for the film model: exposure placement, guided prep | Comments in `crates/spektrafilm-core/src/prep.rs`, `prep/guided.rs`, `exposure_placement.rs` |
 | `presets-design.md` | The preset (recipe) file format | `crates/spektrafilm-core/src/presets.rs`, `Presets.swift` |
 | `gpu-vs-cpu-quality.md` | How the GPU export is measured against the 64-bit CPU reference | `Engine.swift`, the comparison tests in `crates/spektrafilm-gpu` |
-| `memory-scratch-reuse.md` | GPU scratch buffer lifetimes | `crates/spektrafilm-gpu/src/wgpu_backend.rs` |
+| `memory-scratch-reuse.md` | GPU scratch buffer lifetimes | `crates/spektrafilm-gpu/src/wgpu_backend/buffers.rs` |
 | `colour-management.md` | Working and output colour spaces | `crates/spektrafilm-io/src/colour/mod.rs` |
 | `raw-white-balance.md` | White balance of RAW files | `crates/spektrafilm-io/src/white_balance.rs` |
 | `lens-corrections-plan.md` | Lens corrections from DNG opcodes | `crates/spektrafilm-io/src/lens/mod.rs` |
