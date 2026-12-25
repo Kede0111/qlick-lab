@@ -249,66 +249,6 @@ enum ExportRating {
     }
 }
 
-/// The batch dialog's File Name and If a File Exists rows, remembered.
-@MainActor final class BatchRows: NSObject, NSTextFieldDelegate {
-    private let namingPopup = NSPopUpButton()
-    private let customField = NSTextField()
-    private let existingPopup = NSPopUpButton()
-    private let example: (BatchNaming, String) -> String
-    private let exampleLabel = NSTextField(labelWithString: "")
-    var changed: () -> Void = {}
-    let views: [NSView]
-
-    var naming: BatchNaming { BatchNaming.allCases[max(namingPopup.indexOfSelectedItem, 0)] }
-    var custom: String { customField.stringValue }
-    var existing: BatchExisting { BatchExisting.allCases[max(existingPopup.indexOfSelectedItem, 0)] }
-
-    /// `example` names the first photograph with a naming and custom text.
-    init(example: @escaping (BatchNaming, String) -> String) {
-        self.example = example
-        let defaults = UserDefaults.standard
-        namingPopup.addItems(withTitles: BatchNaming.allCases.map(\.title))
-        namingPopup.selectItem(at: BatchNaming.allCases.firstIndex(of: defaults.string(forKey: "batchNaming").flatMap(BatchNaming.init) ?? .nameFilm) ?? 0)
-        customField.stringValue = defaults.string(forKey: "batchCustomName") ?? "{name}_{film}"
-        customField.placeholderString = "{name}_{film}"
-        customField.toolTip = "{name} is the photograph’s name, {film} the film’s."
-        customField.setAccessibilityLabel("Custom file name")
-        customField.widthAnchor.constraint(equalToConstant: 180).isActive = true
-        existingPopup.addItems(withTitles: BatchExisting.allCases.map(\.title))
-        existingPopup.selectItem(at: BatchExisting.allCases.firstIndex(of: defaults.string(forKey: "batchExisting").flatMap(BatchExisting.init) ?? .number) ?? 0)
-        exampleLabel.textColor = .secondaryLabelColor
-        exampleLabel.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        exampleLabel.lineBreakMode = .byTruncatingMiddle
-        views = [NSStackView(views: [NSTextField(labelWithString: "File Name:"), namingPopup, customField]),
-                 exampleLabel,
-                 NSStackView(views: [NSTextField(labelWithString: "If a File Exists:"), existingPopup])]
-        super.init()
-        namingPopup.target = self; namingPopup.action = #selector(namingChanged)
-        customField.delegate = self
-        sync()
-    }
-
-    func remember() {
-        let defaults = UserDefaults.standard
-        defaults.set(naming.rawValue, forKey: "batchNaming")
-        defaults.set(custom, forKey: "batchCustomName")
-        defaults.set(existing.rawValue, forKey: "batchExisting")
-    }
-
-    /// The example again, after the format changed.
-    func refresh() { sync() }
-
-    private func sync() {
-        customField.isHidden = naming != .custom
-        exampleLabel.stringValue = "For example: " + example(naming, custom)
-    }
-    @objc private func namingChanged() {
-        sync(); changed()
-        if naming == .custom { customField.window?.makeFirstResponder(customField) }
-    }
-    func controlTextDidChange(_ notification: Notification) { sync() }
-}
-
 /// The popover over the status line's Show, in ink (round 16, A): how far
 /// the batch has come under a pencil rule, what failed and why, and Cancel,
 /// Retry Failed and Show in Finder. The panel's colours, not the system's

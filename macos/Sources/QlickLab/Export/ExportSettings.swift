@@ -1,5 +1,5 @@
-// Qlick Lab — GPL-3.0-only. What a save or an export writes: format, bit depth, colour space, size, and the save
-// panel's controls for them.
+// Qlick Lab — GPL-3.0-only. What a save or an export writes: format, bit depth, colour space, size
+// (their rows, in Print and in the save panels: ExportChoices.swift).
 import Accelerate
 import AppKit
 import CoreVideo
@@ -25,10 +25,10 @@ enum OutputFormat: String, CaseIterable {
     }
     var title: String {
         switch self {
-        case .png: "PNG (lossless)"
-        case .jpeg: "JPEG (smaller)"
-        case .tiff: "TIFF (lossless)"
-        case .heif: "HEIF 10-bit (smaller, more tones)"
+        case .png: "PNG"
+        case .jpeg: "JPEG"
+        case .tiff: "TIFF"
+        case .heif: "HEIF"
         }
     }
 
@@ -133,14 +133,8 @@ struct SaveSettings: Equatable, Codable, Sendable {
         case .png, .tiff: nil
         }
     }
-    /// The choices Print and the save panel remember, as they stand.
-    static var remembered: SaveSettings {
-        let format = OutputFormat.last, depth = bitDepth(for: format)
-        return SaveSettings(bitDepth: depth, colorSpace: effectiveSpace(chosenSpace, bitDepth: depth), jpegQuality: quality(for: .jpeg),
-                            heifQuality: quality(for: .heif), ppi: ppi, sharpening: OutputSharpening.remembered,
-                            sharpeningAmount: SharpeningAmount.remembered, metadata: ExportMetadata.remembered,
-                            tiffCompression: TIFFCompression.remembered)
-    }
+    /// The choices Print and the save panels remember, as they stand.
+    static var remembered: SaveSettings { ExportChoices.remembered.settings }
     /// For the save panel's message; nil for sRGB in an sRGB preview. The
     /// preview develops in `previewSpace`; afterwards it follows this save.
     func summary(export: Bool, previewSpace: String) -> String? {
@@ -198,7 +192,7 @@ struct ExportSize: Equatable {
         case full, long, short
         var title: String {
             switch self {
-            case .full: "Full Size"
+            case .full: "Original"
             case .long: "Long Edge"
             case .short: "Short Edge"
             }
@@ -260,227 +254,5 @@ struct ExportSize: Equatable {
     static func pixels(from text: String) -> Int {
         let value = Int(text.filter(\.isNumber)) ?? full.pixels
         return min(max(value, pixelRange.lowerBound), pixelRange.upperBound)
-    }
-}
-
-/// The save panel's Format, Bit Depth, Colour Space, JPEG Quality and Size
-/// controls, and for exports the Engine pop-up. Changing the format
-/// restricts the panel to that type, which also rewrites the extension in
-/// the name field, and shows its bit depth (JPEG's fixed) and, for JPEG
-/// only, the quality. ProPhoto RGB needs 16 bits: at 8 it is disabled and
-/// Adobe RGB stands in until 16 bits bring it back. Changing anything
-/// updates the message.
-@MainActor final class FormatPicker: NSObject, NSTextFieldDelegate {
-    let popup = NSPopUpButton()
-    let enginePopup: NSPopUpButton?
-    let depthPopup = NSPopUpButton()
-    let compressionPopup = NSPopUpButton()
-    var compressionRow: NSStackView!
-    let spacePopup = NSPopUpButton()
-    let qualitySlider = NSSlider(value: 95, minValue: Double(SaveSettings.qualityRange.lowerBound),
-                                         maxValue: Double(SaveSettings.qualityRange.upperBound), target: nil, action: nil)
-    let qualityLabel = NSTextField(labelWithString: "")
-    var qualityRow: NSStackView!
-    let stack = NSStackView()
-    let edgePopup = NSPopUpButton()
-    let pixelsField = NSTextField()
-    /// Output sharpening, its strength, and the metadata kept.
-    let sharpenPopup = NSPopUpButton()
-    let amountPopup = NSPopUpButton()
-    let metadataPopup = NSPopUpButton()
-    let qualityTitle = NSTextField(labelWithString: "Quality:")
-    /// JPEG's and HEIF's qualities, each its own; the slider shows the chosen format's.
-    var qualities: [OutputFormat: Int] = [.jpeg: SaveSettings.quality(for: .jpeg), .heif: SaveSettings.quality(for: .heif)]
-    /// The photograph's pixels before the size is fitted, border included, for the file's estimated weight; zero
-    /// when unknown (a batch), and the message then says none.
-    var photograph = CGSize.zero
-    private let callerMessage: (ExportEngine?, ExportSize, SaveSettings) -> String
-    /// The caller's message, then the file's estimated weight.
-    func message(_ engine: ExportEngine?, _ size: ExportSize, _ save: SaveSettings) -> String {
-        let text = callerMessage(engine, size, save)
-        guard let estimate = ExportEstimate.text(format: format, save: save, pixels: size.fitted(photograph)) else { return text }
-        return text + " About \(estimate)."
-    }
-    private weak var panel: NSSavePanel?
-    /// A folder chooser picks no file type.
-    let restrictsType: Bool
-    /// Called when the format changes.
-    var formatChanged: () -> Void = {}
-    /// The colour space picked, and each lossless format's bit depth.
-    var chosenSpace = SaveSettings.chosenSpace
-    var depths: [OutputFormat: Int] = [.png: SaveSettings.bitDepth(for: .png), .tiff: SaveSettings.bitDepth(for: .tiff)]
-    var format: OutputFormat { OutputFormat.allCases[max(popup.indexOfSelectedItem, 0)] }
-    /// nil for Save Preview.
-    var engine: ExportEngine? { enginePopup.map { ExportEngine.allCases[max($0.indexOfSelectedItem, 0)] } }
-    var size: ExportSize {
-        ExportSize(edge: ExportSize.Edge.allCases[max(edgePopup.indexOfSelectedItem, 0)],
-                   pixels: ExportSize.pixels(from: pixelsField.stringValue))
-    }
-    var settings: SaveSettings {
-        let depth = format == .heif ? 16 : depths[format] ?? 8
-        return SaveSettings(bitDepth: depth, colorSpace: SaveSettings.effectiveSpace(chosenSpace, bitDepth: depth),
-                            jpegQuality: qualities[.jpeg] ?? SaveSettings.defaultJPEGQuality,
-                            heifQuality: qualities[.heif] ?? SaveSettings.defaultHEIFQuality, ppi: SaveSettings.ppi,
-                            sharpening: OutputSharpening.allCases[max(sharpenPopup.indexOfSelectedItem, 0)],
-                            sharpeningAmount: SharpeningAmount.allCases[max(amountPopup.indexOfSelectedItem, 0)],
-                            metadata: ExportMetadata.allCases[max(metadataPopup.indexOfSelectedItem, 0)],
-                            tiffCompression: TIFFCompression.allCases[max(compressionPopup.indexOfSelectedItem, 0)])
-    }
-
-    /// `extraRows` go below the size: a batch's naming rows.
-    init(panel: NSSavePanel, selected: OutputFormat, engine: ExportEngine?, size: ExportSize, restrictsType: Bool = true, extraRows: [NSView] = [],
-         message: @escaping (ExportEngine?, ExportSize, SaveSettings) -> String) {
-        self.panel = panel
-        self.callerMessage = message
-        self.restrictsType = restrictsType
-        enginePopup = engine.map { _ in NSPopUpButton() }
-        super.init()
-        popup.addItems(withTitles: OutputFormat.allCases.map(\.title))
-        popup.selectItem(at: OutputFormat.allCases.firstIndex(of: selected) ?? 0)
-        popup.target = self; popup.action = #selector(changed)
-        var rows = [NSStackView(views: [NSTextField(labelWithString: "Format:"), popup])]
-        depthPopup.addItems(withTitles: ["8-bit", "16-bit", "10-bit"])
-        depthPopup.target = self; depthPopup.action = #selector(depthChanged)
-        rows.append(NSStackView(views: [NSTextField(labelWithString: "Bit Depth:"), depthPopup]))
-        compressionPopup.addItems(withTitles: TIFFCompression.allCases.map(\.title))
-        compressionPopup.selectItem(at: TIFFCompression.allCases.firstIndex(of: .remembered) ?? 0)
-        compressionPopup.target = self; compressionPopup.action = #selector(finishingChanged)
-        compressionPopup.toolTip = "LZW is lossless and smaller; None for software that reads only uncompressed TIFFs."
-        compressionRow = NSStackView(views: [NSTextField(labelWithString: "Compression:"), compressionPopup])
-        rows.append(compressionRow)
-        spacePopup.addItems(withTitles: SaveSettings.colorSpaces)
-        spacePopup.autoenablesItems = false
-        spacePopup.item(at: SaveSettings.prophoto)?.toolTip = "ProPhoto RGB needs 16 bits; 8 bits would band."
-        spacePopup.target = self; spacePopup.action = #selector(spaceChanged)
-        // The same choice as Print's: what the panel picks, Print and the preview show afterwards.
-        spacePopup.toolTip = "The file’s colour space, the same as Print’s: the preview follows it."
-        rows.append(NSStackView(views: [NSTextField(labelWithString: "Colour Space:"), spacePopup]))
-        qualitySlider.doubleValue = Double(qualities[selected] ?? SaveSettings.defaultJPEGQuality)
-        qualitySlider.isContinuous = true
-        qualitySlider.target = self; qualitySlider.action = #selector(qualityChanged)
-        qualitySlider.widthAnchor.constraint(equalToConstant: 160).isActive = true
-        qualityLabel.alignment = .right
-        qualityLabel.widthAnchor.constraint(equalToConstant: 28).isActive = true
-        qualityRow = NSStackView(views: [qualityTitle, qualitySlider, qualityLabel])
-        rows.append(qualityRow)
-        if let enginePopup, let engine {
-            enginePopup.addItems(withTitles: ExportEngine.allCases.map(\.title))
-            enginePopup.selectItem(at: ExportEngine.allCases.firstIndex(of: engine) ?? 0)
-            enginePopup.target = self; enginePopup.action = #selector(engineChanged)
-            enginePopup.toolTip = "Reference is the most precise; Fast looks the same, quicker."
-            rows.append(NSStackView(views: [NSTextField(labelWithString: "Engine:"), enginePopup]))
-        }
-        edgePopup.addItems(withTitles: ExportSize.Edge.allCases.map(\.title))
-        edgePopup.selectItem(at: ExportSize.Edge.allCases.firstIndex(of: size.edge) ?? 0)
-        edgePopup.target = self; edgePopup.action = #selector(sizeChanged)
-        edgePopup.toolTip = "Fits the finished file, border included, to this many pixels. Never enlarges."
-        // No minimum or maximum here: `size` reads `stringValue` on every
-        // keystroke, which checks the text against the formatter, and a
-        // range would clear every partial number ("1" on the way to "1600").
-        // `size` clamps instead, and leaving the field shows the result.
-        let formatter = NumberFormatter()
-        formatter.locale = .lab
-        formatter.allowsFloats = false
-        pixelsField.formatter = formatter
-        pixelsField.integerValue = size.pixels
-        pixelsField.alignment = .right
-        pixelsField.delegate = self
-        pixelsField.setAccessibilityLabel("Size in pixels")
-        pixelsField.widthAnchor.constraint(equalToConstant: 64).isActive = true
-        pixelsField.isEnabled = size.edge != .full
-        rows.append(NSStackView(views: [NSTextField(labelWithString: "Size:"), edgePopup, pixelsField, NSTextField(labelWithString: "px")]))
-        let defaults = UserDefaults.standard
-        sharpenPopup.addItems(withTitles: OutputSharpening.allCases.map(\.title))
-        sharpenPopup.selectItem(at: OutputSharpening.allCases.firstIndex { $0.rawValue == defaults.string(forKey: "qlick.exportSharpen") } ?? 0)
-        sharpenPopup.target = self; sharpenPopup.action = #selector(finishingChanged)
-        sharpenPopup.toolTip = "Sharpens the finished file for where it's shown, after it's sized."
-        amountPopup.addItems(withTitles: SharpeningAmount.allCases.map(\.title))
-        amountPopup.selectItem(at: SharpeningAmount.allCases.firstIndex { $0.rawValue == defaults.string(forKey: "qlick.exportSharpenAmount") } ?? 1)
-        amountPopup.target = self; amountPopup.action = #selector(finishingChanged)
-        rows.append(NSStackView(views: [NSTextField(labelWithString: "Sharpen For:"), sharpenPopup, amountPopup]))
-        metadataPopup.addItems(withTitles: ExportMetadata.allCases.map(\.title))
-        metadataPopup.selectItem(at: ExportMetadata.allCases.firstIndex { $0.rawValue == defaults.string(forKey: "qlick.exportMetadata") } ?? 0)
-        metadataPopup.target = self; metadataPopup.action = #selector(finishingChanged)
-        metadataPopup.toolTip = "The camera information the file keeps."
-        rows.append(NSStackView(views: [NSTextField(labelWithString: "Metadata:"), metadataPopup]))
-        rows.forEach(stack.addArrangedSubview)
-        extraRows.forEach(stack.addArrangedSubview)
-        stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 8
-        stack.edgeInsets = NSEdgeInsets(top: 10, left: 20, bottom: 10, right: 20)
-        panel.accessoryView = stack
-        if restrictsType { panel.allowedContentTypes = [selected.type] }
-        sync()
-    }
-
-    /// Stores the choices for the next save.
-    func remember() {
-        SaveSettings.chosenSpace = chosenSpace
-        for (format, depth) in depths { SaveSettings.setBitDepth(depth, for: format) }
-        for (format, quality) in qualities { SaveSettings.setQuality(quality, for: format) }
-        UserDefaults.standard.set(settings.sharpening.rawValue, forKey: "qlick.exportSharpen")
-        UserDefaults.standard.set(settings.sharpeningAmount.rawValue, forKey: "qlick.exportSharpenAmount")
-        UserDefaults.standard.set(settings.metadata.rawValue, forKey: "qlick.exportMetadata")
-        if format == .tiff { TIFFCompression.remembered = settings.tiff }
-    }
-    @objc func finishingChanged() { sync() }
-
-    /// Brings the bit depth, colour space and quality controls in line with
-    /// the format, then the message.
-    func sync() {
-        let current = settings
-        depthPopup.selectItem(at: format == .heif ? 2 : current.bitDepth == 16 ? 1 : 0)
-        depthPopup.item(at: 2)?.isHidden = format != .heif
-        depthPopup.isEnabled = format != .jpeg && format != .heif
-        depthPopup.toolTip = format == .jpeg ? "JPEG is 8-bit only." : format == .heif ? "HEIF is saved with 10 bits a channel: four times JPEG's tones, at about its size." : nil
-        amountPopup.isEnabled = current.sharpening != .none
-        qualityTitle.stringValue = format == .heif ? "HEIF Quality:" : "JPEG Quality:"
-        qualitySlider.maxValue = Double(format == .heif ? SaveSettings.heifQualityRange.upperBound : SaveSettings.qualityRange.upperBound)
-        if let quality = current.quality(of: format) { qualitySlider.doubleValue = Double(quality) }
-        qualitySlider.toolTip = format == .heif ? "HEIF stops at 95: above it the file doubles for nothing the eye sees." : nil
-        spacePopup.item(at: SaveSettings.prophoto)?.isEnabled = current.bitDepth == 16
-        spacePopup.selectItem(at: current.colorSpace)
-        qualityLabel.stringValue = current.quality(of: format).map { "\($0)" } ?? ""
-        qualityRow.isHidden = format != .jpeg && format != .heif
-        compressionRow.isHidden = format != .tiff
-        stack.setFrameSize(stack.fittingSize)
-        panel?.message = message(engine, size, current)
-    }
-
-    @objc func changed() {
-        if restrictsType { panel?.allowedContentTypes = [format.type] }
-        sync()
-        formatChanged()
-    }
-    @objc func depthChanged() {
-        if format != .jpeg { depths[format] = depthPopup.indexOfSelectedItem == 1 ? 16 : 8 }
-        sync()
-    }
-    @objc func spaceChanged() { chosenSpace = max(spacePopup.indexOfSelectedItem, 0); sync() }
-    @objc func qualityChanged() {
-        let quality = Int(qualitySlider.doubleValue.rounded())
-        if format == .jpeg || format == .heif { qualities[format] = quality }
-        qualityLabel.stringValue = "\(quality)"
-        panel?.message = message(engine, size, settings)
-    }
-    @objc func engineChanged() { panel?.message = message(engine, size, settings) }
-    @objc func sizeChanged() {
-        pixelsField.isEnabled = size.edge != .full
-        if pixelsField.isEnabled {
-            // Show the value that will be used, should the field have been
-            // left blank or out of range, then focus it for typing.
-            pixelsField.integerValue = size.pixels
-            panel?.makeFirstResponder(pixelsField)
-        }
-        panel?.message = message(engine, size, settings)
-    }
-    func controlTextDidChange(_ notification: Notification) { panel?.message = message(engine, size, settings) }
-    /// The message again, after a row of the caller's changed.
-    func refreshMessage() { panel?.message = message(engine, size, settings) }
-    /// Leaving the field writes back the clamped value, so a blank or
-    /// out-of-range entry never sits beside a different export size.
-    func controlTextDidEndEditing(_ notification: Notification) {
-        let pixels = size.pixels
-        if pixelsField.integerValue != pixels || pixelsField.stringValue.isEmpty { pixelsField.integerValue = pixels }
-        panel?.message = message(engine, size, settings)
     }
 }

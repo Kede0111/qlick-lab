@@ -496,38 +496,27 @@ struct ImageSizeSection: View {
         let working = source == .zero ? CGSize.zero : ImageSize.working(source: source, params: params, crop: model.crop)
         let photograph = model.crop.size(of: working)
         InkSection(title: "Image Size", edited: model.isModified(ImageSize.targetPath) || size.edge != .full) {
-            ChoiceRow(title: "Size", items: ExportSize.Edge.allCases.map { .option($0 == .full ? "Original" : $0.title, tag: $0.rawValue) },
-                      selection: size.edge.rawValue, changed: size.edge != .full,
-                      help: "Original keeps the photograph’s pixels; Long and Short Edge fit the print to a size.") { tag in
-                guard let edge = ExportSize.Edge(rawValue: tag) else { return }
+            ExportSizeRows(size: size, error: fieldError, chooseEdge: { edge in
                 fieldError = nil
                 size.edge = edge; ExportSize.last = size; revision += 1
                 // Developing at the print's size only makes sense on the long edge.
                 if edge != .long, mode != .original { model.chooseImageSize(.original) }
-            }
-            if size.edge != .full {
-                RevealedRows {
-                    NumberRow(title: size.edge == .long ? "Long edge" : "Short edge", unit: "px", error: fieldError != nil,
-                              help: "The print's pixels on that edge, border included.") {
-                        PixelField(title: "Pixels", value: size.pixels, error: fieldError != nil) { pixels in
-                            guard ExportSize.pixelRange.contains(pixels) else {
-                                fieldError = "Enter a whole number from \(ExportSize.pixelRange.lowerBound) to \(ExportSize.pixelRange.upperBound.formatted(.number.locale(.lab))) px."
-                                return false
-                            }
-                            fieldError = nil
-                            size.pixels = pixels; ExportSize.last = size; revision += 1
-                            if mode == .longestSide { fieldError = model.setLongestSide(pixels) }
-                            return fieldError == nil
-                        }
-                    }
-                    if size.edge == .long {
-                        TickRow(title: "Develop at this size", isOn: Binding(get: { mode == .longestSide }, set: { on in
-                                    fieldError = on ? model.setLongestSide(size.pixels) : nil
-                                    if !on { model.chooseImageSize(.original) }
-                                }), changed: mode == .longestSide,
-                                help: "Grain and halation at the print’s size.")
-                    }
-                    if let fieldError { HintText(fieldError, warning: true) }
+            }, commit: { pixels in
+                guard ExportSize.pixelRange.contains(pixels) else {
+                    fieldError = "Enter a whole number from \(ExportSize.pixelRange.lowerBound) to \(ExportSize.pixelRange.upperBound.formatted(.number.locale(.lab))) px."
+                    return false
+                }
+                fieldError = nil
+                size.pixels = pixels; ExportSize.last = size; revision += 1
+                if mode == .longestSide { fieldError = model.setLongestSide(pixels) }
+                return fieldError == nil
+            }) {
+                if size.edge == .long {
+                    TickRow(title: "Develop at this size", isOn: Binding(get: { mode == .longestSide }, set: { on in
+                                fieldError = on ? model.setLongestSide(size.pixels) : nil
+                                if !on { model.chooseImageSize(.original) }
+                            }), changed: mode == .longestSide,
+                            help: "Grain and halation at the print’s size.")
                 }
             }
             // Verbatim, so pixel counts read like the status bar's, without grouping.
@@ -591,6 +580,9 @@ struct PixelField: NSViewRepresentable {
     let title: String
     let value: Int
     var error = false
+    /// Takes the text at every key instead, and answers the number it kept, shown once typing ends: in a save panel,
+    /// whose Export can be clicked with the field still being typed in.
+    var typing: ((String) -> Int)?
     /// Applies a typed value; false keeps the typing for correction.
     let commit: (Int) -> Bool
 
@@ -629,8 +621,14 @@ struct PixelField: NSViewRepresentable {
             return true
         }
 
+        func controlTextDidChange(_ notification: Notification) {
+            guard let field = notification.object as? NSTextField else { return }
+            _ = parent.typing?(field.stringValue)
+        }
+
         func controlTextDidEndEditing(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
+            if let typing = parent.typing { field.stringValue = "\(typing(field.stringValue))"; return }
             let text = field.stringValue.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
             guard text != "\(parent.value)" || rejected else { return }
             rejected = !parent.commit(Int(text) ?? -1)

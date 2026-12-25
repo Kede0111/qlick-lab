@@ -195,8 +195,6 @@ struct PrintFileSection: View {
     var body: some View {
         // Read as they stand at each drawing: the save panel and an order change them too. Each choice moves
         // `revision`, which draws Print again.
-        let format = OutputFormat.last, depth = SaveSettings.bitDepth(for: format), quality = SaveSettings.quality(for: format)
-        let sharpening = OutputSharpening.remembered
         let order = LabOrder.current(space: model.previewSpace)
         InkSection(title: "File") {
             ChoiceRow(title: "Order", items: LabOrder.allCases.map { .option($0.title, tag: $0.rawValue) }, selection: order?.rawValue ?? "Your own",
@@ -206,49 +204,9 @@ struct PrintFileSection: View {
                 if model.previewSpace != next.colorSpace { model.choosePreviewSpace(next.colorSpace) }
                 revision += 1
             }
-            ChoiceRow(title: "Format", items: OutputFormat.allCases.map { .option(Self.name($0), tag: $0.rawValue) }, selection: format.rawValue,
-                      help: "The file the export makes") { tag in
-                guard let next = OutputFormat(rawValue: tag) else { return }
-                OutputFormat.last = next; revision += 1
-            }
-            if format == .png || format == .tiff {
-                ChoiceRow(title: "Bit depth", items: [.option("8 bits", tag: "8"), .option("16 bits", tag: "16")], selection: "\(depth)",
-                          help: "8 bits to print; 16 bits for retouching, in a larger file.") { tag in
-                    let next = Int(tag) ?? 8
-                    SaveSettings.setBitDepth(next, for: format); revision += 1
-                }
-                if format == .tiff {
-                    let compression = TIFFCompression.remembered
-                    ChoiceRow(title: "Compression", items: TIFFCompression.allCases.map { .option($0.title, tag: $0.rawValue) },
-                              selection: compression.rawValue, changed: compression != .lzw,
-                              help: "LZW is lossless and smaller; None for software that reads only uncompressed TIFFs.") { tag in
-                        TIFFCompression.remembered = TIFFCompression(rawValue: tag) ?? .lzw; revision += 1
-                    }
-                }
-            } else {
-                let choices = format == .heif ? SaveSettings.heifQualities : SaveSettings.jpegQualities
-                ChoiceRow(title: "Quality", items: choices.map { .option("\($0)", tag: "\($0)") }, selection: "\(quality)",
-                          help: format == .heif ? "Higher keeps more detail, in a larger file."
-                                                : "Higher keeps more detail, in a larger file.") { tag in
-                    let next = Int(tag) ?? SaveSettings.defaultJPEGQuality
-                    SaveSettings.setQuality(next, for: format); revision += 1
-                }
-            }
-            ChoiceRow(title: "Sharpen for", items: OutputSharpening.allCases.map { .option($0.title, tag: $0.rawValue) }, selection: sharpening.rawValue,
-                      changed: sharpening != .none,
-                      help: "Sharpens the file for screen or paper.") { tag in
-                guard let next = OutputSharpening(rawValue: tag) else { return }
-                OutputSharpening.remembered = next; revision += 1
-            }
-        }
-    }
-
-    static func name(_ format: OutputFormat) -> String {
-        switch format {
-        case .jpeg: "JPEG"
-        case .tiff: "TIFF"
-        case .png: "PNG"
-        case .heif: "HEIF"
+            let choices = Binding(get: { ExportChoices.remembered }, set: { $0.remember(); revision += 1 })
+            ExportFormatRows(choices: choices)
+            ExportSharpeningRow(choices: choices)
         }
     }
 }

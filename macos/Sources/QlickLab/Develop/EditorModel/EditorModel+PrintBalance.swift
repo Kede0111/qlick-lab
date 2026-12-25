@@ -95,7 +95,7 @@ extension EditorModel {
             extras += " Adds the \(border.style.title.lowercased()) border\(border.instagram ? ", extended to a 3:4 portrait" : "")."
         }
         let previewSpace = previewSpace
-        let picker = FormatPicker(panel: panel, selected: OutputFormat.last, engine: export ? ExportEngine.selected : nil, size: ExportSize.last) { engine, size, save in
+        let picker = ExportPanelChoices(panel: panel, engine: export ? ExportEngine.selected : nil) { engine, size, save in
             let extras = extras + (size.summary.map { " \($0)." } ?? "") + (save.summary(export: export, previewSpace: previewSpace).map { " \($0)." } ?? "")
             return switch engine {
             case .reference?: "The most precise result. Can take about half a minute for large photos.\(extras)"
@@ -105,18 +105,14 @@ extension EditorModel {
         }
         // The message ends with the file's estimated weight.
         picker.photograph = photograph
-        picker.refreshMessage()
-        panel.nameFieldStringValue = "\(source.deletingPathExtension().lastPathComponent)_\(state.film).\(picker.format.type.preferredFilenameExtension ?? "png")"
+        panel.nameFieldStringValue = "\(source.deletingPathExtension().lastPathComponent)_\(state.film).\(picker.choices.format.type.preferredFilenameExtension ?? "png")"
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
-            OutputFormat.last = picker.format
-            ExportSize.last = picker.size
             picker.remember()
             Self.lastSaveFolder = url.deletingLastPathComponent()
             let engine = picker.engine ?? .reference
-            let size = picker.size
-            let save = picker.settings
-            if export { ExportEngine.selected = engine }
+            let size = picker.choices.size
+            let save = picker.choices.settings
             Task {
                 // Asked of the disk off the main thread.
                 guard await !Task.detached(priority: .userInitiated, operation: { Self.sameFile(url, source) }).value else {

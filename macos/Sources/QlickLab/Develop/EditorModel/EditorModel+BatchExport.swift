@@ -70,16 +70,14 @@ extension EditorModel {
         var named = BatchOptions()
         named.format = OutputFormat.last.rawValue
         var first = batchItems([targets[0]], options: named, restores: [:])[0]
-        var chosenFormat = OutputFormat.last
-        let rows = single ? nil : BatchRows { naming, custom in
-            var options = BatchOptions(); options.naming = naming; options.custom = custom
-            options.format = chosenFormat.rawValue
-            return options.fileName(name: Self.batchName(first.item, title: first.title), film: first.state.film)
-        }
         let previewSpace = previewSpace
         let count = targets.count
-        let picker = FormatPicker(panel: panel, selected: OutputFormat.last, engine: ExportEngine.selected, size: ExportSize.last,
-                                  restrictsType: single, extraRows: rows?.views ?? []) { engine, size, save in
+        let picker = ExportPanelChoices(panel: panel, engine: ExportEngine.selected, names: single ? nil : .remembered, restrictsType: single,
+                                        example: { names, format in
+                                            var options = BatchOptions(); options.naming = names.naming; options.custom = names.custom
+                                            options.format = format.rawValue
+                                            return options.fileName(name: Self.batchName(first.item, title: first.title), film: first.state.film)
+                                        }) { engine, size, save in
             let extras = (size.summary.map { " \($0)." } ?? "") + (save.summary(export: true, previewSpace: previewSpace).map { " \($0)." } ?? "")
             let what = count == 1 ? "With its own edits, crop and border." : "Each of the \(count) photographs with its own edits, crop and border, one after another."
             return switch engine {
@@ -88,39 +86,31 @@ extension EditorModel {
             }
         }
         // One photograph, the open one: the message ends with its file's estimated weight.
-        if single, targets[0] == sourceItem, photographSize != .zero { picker.photograph = photographSize; picker.refreshMessage() }
-        rows?.changed = { [weak picker] in picker?.refreshMessage() }
-        picker.formatChanged = { [weak picker, weak rows] in
-            if let picker { chosenFormat = picker.format }
-            rows?.refresh()
-        }
+        if single, targets[0] == sourceItem, photographSize != .zero { picker.photograph = photographSize }
         if single { panel.nameFieldStringValue = first.fileName }
         let guessed = first.fileName
-        Task { [weak self, weak panel, weak rows] in
+        Task { [weak self, weak panel, weak picker] in
             guard let self, case let restores = await self.readRestores([targets[0]]), !restores.isEmpty else { return }
             first = self.batchItems([targets[0]], options: named, restores: restores)[0]
             // The name follows, unless it was typed meanwhile.
             if single, let panel, panel.nameFieldStringValue == guessed { panel.nameFieldStringValue = first.fileName }
-            rows?.refresh()
+            picker?.refreshExample()
         }
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
             let folder = single ? url.deletingLastPathComponent() : url
-            OutputFormat.last = picker.format
-            ExportSize.last = picker.size
-            picker.remember(); rows?.remember()
+            picker.remember()
             Self.lastSaveFolder = folder
             let engine = picker.engine ?? .reference
-            ExportEngine.selected = engine
-            let save = picker.settings, size = picker.size
+            let save = picker.choices.settings, size = picker.choices.size
             // A colour space picked in the panel is Print's from now on, and the preview's, as a single save's.
             self.choosePreviewSpace(save.spaceName)
-            var options = BatchOptions(format: picker.format.rawValue, engine: engine.rawValue, edge: size.edge.rawValue, pixels: size.pixels,
+            var options = BatchOptions(format: picker.choices.format.rawValue, engine: engine.rawValue, edge: size.edge.rawValue, pixels: size.pixels,
                                        bitDepth: save.bitDepth, colorSpace: save.colorSpace, jpegQuality: save.jpegQuality,
                                        lowMemory: self.lowMemoryExport)
             options.saveSettings = save
             // The save panel asked before replacing.
-            if let rows { options.naming = rows.naming; options.custom = rows.custom; options.existing = rows.existing } else { options.existing = .replace }
+            if let names = picker.names { options.naming = names.naming; options.custom = names.custom; options.existing = names.existing } else { options.existing = .replace }
             Task { await self.exportBatch(targets, to: folder, options: options, named: single ? url.lastPathComponent : nil) }
         }
     }

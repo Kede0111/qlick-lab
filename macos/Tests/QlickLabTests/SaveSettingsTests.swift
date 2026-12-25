@@ -52,15 +52,43 @@ final class SaveSettingsTests: XCTestCase {
         addTeardownBlock { defaults.set(saved, forKey: "colorSpace") }
         SaveSettings.chosenSpace = 0
         for engine in [ExportEngine.reference, nil] {
-            let picker = FormatPicker(panel: NSSavePanel(), selected: .jpeg, engine: engine, size: .full) { _, _, _ in "" }
-            XCTAssertTrue(picker.spacePopup.isEnabled)
-            XCTAssertEqual(picker.settings.spaceName, "sRGB")
-            picker.spacePopup.selectItem(at: 1)
-            picker.spaceChanged()
-            XCTAssertEqual(picker.settings.spaceName, "Display P3", "the export is made in the space picked")
+            let picker = ExportPanelChoices(panel: NSSavePanel(), engine: engine) { _, _, _ in "" }
+            XCTAssertEqual(picker.choices.settings.spaceName, "sRGB")
+            picker.choices.chosenSpace = 1
+            XCTAssertEqual(picker.choices.settings.spaceName, "Display P3", "the export is made in the space picked")
+            XCTAssertEqual(SaveSettings.chosenSpace, 0, "Print's stays until the file is saved")
             picker.remember()
             XCTAssertEqual(SaveSettings.chosenSpace, 1, "and it's Print's next time")
             SaveSettings.chosenSpace = 0
         }
+    }
+
+    /// Print's rows follow the choices in the panel too, which makes room for those that come and go; a size typed
+    /// counts at every key, kept within what an export takes.
+    func testThePanelMakesRoomForTheRowsItsChoicesNeed() async throws {
+        _ = NSApplication.shared
+        let panel = NSSavePanel()
+        let picker = ExportPanelChoices(panel: panel, engine: .fast, names: BatchFileNames(naming: .name, custom: "", existing: .skip),
+                                        example: { "\($0.naming.rawValue).\($1.rawValue)" }) { _, _, _ in "" }
+        picker.choices.format = .jpeg; picker.choices.size.edge = .full; picker.choices.sharpening = .none
+        func height() async throws -> CGFloat {
+            try await Task.sleep(for: .milliseconds(50))
+            return try XCTUnwrap(panel.accessoryView).frame.height
+        }
+        let plain = try await height()
+        XCTAssertEqual(picker.exampleName, "name.jpeg")
+        picker.choices.format = .tiff
+        XCTAssertEqual(picker.exampleName, "name.tiff")
+        XCTAssertEqual(panel.allowedContentTypes, [.tiff])
+        let tiff = try await height()
+        XCTAssertEqual(tiff, plain + Theme.Size.row, accuracy: 1, "a compression row more")
+        picker.choices.size.edge = .long
+        let sized = try await height()
+        XCTAssertEqual(sized, tiff + Theme.Size.row, accuracy: 1, "the edge's pixels")
+        // ProPhoto RGB waits for 16 bits, and comes back with them.
+        picker.choices.chosenSpace = SaveSettings.prophoto; picker.choices.depths[.tiff] = 8
+        XCTAssertEqual(picker.choices.settings.spaceName, "Adobe RGB (1998)")
+        picker.choices.depths[.tiff] = 16
+        XCTAssertEqual(picker.choices.settings.spaceName, "ProPhoto RGB")
     }
 }
