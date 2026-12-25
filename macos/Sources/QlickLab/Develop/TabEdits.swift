@@ -165,60 +165,6 @@ struct TabEdit: Identifiable, Equatable {
 
 // MARK: The list
 
-/// The popover under a tab's count: what changed on the tab, each with its
-/// own ↺, and Reset for all of them.
-struct TabEditsList: View {
-    let model: EditorModel
-    let tab: InspectorTab
-    let dismiss: () -> Void
-
-    var body: some View {
-        let edits = InspectorEdits.edits(tab, model)
-        VStack(alignment: .leading, spacing: 0) {
-            Text(edits.count == 1 ? "1 edit in \(tab.rawValue)" : "\(edits.count) edits in \(tab.rawValue)")
-                .font(Theme.serif(15, weight: 600, italic: true)).foregroundStyle(Theme.paper)
-                .padding(.bottom, 8)
-            ScrollView {
-                VStack(spacing: 0) {
-                    ForEach(edits) { edit in
-                        VStack(spacing: 0) {
-                            InkRule()
-                            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                                Text(edit.title).font(Theme.ui(12)).foregroundStyle(Theme.label).lineLimit(2)
-                                Spacer(minLength: 8)
-                                Text(edit.value).font(Theme.ui(12)).monospacedDigit().foregroundStyle(Theme.dim).lineLimit(1)
-                                Button { model.resetEdits([edit.target], action: "Reset \(edit.title)") } label: {
-                                    Text("↺").font(Theme.serif(15)).foregroundStyle(Theme.label).frame(width: 18, height: 18)
-                                }
-                                .buttonStyle(InkPressStyle())
-                                                                .tooltip("Reset \(edit.title)")
-                                .accessibilityLabel("Reset \(edit.title)")
-                            }
-                            .padding(.vertical, 5)
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: 320)
-            .fixedSize(horizontal: false, vertical: true)
-            InkRule()
-            HStack {
-                WordButton(title: "Reset \(tab.rawValue)", help: "Put every control on \(tab.rawValue) back to its default. You can undo this.") {
-                    model.resetEdits(tab: tab)
-                    dismiss()
-                }
-                Spacer()
-            }
-            .padding(.top, 8)
-        }
-        .padding(14)
-        .frame(width: 300)
-        .background(Theme.panel)
-        .presentationBackground(Theme.panel)
-        .onChange(of: edits.isEmpty) { _, empty in if empty { dismiss() } }
-    }
-}
-
 // MARK: Reset Edits
 
 /// The foot of the Lab panel: how many edits the photograph holds, and Reset Edits (⇧⌘R), always in view

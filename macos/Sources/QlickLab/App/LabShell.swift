@@ -49,7 +49,6 @@ struct WorkspaceOverlay: View {
     private let sidebarItem: NSSplitViewItem
     private let overlay: NSHostingView<WorkspaceOverlay>
     private var collapsing: NSKeyValueObservation?
-    static let sidebarWidth: CGFloat = SidebarMetrics.width
 
     /// `editorContent` is the editor's columns, under its title band: the rooms cover them and leave the band.
     init(model: EditorModel, editor: NSViewController, editorContent: NSView) {
@@ -112,8 +111,6 @@ struct WorkspaceOverlay: View {
         super.viewDidAppear()
         applySolid()
     }
-
-    var sidebarWidthNow: CGFloat { sidebarItem.isCollapsed ? 0 : sidebarItem.viewController.view.frame.width }
 
     /// Brings the window to the lab's state: the sidebar shown or not, the room's view over the editor or not.
     func update() {

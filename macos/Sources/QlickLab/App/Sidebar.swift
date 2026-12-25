@@ -97,17 +97,6 @@ struct LabSidebar: View {
     }
 }
 
-private struct RoomRow: View {
-    let room: Workspace
-    let on: Bool
-    var trailing: String? = nil
-    let action: () -> Void
-    var body: some View {
-        RoomButton(symbol: room.symbol, title: room.title, on: on, trailing: trailing, action: action)
-            .help("\(room.title) (⌥⌘\(room.key))")
-    }
-}
-
 /// A row of the sidebar. The open room is marked by the pencil's red and a faint fill.
 struct RoomButton: View {
     let symbol: String

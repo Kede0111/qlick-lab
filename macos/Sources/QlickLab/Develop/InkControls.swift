@@ -25,16 +25,6 @@ import SwiftUI
     }
 }
 
-/// The keyboard focus box: 1.5 pt `paper`, 5 pt outside, radius 3.
-struct FocusBox: View {
-    var body: some View {
-        RoundedRectangle(cornerRadius: Theme.Size.focusRadius)
-            .stroke(Theme.paper, lineWidth: Theme.Size.focusLine)
-            .padding(-Theme.Size.focusOutset)
-            .allowsHitTesting(false)
-    }
-}
-
 /// Something Tab can reach in the inspector: the slider, or the anchor
 /// behind a SwiftUI control. SwiftUI's own focus doesn't reach controls in
 /// the inspector column, so keyboard focus is AppKit's, and Tab steps

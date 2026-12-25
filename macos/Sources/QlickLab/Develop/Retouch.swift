@@ -142,7 +142,6 @@ struct LabMask: Codable, Equatable, Sendable {
         eraseRadii.append(width)
         eraseAt.append(strokes.count)
     }
-    var erasePoints: [[CGPoint]] { erase.map { $0.map { CGPoint(x: $0[0], y: $0[1]) } } }
 
     /// "Burn ½ stop", "Dodge 1⅓ stops", "Grade +1".
     var words: String {
@@ -1646,7 +1645,6 @@ enum MaskTint: String, CaseIterable, Sendable, Identifiable {
 
     /// ⌃⌥-drag with a brush: across its size, up and down its feather; the ring stays where the press was.
     @ObservationIgnored private var sizing: (size: Double, feather: Double)?
-    var sizingBrush: Bool { sizing != nil }
     func sizeDragBegan() -> Bool {
         guard brushHeld, drag == nil else { return false }
         // What changes in the photograph's edits (a chosen brushed mask's feather, a chosen spot's size) is one undo step.

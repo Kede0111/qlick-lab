@@ -59,10 +59,6 @@ struct FrameFacts: Equatable, Sendable {
         date.map { $0.formatted(.dateTime.day().month(.abbreviated).year().hour().minute().locale(Locale(identifier: "en_GB"))) }
     }
 
-    var dayLine: String? {
-        date.map { $0.formatted(.dateTime.day().month(.wide).year().locale(Locale(identifier: "en_GB"))) }
-    }
-
     /// One line under a frame of the detailed sheet.
     var caption: String { [dateLine, exposureLine.isEmpty ? nil : exposureLine].compactMap { $0 }.joined(separator: "  ·  ") }
 

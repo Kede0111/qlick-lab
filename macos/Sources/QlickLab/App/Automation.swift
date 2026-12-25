@@ -885,7 +885,6 @@ import AppKit
         case "autoexposure": model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets)
         case "asshot": model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets)
         case "developgroups": DevelopGroup.saved = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
-        case "renamepreset": model.renamingPreset = model.presets.first { $0.name == rest }?.url
         case "selectall": model.selectAll()
         // type <text>, or type ⏎ / ⎋: keys through the event queue, as typed.
         case "type": type(rest)
@@ -979,7 +978,7 @@ import AppKit
                 + "current=\(model.selection.current?.lastPathComponent ?? "-") order=\(lab.frames.map { $0.url.lastPathComponent }.joined(separator: ",")) sort=\(lab.sort.key.rawValue) stacks=\(lab.projects.stacks.map { "\($0.frames.count)\($0.open ? "o" : "c")" }.joined(separator: ",")) advance=\(model.advanceAfterRating) mode=\(model.mode) ready=\(model.ready) preview=\(model.previewCurrent) "
                 + "status=[\(model.status)] film=\(model.film) panes=\(lab.compareModel.panes.count) images=\(lab.compareModel.images.values.map { "\($0.width)x\($0.height)" }.joined(separator: ",")) undo=\(window?.undoManager?.canUndo ?? false) "
                 + "printtone=\(model.value(PrintTone.mode).string)/contrast:\(model.value(PrintTone.contrast).double)/stops:\(String(format: "%.2f", PrintTone.stops(ofMultiplier: model.value(PrintTone.printExposure).double)))/brightness:\(model.value(PrintTone.brightness).double)/auto:\(model.canAutoPrint ? "on" : "off")\(model.printMeterAsked == nil ? "" : "+metering") "
-                + "presets=[\(model.presets.map(\.name).joined(separator: "|"))] wb=\(model.value("io.raw_white_balance.mode").string)/\(Int(model.value("io.raw_white_balance.temperature").double))/\(model.value("io.raw_white_balance.tint").double) match=\(model.state.brightnessMatch?.ev.map { String(format: "%.2f", $0) } ?? (model.state.brightnessMatch == nil ? "off" : "pending")) renaming=\(model.renamingPreset?.lastPathComponent ?? "-") pane=\(model.inspectorPane) responder=\(window.map { w in (w.firstResponder as? NSTextView).flatMap { $0.delegate as? NSTextField }.map { "field:\($0.stringValue.replacingOccurrences(of: " ", with: "_")):hidden=\($0.isHiddenOrHasHiddenAncestor)" } ?? String(describing: w.firstResponder.map { Swift.type(of: $0) }) } ?? "-")\n"
+                + "presets=[\(model.presets.map(\.name).joined(separator: "|"))] wb=\(model.value("io.raw_white_balance.mode").string)/\(Int(model.value("io.raw_white_balance.temperature").double))/\(model.value("io.raw_white_balance.tint").double) match=\(model.state.brightnessMatch?.ev.map { String(format: "%.2f", $0) } ?? (model.state.brightnessMatch == nil ? "off" : "pending")) pane=\(model.inspectorPane) responder=\(window.map { w in (w.firstResponder as? NSTextView).flatMap { $0.delegate as? NSTextField }.map { "field:\($0.stringValue.replacingOccurrences(of: " ", with: "_")):hidden=\($0.isHiddenOrHasHiddenAncestor)" } ?? String(describing: w.firstResponder.map { Swift.type(of: $0) }) } ?? "-")\n"
             try? text.write(toFile: rest, atomically: true, encoding: .utf8)
         case "quit": NSApp.terminate(nil)
         default: note("unknown command: \(line)")

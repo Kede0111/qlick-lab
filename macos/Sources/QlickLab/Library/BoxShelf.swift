@@ -155,11 +155,6 @@ extension ProjectStore {
         }
     }
 
-    /// Whether a Box holds anything at all: photographs, Boxes or Rolls.
-    func holdsAnything(_ id: UUID) -> Bool {
-        guard let box = box(id) else { return false }
-        return !box.frames.isEmpty || !box.boxes.isEmpty || !box.rolls.isEmpty
-    }
 }
 
 /// The shelf of the Box open on the sheet: what's on it and what it says.

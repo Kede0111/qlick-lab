@@ -163,7 +163,6 @@ struct PreviewCanvas: NSViewRepresentable {
         get { UserDefaults.standard.string(forKey: "qlick.scrollZoom").flatMap(ScrollZoom.init) ?? .always }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "qlick.scrollZoom") }
     }
-    static var wheelZooms: Bool { scrollZoom != .option }
 
     /// The zoom's steps, in screen pixels per photograph pixel, from an eighth to 16 to 1.
     static let steps: [CGFloat] = [0.125, 0.25, 1.0 / 3, 0.5, 2.0 / 3, 1, 2, 3, 4, 8, 16]

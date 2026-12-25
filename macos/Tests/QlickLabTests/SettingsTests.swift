@@ -36,7 +36,7 @@ import XCTest
         window.contentView?.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         let upkeep = window.frame
-        XCTAssertGreaterThan(upkeep.height, Theme.Size.titleBar + Theme.Size.tabRow + 100, "the page has its rows")
+        XCTAssertGreaterThan(upkeep.height, Theme.Size.titleBar + 150, "the page has its rows")
 
         UserDefaults.standard.set(SettingsTab.photographs.rawValue, forKey: "settingsTab")
         RunLoop.main.run(until: Date().addingTimeInterval(0.6))

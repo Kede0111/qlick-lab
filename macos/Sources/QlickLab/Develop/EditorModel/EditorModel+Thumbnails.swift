@@ -515,8 +515,6 @@ extension EditorModel {
                 if raw { decode["preview_colour_space"] = .bool(true) }
                 // The camera preview read meanwhile (~35 ms).
                 let prepared = raw ? Task.detached(priority: .utility) { CameraBrightnessReference.Prepared(from: photo) } : nil
-                // Solved on a reduced read: not kept for Develop, which solves on the whole photograph.
-                let cacheKey: String? = nil
                 let (_, decoded) = try await engine.request(decode)
                 let size = ThumbnailReply(decoded).sourceSize
                 guard await waitForThumbnailTurn() else { return false }
@@ -526,12 +524,8 @@ extension EditorModel {
                                                                     request: matchSolveState(state), reference: reference,
                                                                     declared: raw ? ThumbnailReply(decoded).previewColourSpace : nil, prepared: prepared),
                    let matched = Self.matching(state, ev: solved.exposure, limited: solved.limited, inputs: matchInputs(state)) {
-                    // Solved on the whole decode (a stored match), so opening
-                    // the photograph would solve the same: kept for it.
-                    // The reduced decode's can differ by 0.01 EV and isn't.
-                    if let cacheKey, cacheKey == matchCacheKey(photo, request: matchSolveState(state), paths: paths) {
-                        matchCache.store(cacheKey, ev: solved.exposure, limited: solved.limited)
-                    }
+                    // Solved on a reduced read, which can differ by 0.01 EV: not kept for Develop, which solves on
+                    // the whole photograph.
                     state = matched
                     if let storeMatch { finalLook = storeMatch(state) ?? look }
                 }

@@ -36,8 +36,6 @@ enum Theme {
 
     /// Text selection: the pencil at 0.32, never system blue (§4.9).
     static let selection = accent.opacity(0.32)
-    /// Outside the crop box the photograph darkens with this (§4.10).
-    static let cropShade = Color(.sRGB, red: 6 / 255, green: 6 / 255, blue: 7 / 255, opacity: 0.6)
     /// Disabled controls fade to this opacity (§2.1: 0.35–0.38).
     static let disabledOpacity = 0.36
     /// Strip frames other than the current one (§4.4).
@@ -90,13 +88,7 @@ enum Theme {
         static let tray: CGFloat = strip + statusLine
         static let gridGap: CGFloat = 6
         static let gridThumbnail: CGFloat = 176
-        /// Space round the photograph: the caption above, two label rows below, always.
-        static let stageHorizontal: CGFloat = 48
-        static let stageTop: CGFloat = 54
-        static let stageBottom: CGFloat = 68
-        static let smallestWindow = CGSize(width: 980, height: 560)
         static let sectionHead: CGFloat = 34
-        static let tabRow: CGFloat = 50
         static let paneHeader: CGFloat = 42
         static let moduleRow: CGFloat = 37
         /// The keyboard focus box: 1.5 pt `paper`, 5 pt outside, radius 3 (§4.13).

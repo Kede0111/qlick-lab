@@ -288,49 +288,6 @@ private struct PasteItem: View {
     }
 }
 
-/// A section's heading in the sidebar, with its + button.
-struct SidebarHeading: View {
-    let title: String
-    let help: String
-    let add: () -> Void
-
-    var body: some View {
-        HStack {
-            CapsLabel(title)
-            Spacer()
-            Button(action: add) {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim).frame(width: 22, height: 22).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .help(help)
-        }
-        .padding(.leading, 10).padding(.trailing, 2)
-        .padding(.top, 10).padding(.bottom, 4)
-    }
-}
-
-/// A section's heading whose + opens a menu.
-struct SidebarMenuHeading<Items: View>: View {
-    let title: String
-    let help: String
-    @ViewBuilder let items: () -> Items
-
-    var body: some View {
-        HStack {
-            CapsLabel(title)
-            Spacer()
-            Menu { items() } label: {
-                Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.dim)
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-            .frame(width: 22, height: 22)
-            .help(help)
-        }
-        .padding(.leading, 10).padding(.trailing, 2)
-        .padding(.top, 10).padding(.bottom, 4)
-    }
-}
-
 /// The sidebar's fixed entries, above the Archives: All Photographs, Last Import, Picks and By Date (years, months,
 /// days). Each opens on the contact sheet; drawn from the catalogue's index.
 struct FindingSection: View {

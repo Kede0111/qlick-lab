@@ -44,10 +44,6 @@ extension View {
         modifier(GlassSurface(shape: shape, interactive: interactive))
     }
 
-    /// Groups neighbouring glass shapes so they blend as one material (macOS 26+).
-    @ViewBuilder func glassGroup(spacing: CGFloat = 8) -> some View {
-        if #available(macOS 26.0, *) { GlassEffectContainer(spacing: spacing) { self } } else { self }
-    }
 }
 
 /// The one red button of a screen: its main action.

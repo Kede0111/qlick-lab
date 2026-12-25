@@ -175,8 +175,6 @@ struct StockEntry {
     /// Settings › Keep paper when changing film; a missing value means off.
     /// Here because the film tiles follow it too.
     var keepPaper: Bool { didSet { defaults.set(keepPaper, forKey: Self.keepPaperKey) } }
-    /// Starred for new users; once they change the list, theirs is kept, even when empty.
-    static let defaultFavoriteFilms = LabShelf.firstFavouriteFilms
     /// The favourites are the Lab's shelf's (`LabShelf`), one system for every view.
     @ObservationIgnored let shelf: LabShelf
     /// Starred stock ids, in the order starred. Ids the catalog no longer

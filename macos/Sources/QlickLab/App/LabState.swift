@@ -409,8 +409,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored let sheetPictures = SheetPictures()
 
     @ObservationIgnored private var seenMode = LibraryMode.photo
-    /// The sheet is wanted for a folder whose first photograph is still opening.
-    @ObservationIgnored private var sheetPending = false
 
     init(model: EditorModel) {
         self.model = model
@@ -713,9 +711,6 @@ struct SheetOptions: Codable, Equatable, Sendable {
         placeIndex = index
         placesChanged += 1
     }
-
-    /// The Archive shown whole, all its Folders on one sheet.
-    var wholeProject: LabProject? { projects.project(viewFolder: model.library.directory) }
 
     /// Removes an Archive from the catalogue, once asked. Its photographs leave the catalogue and its Boxes; the files
     /// and their sidecars stay where they are. Its contact sheet closes and the import

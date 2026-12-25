@@ -433,9 +433,9 @@ struct CanvasArea: View {
     /// The light table (⌥⇧⌘L) works in Develop too: the photograph on white; off, the sheet chosen in Settings.
     private var sheet: ViewerSheet { model.lab.sheet.lightTable ? .paper : chosenSheet }
 
-    /// Above the photograph, for the caption; below it, for the label's two rows (§2.3).
+    /// The room kept above and below the photograph (§2.3).
     nonisolated static let captionBand: CGFloat = 54
-    nonisolated static let labelBand = PrintLabelLayout.band
+    nonisolated static let labelBand: CGFloat = 68
 
     var body: some View {
         ZStack {

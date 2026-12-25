@@ -274,22 +274,7 @@ extension EditorModel {
         }
     }
 
-    /// Escape while naming: keeps the old name, or removes a preset New
-    /// Preset just made.
-    func cancelRename(_ preset: PresetFile) {
-        renamingPreset = nil
-        guard preset.url == unnamedPreset else { return }
-        unnamedPreset = nil
-        forgetApplied(preset.url)
-        Task {
-            do { try await presetLibrary.delete(preset); shelf.forget(recipe: preset.shelfID) } catch { report(error) }
-            await refreshPresets()
-        }
-    }
-
     func renamePreset(_ preset: PresetFile, to name: String) {
-        renamingPreset = nil
-        if preset.url == unnamedPreset { unnamedPreset = nil }
         guard name != preset.name else { return }
         Task {
             do {

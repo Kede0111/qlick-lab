@@ -3,9 +3,7 @@ import ImageIO
 import XCTest
 @testable import QlickLab
 
-/// The caption over the photograph and the label under it (IMPLEMENTATION.md
-/// §4.1, §4.2): the camera's facts as written, the label's one-or-two-rows
-/// rule, and the room the canvas keeps for them.
+/// The caption over the photograph (IMPLEMENTATION.md §4.1): the camera's facts as written, and the room the canvas keeps for them.
 @MainActor final class CaptionLabelTests: XCTestCase {
     // MARK: Caption
 
@@ -62,47 +60,6 @@ import XCTest
         let facts = try XCTUnwrap(PhotoFacts.read(url))
         XCTAssertEqual(facts.items, ["Fujifilm X100V", "ISO 400", "1/250"])
         XCTAssertNil(PhotoFacts.read(directory.appendingPathComponent("missing.jpg")))
-    }
-
-    // MARK: Label
-
-    func testLabelWrapsWhenTheNamesDontFitUnderThePhotograph() throws {
-        let directory = try XCTUnwrap(Theme.Fonts.directory())
-        XCTAssertTrue(Theme.Fonts.load(in: directory))
-        let kind = PrintLabelLayout.kind(scanning: false)
-        let gold = "Kodak Gold 200", endura = "Kodak Professional Portra Endura"
-        let pair = PrintLabelLayout.filmWidth(gold) + PrintLabelLayout.gap + PrintLabelLayout.paperWidth(endura, kind: kind)
-        XCTAssertTrue(PrintLabelLayout.fitsOneRow(film: gold, paper: endura, kind: kind, width: 760), "\(pair) pt")
-        XCTAssertFalse(PrintLabelLayout.fitsOneRow(film: gold, paper: endura, kind: kind, width: pair - 1))
-        XCTAssertTrue(PrintLabelLayout.fitsOneRow(film: gold, paper: endura, kind: kind, width: pair))
-
-        // The longest real pair (the spec estimated about 1060 pt from the
-        // mockup; it measures about 860 here). At 980 × 560 the canvas is 640
-        // wide, so it takes two rows, and each row fits inside the canvas's margins.
-        let doubleX = "Kodak Double-X Negative Film 5222", grade2 = "Ilford Multigrade RC Deluxe Grade 2 (experimental)"
-        let longest = PrintLabelLayout.filmWidth(doubleX) + PrintLabelLayout.gap + PrintLabelLayout.paperWidth(grade2, kind: kind)
-        XCTAssertGreaterThan(longest, 800)
-        let canvas: CGFloat = 980 - Theme.Size.inspectorSmallest
-        let photo = canvas - ImageScrollView.fitInset * 2
-        XCTAssertFalse(PrintLabelLayout.fitsOneRow(film: doubleX, paper: grade2, kind: kind, width: photo))
-        XCTAssertLessThan(PrintLabelLayout.filmWidth(doubleX), photo, "The film's row fits under the photograph")
-        XCTAssertLessThan(PrintLabelLayout.paperWidth(grade2, kind: kind), canvas - ImageScrollView.fitInset * 2, "So does the paper's, uncut")
-
-        // Scanning swaps "printed on" for the longer reason.
-        let scanning = PrintLabelLayout.kind(scanning: true)
-        XCTAssertEqual(scanning, "not printed — scanning the film")
-        XCTAssertGreaterThan(PrintLabelLayout.paperWidth(endura, kind: scanning), PrintLabelLayout.paperWidth(endura, kind: kind))
-    }
-
-    func testTheBandUnderThePhotographHoldsTwoRows() throws {
-        let directory = try XCTUnwrap(Theme.Fonts.directory())
-        XCTAssertTrue(Theme.Fonts.load(in: directory))
-        // Padding 8, the film's line (24 × 1.22 + 3) and the paper's (17.5 × 1.12 + 5).
-        let film = CTFontGetAscent(Theme.serifFont(24, weight: 600)) + CTFontGetDescent(Theme.serifFont(24, weight: 600))
-        let paper = CTFontGetAscent(Theme.serifFont(17.5)) + CTFontGetDescent(Theme.serifFont(17.5))
-        XCTAssertLessThanOrEqual(8 + film + 5 + paper + 5, PrintLabelLayout.band)
-        XCTAssertEqual(CanvasArea.captionBand, 54)
-        XCTAssertEqual(CanvasArea.labelBand, 68)
     }
 
     // MARK: The canvas keeps room for them

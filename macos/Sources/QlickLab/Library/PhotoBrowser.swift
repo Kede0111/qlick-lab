@@ -80,7 +80,6 @@ enum PhotoFolder {
         get { listsLock.lock(); defer { listsLock.unlock() }; return excludedPaths }
         set { listsLock.lock(); defer { listsLock.unlock() }; excludedPaths = newValue }
     }
-    static func isExcluded(_ photo: URL) -> Bool { excluded.contains(photo.photoFile.labStandardized.path) }
 
     /// A photograph's key for its sidecar in a listing: its path.
     static func sidecarKey(_ photo: URL) -> String { photo.path }

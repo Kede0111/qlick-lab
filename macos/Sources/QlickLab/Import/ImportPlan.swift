@@ -574,7 +574,6 @@ struct ImportPlan: Equatable, Sendable {
     /// What is copied: not the duplicates.
     var toCopy: [PlannedFrame] { frames.filter { $0.status == .new } }
     var bytes: Int { toCopy.reduce(0) { $0 + $1.bytes } }
-    var fileCount: Int { toCopy.reduce(0) { $0 + $1.files.count } }
     var duplicates: Int { frames.count - toCopy.count }
     /// Checked, and already there: the same file is at the destination, so it isn't copied again. With its folder.
     var present: [URL: String] {

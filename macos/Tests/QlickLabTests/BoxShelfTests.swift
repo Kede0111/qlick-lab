@@ -82,8 +82,6 @@ final class BoxShelfTests: XCTestCase {
         store.addFrames([urls[3]], to: .box(spain.id))
         store.removeFrames([urls[3]], from: .box(spain.id))
         XCTAssertEqual(store.frames(of: .roll(day.id, box: spain.id)).first, urls[3].path)
-        XCTAssertTrue(store.holdsAnything(spain.id))
-        XCTAssertFalse(store.holdsAnything(try XCTUnwrap(store.createBox(named: "Nothing")).id))
     }
 
     @MainActor func testGlyphsDrawInsideTheirSquare() throws {

@@ -273,16 +273,12 @@ import UserNotifications
     /// While the engine checks preset files: their thumbnails wait, so the
     /// order (quick ones first) covers every preset.
     @ObservationIgnored var checkingPresets = 0
-    /// The preset whose name is being edited in the list.
-    var renamingPreset: URL?
     /// The preset applied last to each photograph this session, which the
     /// Presets pane rings (§4.12). By the photograph's item, so a duplicate
     /// has its own.
     var appliedPresets: [URL: URL] = [:]
     /// The preset applied last to the photograph on screen.
     var appliedPreset: URL? { sourceItem.flatMap { appliedPresets[$0] } }
-    /// A preset New Preset just made: Escape while naming it removes it.
-    @ObservationIgnored var unnamedPreset: URL?
     var zoomCommand = UUID()
     var fitImage = true
     /// The canvas's zoom, in screen pixels per photograph pixel, for the toolbar.
@@ -512,11 +508,6 @@ import UserNotifications
     /// The exported photograph, cropped, before rotation, borders and export
     /// reductions; zero until the source's size is known.
     var photographSize: CGSize { crop.size(of: projectedWorkingSize) }
-    /// The current edit asks for more working pixels than the helper develops.
-    var imageSizeError: String? {
-        let working = projectedWorkingSize
-        return ImageSize.exceedsLimit(working: working, source: sourceSize) ? ImageSize.limitMessage(working: working) : nil
-    }
     /// The developed photograph as shown, uncropped, after rotation.
     var shownImageSize: CGSize { imageRotation % 2 != 0 ? CGSize(width: imageSize.height, height: imageSize.width) : imageSize }
     /// A slider is being dragged; its edits share one undo step.

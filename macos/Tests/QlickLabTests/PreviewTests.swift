@@ -250,9 +250,9 @@ final class PreviewTests: XCTestCase {
     @MainActor func testNewUsersStartWithDefaultFavoritesAndKeepTheirOwnList() {
         let suite = TestDefaults.name("qlick-favorites-default"), defaults = UserDefaults(suiteName: suite)!
         defer { TestDefaults.remove(suite) }
-        XCTAssertEqual(Previews(defaults: defaults).favoriteFilms, Previews.defaultFavoriteFilms)
+        XCTAssertEqual(Previews(defaults: defaults).favoriteFilms, LabShelf.firstFavouriteFilms)
         XCTAssertEqual(Previews(defaults: defaults).favoritePapers, [])
-        for id in Previews.defaultFavoriteFilms { Previews(defaults: defaults).toggleFavorite(id, paper: false) }
+        for id in LabShelf.firstFavouriteFilms { Previews(defaults: defaults).toggleFavorite(id, paper: false) }
         XCTAssertEqual(Previews(defaults: defaults).favoriteFilms, [])
     }
 
