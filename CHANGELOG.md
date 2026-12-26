@@ -26,6 +26,9 @@
   click on Histogram, opens them), and the bars close up instead of being cut, in every room.
 - **Import in three blocks**, From, To and With, what is rarely changed folded with its value in sight. The foot counts what is
   really taken and says why the rest stays behind; a checked photograph already in the destination is marked "Already there".
+- **An import you can watch**: in the Film Lab, each photograph comes up on the film as a negative, then as a print on the
+  contact sheet, one after the other. The copying goes at full speed and doesn't wait for it: once it's over, the bar says so
+  and opens the contact sheet, while the film goes on.
 - **Two film designs in the contact sheet**: Realistic, with the maker's print and true perforations, or Normal, black and
   plain as before. The film button chooses; Print has the same choice.
 - **Print exposure in one place**: always first in Tone, in stops. The curve's middle handle and Enlarger's row set the

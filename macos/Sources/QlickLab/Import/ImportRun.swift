@@ -14,6 +14,7 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
     /// Add in Place: nothing is copied, each photograph is taken in where it lies.
     let adding: Bool
     let started = Date()
+    private var ended: Date?
     private(set) var done = 0
     private(set) var doneBytes = 0
     private(set) var failed = 0
@@ -40,6 +41,9 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
     /// Those whose recipe applies its white balance: Auto WB leaves them alone.
     @ObservationIgnored var recipeBalanced: Set<URL> = []
 
+    /// The film as it passes in the Film Lab, behind the import when that's fast.
+    let pass: FilmPass
+
     @ObservationIgnored private var samples: [(time: Date, bytes: Int)] = []
 
     init(journal: ImportJournal) {
@@ -48,6 +52,8 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         sourceName = journal.sourceName
         order = journal.items.map(\.id)
         adding = false
+        // What an interrupted import had done is developed already.
+        pass = FilmPass(count: journal.items.count, before: journal.items.prefix { $0.settled }.map(\.done))
         // A resumed import starts from what was done.
         for item in journal.items where item.settled {
             done += 1
@@ -66,6 +72,7 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         self.sourceName = sourceName
         order = photos
         adding = true
+        pass = FilmPass(count: photos.count)
     }
 
     /// Add in Place: a photograph is taken in, its marks written beside it (or not, and why).
@@ -83,7 +90,7 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         guard rate > 1, !finished else { return nil }
         return Double(max(totalBytes - doneBytes, 0)) / rate
     }
-    var elapsed: TimeInterval { Date().timeIntervalSince(started) }
+    var elapsed: TimeInterval { (ended ?? Date()).timeIntervalSince(started) }
 
     func state(of id: URL) -> ImportFrameState { states[id] ?? .waiting }
 
@@ -105,7 +112,7 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         if let photo = item.photo, item.done { written[item.id] = photo; note(folder: photo.deletingLastPathComponent()) }
     }
     private func note(folder: URL) { if !folders.contains(folder) { folders.append(folder) } }
-    func finish(stopped: Bool) { finished = true; self.stopped = stopped; currentName = nil; rate = 0 }
+    func finish(stopped: Bool) { ended = Date(); finished = true; self.stopped = stopped; currentName = nil; rate = 0 }
 
     /// "312 / 840 · 22.4 of 60.1 GB · 184 MB/s · 3 min left · 0 errors"
     var figures: String {
@@ -118,6 +125,12 @@ enum ImportFrameState: Sendable { case waiting, copying, verified, failed }
         }
         parts.append(failed == 1 ? "1 error" : "\(failed) errors")
         return parts.joined(separator: " · ")
+    }
+
+    /// "36 photographs copied and checked in 4 s"
+    func account(checked: Bool) -> String {
+        let good = adding ? done : done - failed
+        return "\(good) \(good == 1 ? "photograph" : "photographs") \(adding ? "added" : checked ? "copied and checked" : "copied") in \(Self.duration(elapsed))"
     }
 
     nonisolated static func duration(_ seconds: TimeInterval) -> String {
