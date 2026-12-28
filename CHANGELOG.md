@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.6 — annotations, test strip, a lighter screen
 
 - **Highlights and Shadows** act by regions of the scene instead of pixel by pixel: the texture keeps its contrast
   and no halo forms along an edge. Photographs already developed with these sliders change a little.
@@ -35,7 +35,6 @@
   same value, in the same stops.
 - **Test strip**: a button in Develop's toolbar prints the photograph in bands, each with more of the enlarger's time than
   the one before, a stop, a half or a quarter apart. A click on the right band sets Print exposure.
-
 - **Annotate** (⌥⌘9), a tool of Develop and of the contact sheet: draw with the mouse or a pen on the photograph open,
   or on the strips themselves. A drawing made on one shows on the other. Pencil, brush and eraser in red, white or black;
   words written in wax capitals; and elements drawn by hand: 14 arrows, lines, rectangles, rings, crosses, blocks,
@@ -45,6 +44,11 @@
   another. View › Annotations, or the toolbar's button in Develop, hides the drawings; they never change a pick, a
   reject or a star.
   Print leaves it out unless Add annotations is on.
+- **Stocks and recipes** show their film's cartridge, and the paper or print film it's printed on.
+- **Imports onto exFAT disks and some shares** work again: every copy onto them failed. Nothing is ever written over.
+- **A film loaded on several photographs**: slides come out positive instead of inverted.
+- **Thumbnails** show at once on coming back to the contact sheet, and **As Shot** shows the camera's own balance, as
+  the export has it (#29).
 
 ## 0.2.5 — dodge and burn, spotting
 
