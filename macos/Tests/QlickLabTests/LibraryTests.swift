@@ -870,6 +870,75 @@ final class LibraryFormatTests: XCTestCase {
         XCTAssertNil(try variants(a).first?.edits)
     }
 
+    /// Photographs already here declared a lab's scans, several at once: a film, a recipe's edits pasted and Reset
+    /// Edits leave them scans; the engine develops nothing on them; back to None they are as they were.
+    func testPhotographsAreDeclaredScansAndStayScans() async throws {
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let a = try fixture(in: dir, "a.png"), b = try fixture(in: dir, "b.png"), c = try fixture(in: dir, "c.png")
+        try write(#"{"qlick": 1, "defaultsVersion": 1, "variants": [{"id": "b1", "rating": 2, "edits": {"film": "kodak_gold_200", "paper": "kodak_portra_endura", "params": {"prep": {"lift": 5}}}}]}"#, sidecarOf: b)
+        let store = SidecarStore()
+        let model = try await model(store: store)
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+        func step(_ body: () -> Void) { undo.beginUndoGrouping(); body(); undo.endUndoGrouping() }
+        func edits(_ photo: URL) throws -> JSONValue? { try store.read(photo: photo)?.variants.first?.edits }
+        func scan(_ photo: URL) -> ScanKind { model.library.summary(for: photo).scan }
+        model.open(a)
+        let watching = Task { await model.library.watch(dir) }
+        defer { watching.cancel() }
+        try await waitUntil { model.library.summariesLoaded && model.library.files.count == 3 && model.previewCurrent }
+
+        // The open one alone, then the two others together.
+        step { model.declareScan(.color, of: [a]) }
+        XCTAssertEqual(model.scanKind, .color)
+        XCTAssertFalse(model.printsOnPaper)
+        undo.groupsByEvent = true
+        model.declareScan(.blackAndWhite, of: [b, c])
+        try await waitUntil { scan(b) == .blackAndWhite && scan(c) == .blackAndWhite }
+        await model.flushSidecars()
+        XCTAssertEqual(try edits(a)?["params.reprint.kind"], .string("color"))
+        XCTAssertEqual(try edits(b)?["params.reprint.kind"], .string("black_and_white"))
+        XCTAssertEqual(try edits(b)?["film"], .string("kodak_gold_200"), "its film waits for the day it's changed back")
+        XCTAssertEqual(try store.read(photo: b)?.variants.first?.rating, 2)
+        XCTAssertEqual(scan(a), .color)
+        XCTAssertTrue(model.onlyScans([a, b, c]))
+        XCTAssertNil(model.scanKind(of: [a, b]), "two kinds, no tick")
+
+        // The film of the open one, and a film for the others: nothing.
+        let film = model.film
+        model.chooseFilm("kodak_ektar_100")
+        XCTAssertEqual(model.film, film)
+        XCTAssertEqual(InspectorEdits.count(.develop, model), 0)
+        model.set("reprint.warmth", .number(20))
+        model.set("reprint.curve", PointCurve.value([CGPoint(x: 0, y: 0), CGPoint(x: 0.5, y: 0.6), CGPoint(x: 1, y: 1)]))
+        XCTAssertEqual(InspectorEdits.count(.develop, model), 2)
+        XCTAssertEqual(InspectorEdits.edits(.develop, model).map(\.title), ["Warmth", "Curve"])
+
+        // Its settings pasted on another scan, which stays black and white.
+        model.copyEdits()
+        model.pasteEdits(onto: [c])
+        try await waitUntil { model.labEdits(for: c).state.params["reprint.warmth"] == .number(20) }
+        XCTAssertEqual(model.labEdits(for: c).state.scan, .blackAndWhite)
+
+        // Reset Edits: still a scan, with nothing on it.
+        model.resetEdits(of: [a])
+        XCTAssertEqual(model.scanKind, .color)
+        XCTAssertEqual(InspectorEdits.count(.develop, model), 0)
+        model.resetEdits(of: [c])
+        await model.flushSidecars()
+        try await waitUntil { model.labEdits(for: c).state.params["reprint.warmth"].double == 0 }
+        XCTAssertEqual(model.labEdits(for: c).state.scan, .blackAndWhite)
+
+        // Back to None: b on its film with its edits, c without any.
+        model.declareScan(.off, of: [b, c])
+        try await waitUntil { scan(b) == .off && scan(c) == .off }
+        await model.flushSidecars()
+        XCTAssertEqual(try edits(b)?["film"], .string("kodak_gold_200"))
+        XCTAssertEqual(try edits(b)?["params.prep.lift"], .number(5))
+        XCTAssertEqual(try edits(b)?["params.reprint"], .null, "nothing of a scan's is written on a photograph")
+        XCTAssertFalse(model.library.summary(for: c).edited)
+    }
+
     /// Edits copied from a photograph without any paste none: a photograph
     /// without edits stays so, and one whose edits were all in what's
     /// pasted loses them, as Reset Edits would. Its crop, never pasted by

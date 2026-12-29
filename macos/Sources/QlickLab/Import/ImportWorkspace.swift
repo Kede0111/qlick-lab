@@ -425,6 +425,10 @@ private struct ImportGrid: View {
                 session.click(frame.id, command: flags.contains(.command), shift: flags.contains(.shift))
             }
             .simultaneousGesture(TapGesture(count: 2).onEnded { session.view = .loupe })
+            .contextMenu {
+                let ids = session.checkTargets(clicked: frame.id).filter(ScanKind.suits)
+                if !ids.isEmpty { Menu("Treat As" + (ids.count > 1 ? " (\(ids.count) frames)" : "")) { TreatAsItems(session: session, ids: ids) } }
+            }
     }
 }
 
@@ -573,6 +577,11 @@ struct ImportCell: View {
                         .background(Capsule().fill(Color.black.opacity(0.62))).padding(5)
                         .frame(maxWidth: side * 0.7, alignment: .trailing)
                         .help("Developed with the recipe “\(recipe)” once it’s imported")
+                } else if let scan = marks.scan {
+                    Text(scan.title).font(.system(size: 9.5, weight: .medium)).lineLimit(1)
+                        .foregroundStyle(Theme.paper).padding(.horizontal, 6).frame(height: 17)
+                        .background(Capsule().fill(Color.black.opacity(0.62))).padding(5)
+                        .help("Finished by a lab: retouched only, never developed. Right-click to change it.")
                 } else if let development {
                     Label(development.recipe ?? development.name ?? "QLab", systemImage: development.recipe == nil ? "iphone" : "flask")
                         .font(.system(size: 9.5, weight: .medium)).labelStyle(.titleAndIcon).lineLimit(1)

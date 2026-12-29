@@ -205,6 +205,72 @@ struct CartridgeArt: View {
     }
 }
 
+/// The lab's scanner, for a photograph it has already scanned: the tall rounded head of a minilab's scanner, its green
+/// front in a cream shell, over the dark carrier a strip of negative runs through.
+struct ScannerArt: View {
+    let height: CGFloat
+
+    static func width(_ height: CGFloat) -> CGFloat { height * 0.98 }
+
+    var body: some View {
+        Canvas { context, size in
+            let h = size.height, w = size.width
+            func r(_ x: CGFloat, _ y: CGFloat, _ width: CGFloat, _ height: CGFloat) -> CGRect { CGRect(x: x * w, y: y * h, width: width * w, height: height * h) }
+            func across(_ rect: CGRect, _ colors: [Color]) -> GraphicsContext.Shading {
+                .linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: rect.minX, y: 0), endPoint: CGPoint(x: rect.maxX, y: 0))
+            }
+            func down(_ rect: CGRect, _ colors: [Color]) -> GraphicsContext.Shading {
+                .linearGradient(Gradient(colors: colors), startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: rect.maxY))
+            }
+            var shadow = context
+            shadow.addFilter(.blur(radius: h * 0.03))
+            shadow.fill(Path(ellipseIn: r(0.03, 0.94, 0.94, 0.06)), with: .color(.black.opacity(0.8)))
+
+            // The head, narrower at its top: the shell, then the front.
+            func head(_ inset: CGFloat, _ top: CGFloat, _ bottom: CGFloat) -> Path {
+                Path { p in
+                    let left = (0.2 + inset) * w, right = (0.8 - inset) * w, lean = 0.035 * w, y0 = top * h, y1 = bottom * h, round = (0.12 - inset * 0.5) * w
+                    p.move(to: CGPoint(x: left, y: y1))
+                    p.addLine(to: CGPoint(x: left + lean, y: y0 + round))
+                    p.addQuadCurve(to: CGPoint(x: left + lean + round, y: y0), control: CGPoint(x: left + lean, y: y0))
+                    p.addLine(to: CGPoint(x: right - lean - round, y: y0))
+                    p.addQuadCurve(to: CGPoint(x: right - lean, y: y0 + round), control: CGPoint(x: right - lean, y: y0))
+                    p.addLine(to: CGPoint(x: right, y: y1))
+                    p.closeSubpath()
+                }
+            }
+            let shell = r(0.2, 0, 0.6, 0.72)
+            context.fill(head(0, 0.01, 0.72), with: across(shell, [Color(white: 0.5), Color(red: 0.9, green: 0.89, blue: 0.85), Color(red: 0.8, green: 0.79, blue: 0.75), Color(white: 0.42)]))
+            let front = r(0.29, 0.05, 0.42, 0.6)
+            context.fill(head(0.09, 0.055, 0.63), with: down(front, [Color(red: 0.42, green: 0.66, blue: 0.61), Color(red: 0.27, green: 0.5, blue: 0.46)]))
+            // The maker's oval, left blank.
+            let badge = Path(ellipseIn: r(0.39, 0.27, 0.22, 0.13))
+            context.fill(badge, with: .color(Color(red: 0.88, green: 0.88, blue: 0.84)))
+            context.stroke(badge, with: .color(.black.opacity(0.25)), lineWidth: 0.5)
+            context.fill(Path(r(0.36, 0.115, 0.28, 0.022)), with: .color(.black.opacity(0.22)))
+            // The lamp's mouth.
+            let mouth = r(0.27, 0.68, 0.46, 0.07)
+            context.fill(Path(roundedRect: mouth, cornerRadius: h * 0.012), with: .color(Color(white: 0.1)))
+
+            // The negative, in the carrier and out of it on both sides, orange as its base is.
+            let film = r(0, 0.775, 1, 0.075)
+            context.fill(Path(film), with: across(film, [Color(red: 0.5, green: 0.27, blue: 0.13), Color(red: 0.72, green: 0.42, blue: 0.21), Color(red: 0.5, green: 0.27, blue: 0.13)]))
+            for index in 0..<12 {
+                context.fill(Path(r(0.025 + CGFloat(index) * 0.084, 0.788, 0.03, 0.016)), with: .color(.black.opacity(0.6)))
+            }
+            let carrier = r(0.1, 0.745, 0.8, 0.2)
+            context.fill(Path(roundedRect: carrier, cornerRadius: h * 0.025), with: down(carrier, [Color(white: 0.33), Color(white: 0.17), Color(white: 0.1)]))
+            context.fill(Path(CGRect(x: carrier.minX + 1.5, y: carrier.minY + 0.5, width: carrier.width - 3, height: 0.8)), with: .color(.white.opacity(0.25)))
+            // Its gate, lit from under.
+            let gate = r(0.39, 0.79, 0.22, 0.06)
+            context.fill(Path(roundedRect: gate, cornerRadius: h * 0.008), with: .color(Color(red: 0.95, green: 0.72, blue: 0.45)))
+            context.fill(Path(ellipseIn: r(0.79, 0.875, 0.035, 0.035)), with: .color(Theme.accent))
+        }
+        .frame(width: Self.width(height), height: height)
+        .accessibilityHidden(true)
+    }
+}
+
 /// What the film is printed on, as it comes: a paper's box of sheets, or a print film's can.
 struct PrintStockArt: View {
     let stock: Stock

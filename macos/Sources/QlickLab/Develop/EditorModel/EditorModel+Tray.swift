@@ -16,7 +16,8 @@ extension EditorModel {
     /// Opens the film or paper tray on the current stock, keeping whatever
     /// the other tray was trying.
     func openTray(paper: Bool) {
-        guard previews.enabled, source != nil, !cropping, mode == .photo else { return }
+        // A lab's scan has no film and no paper to try.
+        guard previews.enabled, source != nil, !cropping, mode == .photo, !isScan else { return }
         if let tray {
             if tray.paper == paper { return }
             endTray(keep: true)
@@ -176,7 +177,9 @@ extension EditorModel {
         let values = stockValues(path)
         return values.indices.contains(index) ? values[index] : 0
     }
-    func apply(_ next: EditState, action: String) {
+    /// `declaring`: the change is what the photograph is (`declareScan`); any other leaves a lab's scan one.
+    func apply(_ next: EditState, action: String, declaring: Bool = false) {
+        let next = declaring ? next : next.keepingScan(of: state)
         guard next != state else { return }
         // Any other edit keeps the stock being tried and closes the tray, so
         // the visit stays one undo step before it.

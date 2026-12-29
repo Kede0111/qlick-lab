@@ -56,6 +56,7 @@ extension EditorModel {
         if wantsEdits {
             if hasCatalog, let data = engine?.paths.data, let table = try? SidecarDefaults.load(version: SidecarDefaults.latest, data: data) {
                 var state = recipe ?? labImportState(film: develop?.film)
+                if let scan = develop?.scan { state = plainState.declared(scan, defaults: defaults) }
                 if marks.rotation % 4 != 0 { state.params["io.rotate_cw"] = .number(Double(((marks.rotation % 4) + 4) % 4)) }
                 if recipe != nil {
                     if let balance, Self.rawExtensions.contains(photo.pathExtension.lowercased()) {
@@ -100,8 +101,8 @@ extension EditorModel {
     /// Which of `photos` arrive with edits beside them, read off the main thread a few at a time: on a share each
     /// read is a trip over the network, and thousands of them one after another on the main thread hold the window.
     /// Empty when the import develops nothing itself (nothing to ask).
-    func labArrivedDeveloped(_ photos: [URL], develop: ImportDevelop) async -> [URL: Bool] {
-        guard develop.any, let lookup = sidecarLookup, !photos.isEmpty else { return [:] }
+    func labArrivedDeveloped(_ photos: [URL], develops: Bool) async -> [URL: Bool] {
+        guard develops, let lookup = sidecarLookup, !photos.isEmpty else { return [:] }
         let answers = await ParallelLooks.map(photos) { photo in
             SidecarRestore.read(photo: photo, variant: nil, store: lookup.store, data: lookup.data).edits != nil
         } ?? []
@@ -152,8 +153,11 @@ struct ImportDevelop: Equatable, Sendable {
     var film: String?
     var autoExposure = false
     var autoWhiteBalance = false
+    /// A lab's finished scan: declared one, and nothing else.
+    var scan: ScanKind?
 
-    init(film: String? = nil, autoExposure: Bool = false, autoWhiteBalance: Bool = false) {
+    init(film: String? = nil, autoExposure: Bool = false, autoWhiteBalance: Bool = false, scan: ScanKind? = nil) {
+        self.scan = scan == .off ? nil : scan
         self.film = film; self.autoExposure = autoExposure; self.autoWhiteBalance = autoWhiteBalance
     }
     init(_ options: ImportOptions) {
@@ -161,8 +165,14 @@ struct ImportDevelop: Equatable, Sendable {
     }
 
     /// Anything to develop on a photograph without a recipe.
-    var any: Bool { film != nil || autoExposure || autoWhiteBalance }
+    var any: Bool { film != nil || autoExposure || autoWhiteBalance || scan != nil }
     /// Edits written at once (Auto WB comes after, in the background).
-    var writesEdits: Bool { film != nil || autoExposure }
+    var writesEdits: Bool { film != nil || autoExposure || scan != nil }
+
+    /// What of it goes on `photo`, treated as `scan` says: a lab's scan is declared one, and nothing more; a RAW never is.
+    func on(_ photo: URL, as scan: ScanKind?) -> ImportDevelop {
+        guard let scan, scan != .off, ScanKind.suits(photo) else { return self }
+        return ImportDevelop(scan: scan)
+    }
 }
 

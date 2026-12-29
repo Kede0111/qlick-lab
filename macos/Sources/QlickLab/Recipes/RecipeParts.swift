@@ -12,22 +12,6 @@ enum RecipeParts {
         targets.contains { EditorModel.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
     }
 
-    /// Auto White Balance, Apply Auto Exposure and Exposure as Shot, for the AppKit menus (the contact sheet's,
-    /// Develop's).
-    @MainActor static func autoItems(_ model: EditorModel, targets: [URL], several: String, enabled: Bool) -> [NSMenuItem] {
-        let balance = ClosureMenuItem("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }
-        balance.toolTip = autoWhiteBalanceHelp
-        let exposure = ClosureMenuItem(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }
-        exposure.toolTip = LabExposure.autoHelp
-        let asShot = ClosureMenuItem(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }
-        asShot.toolTip = LabExposure.asShotHelp
-        for (entry, on) in [(balance, enabled && hasRaw(targets)), (exposure, enabled), (asShot, enabled)] where !on {
-            entry.action = nil
-            entry.isEnabled = false
-        }
-        return [balance, exposure, asShot]
-    }
-
     /// The Develop groups a recipe applies, ticked, at the foot of an AppKit Apply Recipe menu.
     @MainActor static func menuItems(_ model: EditorModel) -> [NSMenuItem] {
         var items: [NSMenuItem] = [.separator(), .sectionHeader(title: "Also Apply from Develop")]
@@ -37,20 +21,6 @@ enum RecipeParts {
             items.append(entry)
         }
         return items
-    }
-}
-
-/// The Develop groups a recipe applies, ticked, at the foot of a SwiftUI Apply Recipe menu.
-struct RecipePartsMenu: View {
-    let model: EditorModel
-
-    var body: some View {
-        Divider()
-        Section("Also Apply from Develop") {
-            ForEach(DevelopGroup.allCases, id: \.self) { group in
-                Toggle(group.label, isOn: Binding(get: { model.recipeApplyGroups.contains(group) }, set: { _ in model.toggleRecipeApplyGroup(group) }))
-            }
-        }
     }
 }
 

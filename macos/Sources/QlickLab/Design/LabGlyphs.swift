@@ -35,6 +35,8 @@ enum LabGlyph: String, CaseIterable, Sendable {
     case archive
     /// A Box: the archive box in three quarters, its label on the front.
     case box
+    /// A Box of film already developed: a strip of negatives standing in it.
+    case filmBox
     /// By Date: a calendar.
     case calendar
     /// Picks: the pencil's ring.
@@ -231,6 +233,18 @@ enum LabGlyph: String, CaseIterable, Sendable {
                 p.move(to: g.p(21, 3)); p.addLine(to: g.p(21, 16)); p.addLine(to: g.p(15, 21))
             }
             box(5.5, 12, 7, 3.4, radius: 0.4)
+
+        case .filmBox:
+            line { p in
+                p.move(to: g.p(3, 12)); p.addLine(to: g.p(15.5, 12)); p.addLine(to: g.p(15.5, 21)); p.addLine(to: g.p(3, 21)); p.closeSubpath()
+                p.move(to: g.p(15.5, 12)); p.addLine(to: g.p(21, 7.5)); p.addLine(to: g.p(21, 16.5)); p.addLine(to: g.p(15.5, 21))
+                p.move(to: g.p(3, 12)); p.addLine(to: g.p(6, 9.5))
+            }
+            // The strip, solid, its frames and perforations open.
+            var strip = Path(g.r(6.5, 2, 8.5, 9.2))
+            for y in [2.9, 7.3] { strip.addRect(g.r(8.9, y, 3.7, 3.4)) }
+            for y in stride(from: 2.9, to: 11, by: 2.2) { for x in [7.1, 13.4] { strip.addRect(g.r(x, y, 1, 1.1)) } }
+            context.fill(strip, with: .color(ink), style: FillStyle(eoFill: true))
 
         case .calendar:
             box(3.5, 5, 17, 16, radius: 1.4)

@@ -402,10 +402,11 @@ private struct BoxChip: View {
     @State private var hovered = false
 
     var body: some View {
+        let glyph: LabGlyph = switch holder { case .box(let id): lab.store.holdsDevelopedFilm(id) ? .filmBox : .box; case .roll: .canister }
         let view: LabView = switch holder { case .box(let id): .box(id); case .roll(let id, let box): .roll(id, box: box) }
         Button { lab.open(view) } label: {
             HStack(spacing: 8) {
-                LabGlyphView(glyph: { if case .box = holder { return LabGlyph.box } else { return LabGlyph.canister } }(), size: 15, color: Theme.dim)
+                LabGlyphView(glyph: glyph, size: 15, color: Theme.dim)
                 Text(name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.paper).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
                 Text("\(lab.store.frames(of: holder).count)").font(Theme.value(11.5)).foregroundStyle(Theme.dim)

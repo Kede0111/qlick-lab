@@ -33,7 +33,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
         case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method", "io.as_shot_exposure",
                            EditorModel.headroomPath]
         case .tone: ["prep.highlights", "prep.shadows", "post.whites", "post.blacks", "prep.contrast", "prep.lift", "prep.gain"]
-            + PrintTone.paths
+            + PrintTone.paths + CurvePlace.film
         case .color: ["prep.color_boost", "prep.saturation"] + ColorMixer.properties.map(\.path)
         case .detail: ["prep.midtone_detail"]
         }
@@ -181,6 +181,11 @@ struct RecipeDevelop: Equatable, Sendable {
         default:
             var mixed = false
             let words = group.paths.compactMap { path -> String? in
+                if let place = CurvePlace.allCases.first(where: { $0.paths.contains(path) }) {
+                    // Said once for all its channels.
+                    guard path == PointCurve.all.path(place), place.paths.contains(where: { values[$0].map { $0 != .null && $0 != PointCurve.straight } ?? false }) else { return nil }
+                    return place == .scene ? "Scene curve" : "Print curve"
+                }
                 if case .array(let lanes)? = values[path] {
                     if !mixed, lanes.contains(where: { abs($0.double) >= 0.005 }) { mixed = true; return "Colour mixer" }
                     return nil

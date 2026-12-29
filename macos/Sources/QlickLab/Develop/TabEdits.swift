@@ -31,7 +31,7 @@ struct TabEdit: Identifiable, Equatable {
     static func edits(_ tab: InspectorTab, _ model: EditorModel) -> [TabEdit] {
         switch tab {
         case .develop: developEdits(model)
-        case .emulsion: InspectorSection.allCases.flatMap { emulsionEdits($0, model) } + EffectsTab.edits(model)
+        case .emulsion: model.isScan ? [] : InspectorSection.allCases.flatMap { emulsionEdits($0, model) } + EffectsTab.edits(model)
         case .effects: EffectsTab.edits(model)
         case .output: outputEdits(model)
         }
@@ -41,6 +41,14 @@ struct TabEdit: Identifiable, Equatable {
         var out: [TabEdit] = []
         func path(_ title: String, _ path: String) {
             if model.isModified(path) { out.append(TabEdit(title: title, value: display(model.value(path), path), target: .param(path))) }
+        }
+        if model.isScan {
+            for control in ScanControls.all(model.scanKind) where model.isModified(control.path) {
+                let value = model.value(control.path)
+                if case .number(let v) = value { out.append(TabEdit(title: control.title, value: signed(v), target: .param(control.path))) }
+                else { path(control.title, control.path) }
+            }
+            return out
         }
         if model.isRaw {
             path("White balance", "io.raw_white_balance.mode")
@@ -62,6 +70,9 @@ struct TabEdit: Identifiable, Equatable {
             for (name, base) in ColorMixer.properties {
                 path("\(band) \(name.lowercased())", "\(base).\(index)")
             }
+        }
+        for (place, name) in [(CurvePlace.scene, "Scene"), (.print, "Print")] {
+            for curve in PointCurve.allCases { path(curve == .all ? "\(name) curve" : "\(name) curve · \(curve.name)", curve.path(place)) }
         }
         if model.isRaw {
             if model.lensCorrectionSupported { path("Lens corrections", EditorModel.lensCorrectionPath) }
@@ -176,7 +187,7 @@ struct ResetEditsBar: View {
         // Only what Reset Edits resets: Print's output settings (the export colour space) are not counted, as
         // Reset Edits keeps them.
         let edits = [InspectorTab.develop, .emulsion].map { InspectorEdits.count($0, model) }.reduce(0, +)
-        let edited = model.source != nil && (model.openPhotographEdited || model.appliedPreset != nil)
+        let edited = model.source != nil && (model.openPhotographEdited && model.state.touched || model.appliedPreset != nil)
         HStack(spacing: 10) {
             if edits > 0 {
                 Text(edits == 1 ? "1 edit" : "\(edits) edits").font(Theme.ui(11)).monospacedDigit().foregroundStyle(Theme.dim)

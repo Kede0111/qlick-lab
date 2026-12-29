@@ -622,9 +622,12 @@ private struct RecipeChooser: View {
         let favourites = Set(model.listedPresets.filter(model.lab.isFavourite(recipe:)).map(\.name))
         let presets = model.listedPresets.sorted { (favourites.contains($0.name) ? 0 : 1, $0.name.lowercased()) < (favourites.contains($1.name) ? 0 : 1, $1.name.lowercased()) }
         let inUse = session.recipesInUse
-        let checked = session.includedFrames.count
+        let checked = session.developedFrames.count
         let withRecipe = inUse.values.reduce(0, +)
-        if presets.isEmpty {
+        if !session.finishedFrames.isEmpty { ImportTreatRow(session: session) }
+        if session.onlyScans {
+            EmptyView()
+        } else if presets.isEmpty {
             PanelHint("No recipes yet.")
                 .help("Save a development as a recipe in Recipes, and it can be given to photographs as they’re imported.")
         } else {
@@ -653,6 +656,8 @@ private struct RecipeChooser: View {
         // A recipe that applies its white balance or brightness leaves no room for the auto ones.
         let recipeExposure = allHaveRecipes && model.recipeApplyGroups.contains(.brightness)
         let recipeBalance = allHaveRecipes && model.recipeApplyGroups.contains(.whiteBalance)
+        // A lab's scans take no film and no meter: their rows are away with the recipe's.
+        if !session.onlyScans {
         ImportFilmRow(model: model, session: session, allHaveRecipes: allHaveRecipes)
         HStack(spacing: 14) {
             PanelToggle("Auto Exposure", isOn: Binding(get: { !recipeExposure && session.options.autoExposure == true },
@@ -665,14 +670,15 @@ private struct RecipeChooser: View {
                 .disabled(recipeBalance)
             Spacer(minLength: 0)
         }
+        }
     }
 
     /// One menu, as the film's: the recipe every checked frame is developed with. The frames selected can be given
     /// another one from the same menu, at its end.
     private func recipeRow(presets: [PresetFile], favourites: Set<String>, inUse: [String: Int], checked: Int, withRecipe: Int) -> some View {
         let session = model.lab.importer
-        let all = session.includedFrames.map(\.id)
-        let selection = session.targets
+        let all = session.developedFrames.map(\.id)
+        let selection = session.targets.filter { session.marks(for: $0).scan == nil }
         let one = inUse.count == 1 && withRecipe == checked ? inUse.keys.first : nil
         let text = one ?? (withRecipe == 0 ? "None" : "Mixed")
         return HStack(spacing: 8) {
@@ -703,6 +709,65 @@ private struct RecipeChooser: View {
         ForEach(presets) { preset in
             Button { assign(preset.name) } label: {
                 if favourites.contains(preset.name) { Label(preset.name, systemImage: "star.fill") } else { Text(preset.name) }
+            }
+        }
+    }
+}
+
+/// What the finished pictures of the source are, a TIFF or a JPEG saying nothing of it: photographs to develop on a
+/// film, or a lab's scans, retouched only. The lab sorts them by itself; one menu changes them all, or the selected
+/// frames alone, as the recipe's. When the source holds several kinds, each says how many it has.
+private struct ImportTreatRow: View {
+    let session: ImportSession
+
+    var body: some View {
+        let all = session.finishedFrames.map(\.id)
+        let selection = session.targets.filter(ScanKind.suits)
+        let kind = session.treatment(of: all)
+        HStack(spacing: 8) {
+            Text("Treat as").font(.system(size: 11.5)).foregroundStyle(Theme.dim).lineLimit(1).fixedSize().frame(width: 46, alignment: .leading)
+            Menu {
+                TreatAsItems(session: session, ids: all)
+                if !selection.isEmpty && selection.count < all.count {
+                    Divider()
+                    Menu(selection.count == 1 ? "Only the Selected Frame" : "Only the \(selection.count) Selected Frames") { TreatAsItems(session: session, ids: selection) }
+                }
+            } label: {
+                PanelRowLabel(symbol: "photo", text: kind.map { $0.title + (all.count == 1 ? "" : "s") } ?? "Mixed", placeholder: false, quiet: true)
+            }
+            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+            .help("What the TIFF and JPEG files are. A photograph is developed on film, with every setting. A lab scan is finished already: it’s retouched only.")
+        }
+        let groups = Self.groups(session)
+        if groups.count > 1 {
+            ForEach(groups, id: \.title) { group in
+                HStack(spacing: 6) {
+                    Text(group.title).font(.system(size: 12)).foregroundStyle(Theme.paper).lineLimit(1)
+                    Spacer(minLength: 4)
+                    Text("\(group.does) · \(group.count)").font(Theme.value(11)).foregroundStyle(Theme.dim)
+                }
+                .padding(.leading, 54)
+            }
+        }
+    }
+
+    private static func groups(_ session: ImportSession) -> [(title: String, does: String, count: Int)] {
+        let finished = session.finishedFrames.map { session.marks(for: $0.id).scan ?? .off }
+        let kinds = ScanKind.allCases.map { kind in (title: kind.title + "s", does: kind == .off ? "Film" : "Retouch", count: finished.filter { $0 == kind }.count) }
+        return ([(title: "RAWs", does: "Film", count: session.includedFrames.count - finished.count)] + kinds).filter { $0.count > 0 }
+    }
+}
+
+/// The three answers of Treat As, for `ids`.
+struct TreatAsItems: View {
+    let session: ImportSession
+    let ids: [URL]
+
+    var body: some View {
+        let current = session.treatment(of: ids)
+        ForEach(ScanKind.allCases, id: \.self) { kind in
+            Button { session.treat(ids, as: kind) } label: {
+                if current == kind { Label(kind.choice, systemImage: "checkmark") } else { Text(kind.choice) }
             }
         }
     }

@@ -20,6 +20,8 @@ import SwiftUI
     private let films = NSMenu(title: "Film")
     private let papers = NSMenu(title: "Paper")
     private let recipes = NSMenu(title: "Apply")
+    /// Develop › Treat As: what the photographs selected are.
+    private let scans = NSMenu(title: "Treat As")
     /// The pencil's keys are the photographer's (Réglages › Raccourcis).
     private func applyShortcuts() {
         let keys = model.lab.keys
@@ -166,6 +168,7 @@ import SwiftUI
         command(auto, "White Balance", #selector(autoWhiteBalance), "")
         command(auto, "Exposure", #selector(autoExposure), "")
         command(auto, "Exposure as Shot", #selector(exposureAsShot), "")
+        command(develop, "Apply to Selection…", #selector(applyToSelection), "y", [.command, .shift])
         develop.addItem(.separator())
         // R, as the habit is; ⌘K adds a keyword.
         command(develop, "Crop and Straighten", #selector(crop), "r", [])
@@ -179,6 +182,7 @@ import SwiftUI
         labMenu.addCompareItem(to: develop)
         develop.addItem(.separator())
         command(develop, "New Version", #selector(duplicate), "d")
+        list(develop, "Treat As", scans, #selector(showScans))
         command(develop, "Reset Edits", #selector(resetEdits), "r", [.command, .shift])
 
         let view = submenu("View")
@@ -332,7 +336,9 @@ import SwiftUI
     @objc private func autoWhiteBalance() { model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets) }
     @objc private func autoExposure() { model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets) }
     @objc private func exposureAsShot() { model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets) }
+    @objc private func applyToSelection() { model.chooseApplying(to: model.editTargets) }
     @objc private func showFilms() {}
+    @objc private func showScans() {}
     @objc private func showPapers() {}
     @objc private func showRecipes() {}
     @objc private func spotting() { model.retouch.take(.spotting) }
@@ -424,7 +430,7 @@ import SwiftUI
             // In the grid it opens the current photograph in Image Only.
             let shown = model.mode == .grid ? model.selection.current != nil : photo
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.imageOnly || (shown && !model.cropping))
-        case #selector(newPreset): return model.canChangePresets && model.mode == .photo
+        case #selector(newPreset): return model.canChangePresets && !model.isScan && model.mode == .photo
         case #selector(importPresets): return model.canChangePresets
         case #selector(showPresetsFolder): return true
         case #selector(toggleAllControls):
@@ -437,11 +443,13 @@ import SwiftUI
             // A plain key: never while a word is typed.
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || (model.image != nil && model.mode == .photo))
         case #selector(autoStraighten): return model.image != nil && model.mode == .photo && model.lab.workspace == .develop
-        // The open photograph's film and paper, unless it does without (No film, the film scanned).
-        case #selector(showFilms): return editing && model.canChangeEdits && !model.value(EditorModel.noFilmPath).bool
-        case #selector(showPapers): return editing && model.canChangeEdits && !model.value("io.scan_film").bool
+        case #selector(showScans):
+            return model.canChangeEdits && model.editTargets.contains(where: ScanKind.suits) && Self.takesRatingKeys(NSApp.keyWindow)
+        // The open photograph's film and paper, unless it does without (No film, the film scanned, a lab's scan).
+        case #selector(showFilms): return editing && !model.isScan && model.canChangeEdits && !model.value(EditorModel.noFilmPath).bool
+        case #selector(showPapers): return editing && !model.isScan && model.canChangeEdits && !model.value("io.scan_film").bool
         case #selector(showRecipes):
-            return model.canChangeEdits && model.canChangePresets && !model.listedPresets.isEmpty && !model.editTargets.isEmpty && Self.takesRatingKeys(NSApp.keyWindow)
+            return model.canChangeEdits && model.canChangePresets && !model.listedPresets.isEmpty && !model.editTargets.isEmpty && !model.onlyScans(model.editTargets) && Self.takesRatingKeys(NSApp.keyWindow)
         case #selector(spotting):
             item.state = model.retouch.tool == .spotting ? .on : .off
             return editing && !model.cropping && !model.renderFailed
@@ -467,7 +475,9 @@ import SwiftUI
             default: "White Balance"
             }
             item.title = title + (count > 1 ? " (\(count) frames)" : "")
-            return model.canChangeEdits && count > 0 && Self.takesRatingKeys(NSApp.keyWindow)
+            return model.canChangeEdits && count > 0 && !model.onlyScans(model.editTargets) && Self.takesRatingKeys(NSApp.keyWindow)
+        case #selector(applyToSelection):
+            return model.canChangeEdits && !model.editTargets.isEmpty && model.lab.workspace != .importer && Self.takesRatingKeys(NSApp.keyWindow)
         case #selector(showBoxes), #selector(chooseBox), #selector(newBoxFromSelection):
             return !model.lab.selectionTargets.isEmpty && Self.takesRatingKeys(NSApp.keyWindow)
         case #selector(removeFromBox):
@@ -519,6 +529,10 @@ import SwiftUI
         if menu === boxes || menu === rolls {
             let built = model.lab.addToBoxMenu(for: model.lab.selectionTargets, rolls: menu === rolls)
             for item in built.items { built.removeItem(item); menu.addItem(item) }
+            return
+        }
+        if menu === scans {
+            for item in model.scanMenuItems(for: model.editTargets) { menu.addItem(item) }
             return
         }
         if menu === films || menu === papers { return listStocks(in: menu, paper: menu === papers) }

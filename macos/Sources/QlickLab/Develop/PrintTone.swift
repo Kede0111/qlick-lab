@@ -56,7 +56,7 @@ enum PrintTone {
 
 extension EditorModel {
     /// There is a paper to expose: not a film scanned as it is, nor a lab scanner's print.
-    var printsOnPaper: Bool { !value("io.scan_film").bool && !paperIsScanner }
+    var printsOnPaper: Bool { !isScan && !value("io.scan_film").bool && !paperIsScanner }
 
     /// The print's exposure, in stops from the calibrated time.
     var printStops: Double { PrintTone.stops(ofMultiplier: value(PrintTone.printExposure).double) }

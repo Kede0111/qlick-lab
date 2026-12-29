@@ -59,6 +59,15 @@ const HOLD: f64 = 0.001;
 /// The least slope each place's curve keeps, as a share of the curve's least.
 const RISE: f64 = 0.5;
 
+/// What moves a region by its brightness, both in stops (or in whatever unit the
+/// readings are).
+pub(crate) trait Moves: Sync {
+    /// The change of a region `g` from the middle; it must leave the output rising.
+    fn stops(&self, g: f64) -> f64;
+    /// The least slope of `g + stops(g)` anywhere.
+    fn least_slope(&self) -> f64;
+}
+
 /// The two curves, for one setting of the sliders.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Curve {
@@ -83,9 +92,12 @@ impl Curve {
         })
     }
 
+}
+
+impl Moves for Curve {
     /// The stops added to a region `g` stops from mid grey. Both curves start
     /// at mid grey with no change and no corner.
-    pub(super) fn stops(&self, g: f64) -> f64 {
+    fn stops(&self, g: f64) -> f64 {
         if g > 0.0 {
             let t = g / HIGHLIGHT_SOFTNESS;
             // A soft knee: the slope falls from 1 to 1 − compress.
@@ -101,8 +113,7 @@ impl Curve {
         }
     }
 
-    /// The least slope of `g + stops(g)` anywhere.
-    pub(super) fn least_slope(&self) -> f64 {
+    fn least_slope(&self) -> f64 {
         // Lifted shadows flatten the curve most one softness under grey.
         let shadows = if self.shadows > 0.0 { 1.0 - self.shadows / (std::f64::consts::E * SHADOW_SOFTNESS) } else { 1.0 };
         (1.0 - self.compress).min(shadows)
@@ -127,7 +138,7 @@ pub(super) fn reading(rgb: [f32; 3]) -> f32 {
 }
 
 /// The change in stops at every place and brightness of one frame.
-pub(super) struct Guide {
+pub(crate) struct Guide {
     gw: usize,
     gh: usize,
     per_pixel: f64,
@@ -197,7 +208,7 @@ fn make_rise(values: &mut [(f64, f64)]) {
 
 impl Guide {
     /// The guide of a `w × h` frame from its readings, row by row.
-    pub(super) fn new(readings: &[f32], w: usize, h: usize, curve: Curve) -> Result<Self, String> {
+    pub(crate) fn new(readings: &[f32], w: usize, h: usize, curve: impl Moves) -> Result<Self, String> {
         if w == 0 || h == 0 || readings.len() != w * h {
             return Err("Invalid Highlights and Shadows frame".into());
         }
@@ -263,7 +274,7 @@ impl Guide {
     }
 
     /// The stops to add at pixel (`x`, `y`) whose own reading is `own`.
-    pub(super) fn at(&self, x: usize, y: usize, own: f32) -> f32 {
+    pub(crate) fn at(&self, x: usize, y: usize, own: f32) -> f32 {
         let axis = |i: usize, cells: usize| {
             let c = ((i as f64 + 0.5) * self.per_pixel - 0.5).clamp(0.0, (cells - 1) as f64);
             let lo = c as usize;

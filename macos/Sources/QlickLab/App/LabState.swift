@@ -260,6 +260,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored var lastImportLook: Task<Void, Never>?
     /// The Smart Roll being made or changed in the rule editor.
     var smartRollDraft: SmartRollDraft?
+    /// The photographs Apply's window is open on.
+    var applying: ApplyTargets?
     /// The library's search whose photographs are open on the sheet (`LabView.found`).
     var foundQuery = ""
     /// The library page's search, kept while the lab is open.
@@ -318,7 +320,21 @@ struct SheetOptions: Codable, Equatable, Sendable {
     /// Développement's loupe tool (Z): a click on the photograph zooms to its pixels there.
     var developLoupe = false { didSet { model.canvasScale.loupe = developLoupe; if developLoupe { annotating = false; pickingWhite = false; model.retouch.tool = nil } } }
     /// The white balance eyedropper is out (W): a click on the photograph balances it there.
-    var pickingWhite = false { didSet { model.canvasScale.picking = pickingWhite; if pickingWhite { annotating = false; developLoupe = false; model.retouch.tool = nil } } }
+    var pickingWhite = false {
+        didSet {
+            model.canvasScale.picking = pickingWhite
+            if pickingWhite { annotating = false; developLoupe = false; model.retouch.tool = nil } else { eyedropper = .balance }
+        }
+    }
+    /// What the eyedropper reads: a neutral, or a scan's black or white point.
+    enum Eyedropper { case balance, black, white }
+    private(set) var eyedropper = Eyedropper.balance
+    /// Takes the eyedropper out for `target`, or puts it down when it already was.
+    func pick(_ target: Eyedropper) {
+        if pickingWhite, eyedropper == target { pickingWhite = false; return }
+        eyedropper = target
+        pickingWhite = true
+    }
     /// The photographs' order (`LibrarySort`): a folder's and a list's, and apart from it a Box's or a Roll's, which
     /// is Custom Order (`ManualOrder`) unless another is chosen there.
     var sort: LibrarySort {

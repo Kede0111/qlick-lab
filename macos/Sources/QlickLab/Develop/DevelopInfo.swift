@@ -96,7 +96,6 @@ struct CaptionOptions: Codable, Equatable, Sendable {
     /// The photograph the open menu is about, and where it was clicked (the canvas's document).
     private var item: URL?
     private var point: CGPoint?
-    private var presets: [PresetFile] = []
 
     init(lab: LabState) { self.lab = lab }
 
@@ -115,6 +114,8 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         let summary = model.library.summary(for: item)
         let editing = model.canChangeEdits
         let developed = model.image != nil
+        // A lab's scan has been developed already: no film, no recipe, no meter for it.
+        let film = !model.isScan
 
         // The root keeps what's reached for at the enlarger; the rest waits one step in, each in its own drawer.
         // The viewing: the zoom about the place clicked, the information and the caption.
@@ -136,41 +137,19 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         add(menu, "Before / After", #selector(beforeAfter), key: "y", modifiers: [], on: model.holdingOriginal, enabled: model.canShowOriginal)
         let compare = submenu(menu, "Compare")
         add(compare, "Before and After, Side by Side", #selector(compareBeforeAfter))
-        add(compare, "Films on This Photograph", #selector(compareFilms))
-        add(compare, "Recipes on This Photograph", #selector(compareRecipes))
+        add(compare, "Films on This Photograph", #selector(compareFilms), enabled: film)
+        add(compare, "Recipes on This Photograph", #selector(compareRecipes), enabled: film)
         let versions = add(compare, "Versions", #selector(compareVersions))
         versions.isEnabled = !(model.library.duplicates[item.photoFile] ?? []).isEmpty
         menu.addItem(.separator())
 
-        // The edits: copy, paste, a recipe and the reset at hand; the rest in More Edits.
+        // The edits: copy, paste, all that can be applied in its own window, and the reset.
         add(menu, "Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: editing)
+        add(menu, "Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: editing)
         add(menu, "Paste Edits", #selector(pasteEdits), key: "v", modifiers: [.command, .shift], enabled: editing && model.copiedEdits != nil)
-        presets = model.listedPresets
-        func recipes(_ title: String, _ action: Selector, in parent: NSMenu) {
-            let list = NSMenu()
-            for (index, preset) in presets.enumerated() { add(list, preset.name, action).tag = index }
-            for entry in RecipeParts.menuItems(model) { list.addItem(entry) }
-            let applying = parent.addItem(withTitle: title, action: nil, keyEquivalent: "")
-            if editing, model.canChangePresets, !presets.isEmpty { applying.submenu = list } else { applying.isEnabled = false }
-        }
-        recipes("Apply Recipe", #selector(applyPreset(_:)), in: menu)
-        let more = submenu(menu, "More Edits")
-        add(more, "Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: editing)
-        add(more, "Paste from Previous", #selector(pasteFromPrevious), key: "v", modifiers: [.command, .shift, .option], enabled: editing && model.previousEdits != nil)
-        more.addItem(.separator())
-        for entry in RecipeParts.autoItems(model, targets: [item], several: "", enabled: editing) { more.addItem(entry) }
-        recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
-        // The photographer's own Grain and Halation presets, that section alone, as on the contact sheet.
-        for section in PresetSection.allCases {
-            let list = NSMenu()
-            for preset in SectionPresets.shared.list(section) {
-                list.addItem(ClosureMenuItem(preset.name) { [model] in model.labApplySection(preset, section, to: [item]) })
-            }
-            let applying = more.addItem(withTitle: "Apply \(section.title)", action: nil, keyEquivalent: "")
-            if editing, list.numberOfItems > 0 { applying.submenu = list } else { applying.isEnabled = false }
-        }
-        more.addItem(.separator())
-        add(more, "New Version", #selector(duplicate), key: "d", enabled: editing)
+        add(menu, ApplyWindow.command(1), #selector(applyEdits), key: "y", modifiers: [.command, .shift], enabled: editing)
+        add(menu, "New Version", #selector(duplicate), key: "d", enabled: editing)
+        menu.addItem(model.scanMenuItem(for: [item]))
         add(menu, "Reset Edits", #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: editing)
         menu.addItem(.separator())
 
@@ -309,9 +288,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
     @objc private func copyEdits() { model.copyEdits(from: item) }
     @objc private func copyEditsChoosing() { model.copyEditsChoosing() }
     @objc private func pasteEdits() { model.pasteEdits(onto: targets) }
-    @objc private func pasteFromPrevious() { model.pasteFromPrevious(onto: targets) }
-    @objc private func applyPreset(_ sender: NSMenuItem) { if presets.indices.contains(sender.tag) { model.labApply(presets[sender.tag], to: targets) } }
-    @objc private func applyPresetAdapting(_ sender: NSMenuItem) { if presets.indices.contains(sender.tag) { model.labApply(presets[sender.tag], to: targets, adapting: true) } }
+    @objc private func applyEdits() { model.chooseApplying(to: targets) }
     @objc private func resetEdits() { model.resetEdits(of: targets) }
     @objc private func duplicate() { model.duplicate(targets) }
     @objc private func beforeAfter() { model.holdOriginal(!model.holdingOriginal) }

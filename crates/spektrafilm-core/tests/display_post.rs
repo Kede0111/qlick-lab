@@ -3,7 +3,7 @@
 //! `PostProcess` on the same GPU scan, then `preview::display_rgba`, within
 //! one 8-bit step.
 
-use spektrafilm_core::{params::RuntimeParams, pipeline::Pipeline, post::PostParams, preview, profile};
+use spektrafilm_core::{curves::ChannelCurves, params::RuntimeParams, pipeline::Pipeline, post::PostParams, preview, profile};
 use spektrafilm_gpu::{ChainOutput, ChainResult, wgpu_backend::WgpuBackend};
 use spektrafilm_math::{image::ImageBuf, precision::from_f64};
 use std::path::Path;
@@ -36,7 +36,7 @@ fn image() -> ImageBuf {
 }
 
 fn post(brightness: f32, contrast: f32, whites: f32, blacks: f32, saturation: f32) -> PostParams {
-    PostParams { brightness, contrast, whites, blacks, saturation }
+    PostParams { brightness, contrast, whites, blacks, saturation, ..Default::default() }
 }
 
 #[test]
@@ -56,15 +56,24 @@ fn display_post_matches_the_cpu() {
         post(0.0, 0.0, 0.0, 0.0, 100.0),
         post(0.0, 0.0, 0.0, 0.0, -100.0),
         post(100.0, 100.0, 100.0, 0.0, 60.0),
+        PostParams {
+            curves: ChannelCurves { curve: vec![[0.0, 0.05], [0.4, 0.5], [1.0, 1.0]], curve_blue: vec![[0.0, 0.1], [1.0, 0.9]], ..Default::default() },
+            ..post(10.0, 20.0, 0.0, 0.0, 15.0)
+        },
     ];
     for encoded in [true, false] {
-        for case in cases {
+        for case in cases.clone() {
             let mut params = RuntimeParams::default();
             params.camera.auto_exposure = false;
             params.film_render.grain.active = false;
             params.io.output_cctf_encoding = encoded;
-            params.post = case;
+            params.post = case.clone();
             let pipe = pipeline(params);
+            // The curves are in the encoded scan's tables: a linear one takes them on the CPU.
+            if !encoded && case.curves != ChannelCurves::default() {
+                assert!(!pipe.display_on_gpu(&gpu));
+                continue;
+            }
             assert!(pipe.display_on_gpu(&gpu), "{case:?}");
             let run = |output: ChainOutput| {
                 let pending = pipe.submit_resident(&image, None, &gpu, output, Box::new(|| {})).expect("resident chain");

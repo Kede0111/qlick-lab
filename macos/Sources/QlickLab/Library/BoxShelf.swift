@@ -17,6 +17,8 @@ struct BoxShelfItem: Identifiable, Equatable, Sendable {
     var rolls = 0
     /// A Roll's first photographs, by path: the frames out of its canister.
     var leader: [String] = []
+    /// A Box of nothing but a lab's scans (`CatalogStore.holdsDevelopedFilm`).
+    var developed = false
 
     var id: SidebarTarget { target }
     var holder: Holder? { target.holder }
@@ -133,7 +135,7 @@ extension CatalogStore {
         guard let box = box(id) else { return [] }
         var items: [BoxShelfItem] = box.boxes.map { inner in
             BoxShelfItem(kind: .box, target: .box(inner.id), name: inner.name, count: frames(of: .box(inner.id)).count,
-                         boxes: inner.boxes.count, rolls: inner.rolls.count)
+                         boxes: inner.boxes.count, rolls: inner.rolls.count, developed: holdsDevelopedFilm(inner.id))
         }
         for roll in box.rolls {
             let list = frames(of: .roll(roll.id, box: id))

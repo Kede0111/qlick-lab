@@ -76,7 +76,17 @@ struct ImportFrame: Identifiable, Hashable, Sendable {
     var captured: CaptureTime?
     var camera: String?
     var lens: String?
+    /// It names an exposure (a speed, an aperture, a sensitivity): a camera took it, even one that isn't named.
+    var exposed = false
     var id: URL { file.url }
+
+    /// A finished picture no camera signed, or one a scanner did: a lab's scan, until said otherwise. A photograph
+    /// exported by another program keeps its camera's name, and is developed as any other.
+    var looksScanned: Bool {
+        guard [.tiff, .jpeg].contains(ImportFileType(file)), companion == nil else { return false }
+        if let camera, ImportSession.isScanner(camera) { return true }
+        return camera == nil && lens == nil && !exposed
+    }
 
     /// The time it's filed by: its own, else its file's date.
     var time: CaptureTime? { captured ?? file.modified.map { CaptureTime(file: $0) } }

@@ -405,16 +405,16 @@ fn the_mixer_moves_its_own_colour_and_leaves_greys() {
     let grey = [0.18, 0.18, 0.18];
     let mut desaturate = PrepParams::default();
     desaturate.mixer_saturation[0] = -100.;
-    let out = mixed(red, desaturate);
+    let out = mixed(red, desaturate.clone());
     assert!((luminance(out) - luminance(red)).abs() < 1e-4, "saturation changed the luminance: {out:?}");
     assert!(out[0] - out[2] < 0.25 * (red[0] - red[2]), "red stayed red: {out:?}");
-    let other = mixed(blue, desaturate);
+    let other = mixed(blue, desaturate.clone());
     assert!(other.iter().zip(blue).all(|(a, b)| (a - b).abs() < 1e-4), "red's band moved blue: {other:?}");
     assert!(mixed(grey, desaturate).iter().all(|v| (v - 0.18).abs() < 1e-6));
 
     let mut darker = PrepParams::default();
     darker.mixer_luminance[5] = -100.;
-    let out = mixed(blue, darker);
+    let out = mixed(blue, darker.clone());
     let stops = (luminance(out) / luminance(blue)).log2();
     assert!(stops < -0.6, "blue luminance -100 moved {stops} EV");
     assert!(mixed(grey, darker).iter().all(|v| (v - 0.18).abs() < 1e-6));

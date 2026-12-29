@@ -319,15 +319,17 @@ extension ImportSession {
     private func finish(_ items: [ImportJournal.Item], journal: ImportJournal, recipes: [String: EditState], run: ImportRun, counted: Bool = false) async {
         let options = journal.options
         // Each photograph's own white balance comes after, in the background (`ended`): the import doesn't wait.
-        let arrived = await model.labArrivedDeveloped(items.filter { $0.done && $0.marks.recipe == nil }.compactMap(\.photo), develop: options.develop)
+        let arrived = await model.labArrivedDeveloped(items.filter { $0.done && $0.marks.recipe == nil }.compactMap(\.photo),
+                                                     develops: options.develop.any || items.contains { $0.marks.scan != nil })
         for item in items {
             if !counted { run.settled(item) }
             guard item.done, let photo = item.photo else { continue }
-            let recipe = item.marks.recipe.flatMap { recipes[$0] }
-            let develops = model.labImportDevelops(photo, recipe: recipe, develop: options.develop, arrivedDeveloped: arrived[photo])
+            let develop = options.develop.on(photo, as: item.marks.scan)
+            let recipe = develop.scan == nil ? item.marks.recipe.flatMap { recipes[$0] } : nil
+            let develops = model.labImportDevelops(photo, recipe: recipe, develop: develop, arrivedDeveloped: arrived[photo])
             if develops { run.developed.append(photo) }
             if recipe != nil, model.recipeApplyGroups.contains(.whiteBalance) { run.recipeBalanced.insert(photo) }
-            if !model.labWriteImported(photo, marks: item.marks, recipe: recipe, develop: develops ? options.develop : nil), run.notes.count < 20 {
+            if !model.labWriteImported(photo, marks: item.marks, recipe: recipe, develop: develops ? develop : nil), run.notes.count < 20 {
                 run.notes.append("\(photo.lastPathComponent): its marks or recipe couldn’t be saved.")
             }
             if let name = item.marks.recipe, recipe != nil, let preset = model.presets.first(where: { $0.name == name }) { model.notePresetApplied(preset.url, to: photo) }
@@ -507,7 +509,8 @@ extension ImportSession {
                 let batch = Array(frames[start..<min(start + 64, frames.count)])
                 if let first = batch.first { run.began(first.id, name: first.file.name) }
                 let wanted = batch.filter { !(marks[$0.id] ?? ImportMarks()).isEmpty || options.develop.any }
-                let arrived = await model.labArrivedDeveloped(wanted.filter { marks[$0.id]?.recipe == nil }.map(\.id), develop: options.develop)
+                let arrived = await model.labArrivedDeveloped(wanted.filter { marks[$0.id]?.recipe == nil }.map(\.id),
+                                                             develops: options.develop.any || wanted.contains { marks[$0.id]?.scan != nil })
                 var failures: [URL: String] = [:]
                 for frame in batch {
                     let mark = marks[frame.id] ?? ImportMarks()
@@ -516,11 +519,12 @@ extension ImportSession {
                         failures[frame.id] = "its folder can’t be written to, so its marks and recipe weren’t saved"
                         continue
                     }
-                    let recipe = mark.recipe.flatMap { recipes[$0] }
-                    let develops = model.labImportDevelops(frame.id, recipe: recipe, develop: options.develop, arrivedDeveloped: arrived[frame.id])
+                    let develop = options.develop.on(frame.id, as: mark.scan)
+                    let recipe = develop.scan == nil ? mark.recipe.flatMap { recipes[$0] } : nil
+                    let develops = model.labImportDevelops(frame.id, recipe: recipe, develop: develop, arrivedDeveloped: arrived[frame.id])
                     if develops { run.developed.append(frame.id) }
                     if recipe != nil, model.recipeApplyGroups.contains(.whiteBalance) { run.recipeBalanced.insert(frame.id) }
-                    if !model.labWriteImported(frame.id, marks: mark, recipe: recipe, develop: develops ? options.develop : nil,
+                    if !model.labWriteImported(frame.id, marks: mark, recipe: recipe, develop: develops ? develop : nil,
                                                writable: writable[frame.file.url.deletingLastPathComponent()]) {
                         failures[frame.id] = "its marks or recipe couldn’t be saved"
                     }

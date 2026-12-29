@@ -36,8 +36,8 @@ struct DevelopBar: View {
                 .help("This photograph’s versions (⌘D makes one)")
                 divider
                 tool("square.split.2x1", "Before and after, side by side") { compare(.beforeAfter, item) }
-                tool("film.stack", "Compare films on this photograph") { compare(.films, item) }
-                tool("flask", "Compare recipes on this photograph") { compare(.recipes, item) }
+                tool("film.stack", "Compare films on this photograph") { compare(.films, item) }.disabled(model.isScan)
+                tool("flask", "Compare recipes on this photograph") { compare(.recipes, item) }.disabled(model.isScan)
                 divider
                 Button { model.setFlag(summary.flag == .pick ? nil : .pick, targets: [item]) } label: {
                     MarkGlyph(flag: .pick).frame(width: 15, height: 11).opacity(summary.flag == .pick ? 1 : 0.45).frame(width: 24, height: 22).contentShape(Rectangle())

@@ -228,7 +228,7 @@ final class PhotoBrowserTests: XCTestCase {
                 // The selected thumbnail is centered; click its right neighbour.
                 let split = try XCTUnwrap((window.contentViewController as? EditorFrame)?.split)
                 let canvas = try XCTUnwrap(split.splitView.subviews.first)
-                let point = NSPoint(x: canvas.frame.width / 2 + 104, y: 80)
+                let point = NSPoint(x: canvas.frame.width / 2 + 104, y: 90)
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                     let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
@@ -241,20 +241,45 @@ final class PhotoBrowserTests: XCTestCase {
         }
     }
 
-    /// The strip's row is as wide as its frames and the gaps between them.
+    /// The strip's row is as wide as its frames, the gaps between them and
+    /// the bare film at both ends.
     func testStripRowWidthIsTheFramesAndGaps() {
-        XCTAssertEqual(PhotoBrowser.rowWidth([]), 0)
-        XCTAssertEqual(PhotoBrowser.rowWidth([210]), 210)
-        XCTAssertEqual(PhotoBrowser.rowWidth([210, 105, 158]), 473 + 2 * Theme.Size.stripGap)
+        XCTAssertEqual(StripLayout(widths: [], gap: 5, lead: 20).width, 0)
+        XCTAssertEqual(StripLayout(widths: [210], gap: 5).width, 210)
+        let layout = StripLayout(widths: [210, 105, 158], gap: 5, lead: 20)
+        XCTAssertEqual(layout.width, 473 + 2 * 5 + 2 * 20)
+        XCTAssertEqual(layout.xs, [20, 235, 345])
+    }
+
+    /// The film under the frames, in both of the contact sheet's drawings:
+    /// lengths of it laid end to end make one film, and a 36 mm frame has
+    /// eight whole perforations to itself.
+    func testTheStripsFilmIsWholeFromEndToEnd() {
+        for design in SheetOptions.FilmDesign.allCases {
+            let film = StripFilm.of(design), holes = film.perforations
+            XCTAssertEqual(film.design, design)
+            XCTAssertEqual(holes.count, 16, "\(design)")
+            XCTAssertTrue(holes.allSatisfy { $0.minX >= 0 && $0.maxX <= film.pitch && $0.minY >= 0 && $0.maxY <= StripFilm.height }, "\(design)")
+            // No perforation reaches into the pictures.
+            let picture = CGRect(x: 0, y: film.pictureTop, width: film.pitch, height: film.pictureHeight)
+            XCTAssertFalse(holes.contains { $0.intersects(picture) }, "\(design)")
+            // From the last of one length to the first of the next, as between any two.
+            let top = holes.prefix(8).map(\.minX), step = film.pitch / 8
+            XCTAssertEqual(top[0] + film.pitch - top[7], step, accuracy: 1.5, "\(design)")
+            let layout = StripLayout(widths: [film.frameWidth(ratio: 1.5), film.frameWidth(ratio: 1.5)], gap: film.gap, lead: film.lead)
+            XCTAssertEqual(layout.xs[1] - layout.xs[0], film.pitch, accuracy: 0.01, "\(design)")
+            XCTAssertEqual(layout.xs[0] - film.gap / 2, step, accuracy: 0.01, "\(design)")
+        }
+        XCTAssertNotEqual(StripFilm.of(.realistic).palette.film, StripFilm.of(.simple).palette.film)
     }
 
     /// Each frame is placed after the ones before it and their gaps, and
     /// the strip builds those reaching into its view.
     func testStripLayoutPlacesFramesAndFindsThoseInView() {
-        let gap = Theme.Size.stripGap
-        let layout = StripLayout(widths: [210, 105, 158, 210])
+        let gap: CGFloat = 5
+        let layout = StripLayout(widths: [210, 105, 158, 210], gap: gap)
         XCTAssertEqual(layout.xs, [0, 210 + gap, 315 + 2 * gap, 473 + 3 * gap])
-        XCTAssertEqual(layout.width, PhotoBrowser.rowWidth([210, 105, 158, 210]))
+        XCTAssertEqual(layout.width, 683 + 3 * gap)
         XCTAssertEqual(layout.middle(of: 1), 210 + gap + 52.5)
         XCTAssertEqual(layout.indices(from: 0, to: 100), 0..<1)
         // A gap reaches neither frame beside it; an edge counts.
@@ -265,8 +290,8 @@ final class PhotoBrowserTests: XCTestCase {
         XCTAssertEqual(layout.indices(from: 5000, to: 6000), 4..<4)
         XCTAssertEqual(layout.index(at: 400), 2)
         XCTAssertEqual(layout.index(at: 9000), 3)
-        XCTAssertNil(StripLayout(widths: []).index(at: 0))
-        XCTAssertEqual(StripLayout(widths: []).indices(from: 0, to: 100), 0..<0)
+        XCTAssertNil(StripLayout(widths: [], gap: gap).index(at: 0))
+        XCTAssertEqual(StripLayout(widths: [], gap: gap).indices(from: 0, to: 100), 0..<0)
     }
 
     /// After a resize the current frame glides to the middle, as far as the

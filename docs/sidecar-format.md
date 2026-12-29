@@ -81,6 +81,21 @@ the mask, + harder, − softer), `height` (the softness), `invert`, `enabled`). 
 the whole frame from its top left, before the crop and the turns. Edits without them have none. Recipes never carry
 them: they belong to the photograph.
 
+A lab's scan (a finished TIFF or JPEG, retouched and never developed) says so in `params.reprint.kind`: `color` or
+`black_and_white`; without it, or `off`, the photograph is developed as any other. The section is written for scans
+only, with all their settings: `black_point` and `white_point` (three channels, 0 to 1 on the file's own scale, the white
+counted down from the file's white; 0 changes nothing), `exposure` (stops, −3 to 3; one is six clicks of `d` the other way), `keys` (`c`, `m`, `y` and `d`, the
+Frontier's keys, in clicks, −30 to 30), `warmth`, `tint`, `color_boost`, `saturation`, `brightness`, `contrast`, `highlights`,
+`shadows`, `whites` and `blacks` (−100 to 100, 0 changes nothing), `curve`, `curve_red`, `curve_green` and
+`curve_blue` (points `[in, out]` from 0 to 1, 16 at most, straight by default), and `mixer_hue`, `mixer_saturation`
+and `mixer_luminance` (eight colours each). `film` and `paper` stay in the edits, unused, for the day the photograph
+is no longer declared a scan. A scan whose edits hold only the declaration counts as not edited. In black and white,
+the settings of colour are kept but do nothing: the picture comes out with its three channels equal.
+
+A photograph developed on film has the same curves twice, straight by default: `params.prep.curve` (with
+`curve_red`, `curve_green` and `curve_blue`) on the scene, before the film, from 6 stops under mid-grey (0) to 6
+over (1); and `params.post.curve` (and its three channels) on the print, along its encoded tones.
+
 ## Rules that keep files safe
 
 - **Unknown keys are kept.** A key this version doesn't know, at any level, is written back as found, so an older

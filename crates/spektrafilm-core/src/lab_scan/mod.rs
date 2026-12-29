@@ -408,7 +408,8 @@ pub const PAPER_NAME: &str = "Frontier Scan";
 /// Qlick Lab: readies `params` for `paper`: the Frontier scan reads the film itself, with no print (the film is
 /// loaded as the print, as for the plain scan). "No paper" asks for the plain scan. True if it is the scanner.
 pub fn choose(paper: &str, params: &mut RuntimeParams) -> bool {
-    let scan = paper == PAPER_ID && !params.io.scan_film;
+    // A lab's finished scan has no print to scan again.
+    let scan = paper == PAPER_ID && !params.io.scan_film && !params.reprint.active();
     params.lab_scan.active = scan;
     if scan {
         params.lab_scan.scanner = crate::params::LabScannerModel::Frontier;

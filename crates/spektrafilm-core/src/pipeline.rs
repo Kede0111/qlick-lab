@@ -263,8 +263,9 @@ impl Pipeline {
     /// built with them would have them, so those don't.
     pub fn with_params(mut self, params: RuntimeParams) -> Self {
         let mut params = params;
+        crate::reprint::lock(&mut params);
         // Qlick Lab: a pipeline made for the lab scanner stays one ([`crate::lab_scan::choose`]).
-        if self.params.lab_scan.active {
+        if self.params.lab_scan.active && !params.reprint.active() {
             params.lab_scan.active = true;
             params.lab_scan.scanner = self.params.lab_scan.scanner;
             params.io.scan_film = true;
@@ -562,6 +563,7 @@ impl Pipeline {
     /// On a light-source name `illuminants::check_names` rejects;
     /// [`Pipeline::new_with_spectral`] returns an error instead.
     pub fn new(film: Profile, print: Profile, mut params: RuntimeParams) -> Self {
+        crate::reprint::lock(&mut params);
         crate::print_tone::apply_mode(&mut params);
         // B&W profiles must be resolved on every construction path —
         // an unresolved family would read development-time columns as
@@ -615,6 +617,7 @@ impl Pipeline {
         mut params: RuntimeParams,
         data_dir: &Path,
     ) -> Result<Self, String> {
+        crate::reprint::lock(&mut params);
         // B&W profiles: collapse the development-time family to the selected
         // time and broadcast the single channel onto the 3-channel engine
         // layout. Must happen before anything reads the profile data.
@@ -1126,6 +1129,11 @@ impl Pipeline {
         color_ref: &crate::color_reference::ColorReference,
     ) -> ImageBuf {
         let edge_guide = self.edge_guide(&image);
+        if self.params.reprint.active() {
+            let local = crate::dodge_burn::ExposureMap::build_guided(&self.params.dodge_burn, image.width, image.height, edge_guide.as_deref());
+            let linear = crate::reprint::develop(image, &self.params, local.as_ref()).expect("Invalid scan settings or pixels");
+            return stages::no_film::output(linear, &self.params, &self.output_gamut);
+        }
         let linear = stages::no_film::prepare(image, &self.params);
         if self.params.io.scan_film {
             let linear = stages::no_film::effects(linear, &self.film, &self.params, backend);
@@ -1398,6 +1406,7 @@ impl Pipeline {
         backend.resident_chain_applies_post_scan()
             && output.name == spektrafilm_math::colorspace::SRGB.name
             && (!self.params.io.output_cctf_encoding || self.gpu_encodes_output())
+            && (self.params.io.output_cctf_encoding || self.params.post.curves.tabulated().is_none())
     }
 
     /// The post adjustments for the GPU display pass, as [`Self::apply_post`]

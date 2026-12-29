@@ -13,14 +13,15 @@
 //! The arithmetic is f32 even in the f64 build: the tables already limit
 //! accuracy to about 2e-7, far below a 16-bit output step, and the f64
 //! build's purpose, parity with the Python reference, doesn't cover Post.
+use crate::curves::{ChannelCurves, Tabulated, decode, encode};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use spektrafilm_math::colorspace::RgbColourspace;
+use spektrafilm_math::colorspace::{RgbColourspace, SRGB, icc_rgb_to_rgb, mat3_vec_f64};
 use spektrafilm_math::image::ImageBuf;
 use spektrafilm_math::precision::{from_f32, to_f32};
 
 /// Each control runs from -100 to 100; 0 leaves the photograph unchanged.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PostParams {
     /// Lifts or darkens the midtones, keeping black and white.
     #[serde(default)]
@@ -37,6 +38,10 @@ pub struct PostParams {
     /// Scales colourfulness at constant luminance; -100 is monochrome.
     #[serde(default)]
     pub saturation: f32,
+    /// Curves on the picture as it came out, before the tones above, sRGB
+    /// encoded in and out.
+    #[serde(flatten)]
+    pub curves: ChannelCurves,
 }
 
 impl PostParams {
@@ -143,8 +148,12 @@ pub struct PostProcess {
     /// Whether pixels arrive, and leave, encoded with the output space's
     /// transfer function rather than linear.
     encoded: bool,
-    /// Encoded → linear.
-    decode: Vec<f32>,
+    /// Encoded → linear, channel by channel: with the curves, for an sRGB
+    /// output.
+    decode: [Vec<f32>; 3],
+    /// The curves where the output isn't sRGB encoded, with the way to linear
+    /// sRGB and back: they change the picture alike in every output space.
+    curves: Option<(Tabulated, [[f64; 3]; 3], [[f64; 3]; 3])>,
     /// Linear → encoded, sampled on √x for resolution near black.
     encode: Vec<f32>,
     /// Linear luminance → adjusted linear luminance, sampled on √Y.
@@ -161,11 +170,19 @@ impl PostProcess {
                 .map(|i| f(i as f64 / (LUT_SIZE - 1) as f64) as f32)
                 .collect()
         };
+        let curves = params.curves.tabulated();
+        let srgb = encoded && space.0.name == SRGB.name;
+        let decode = std::array::from_fn(|c| match &curves {
+            Some(curves) if srgb => samples(&|v| space.decode(curves.at(c, v as f32) as f64)),
+            _ => samples(&|v| space.decode(v)),
+        });
+        let curves = curves.filter(|_| !srgb).map(|curves| (curves, icc_rgb_to_rgb(space.0, &SRGB), icc_rgb_to_rgb(&SRGB, space.0)));
         Self {
             saturation: params.saturation / 100.0,
             luma: luminance_weights(color_space),
             encoded,
-            decode: samples(&|v| space.decode(v)),
+            decode,
+            curves,
             encode: samples(&|s| space.encode(s * s)),
             tone: samples(&|s| srgb_decode(tone(params, srgb_encode(s * s)))),
         }
@@ -175,10 +192,17 @@ impl PostProcess {
     /// a display; so is the result.
     pub fn apply_rgb(&self, rgb: [f32; 3]) -> [f32; 3] {
         let mut c = if self.encoded {
-            rgb.map(|v| lookup(&self.decode, v))
+            std::array::from_fn(|i| lookup(&self.decode[i], rgb[i]))
         } else {
             rgb.map(|v| v.clamp(0.0, 1.0))
         };
+        if let Some((curves, to_srgb, from_srgb)) = &self.curves {
+            let mut v = mat3_vec_f64(to_srgb, c.map(f64::from));
+            for (i, v) in v.iter_mut().enumerate() {
+                *v = decode(curves.at(i, encode(*v as f32))) as f64;
+            }
+            c = mat3_vec_f64(from_srgb, v).map(|v| v.clamp(0.0, 1.0) as f32);
+        }
         let y = self.luma[0] * c[0] + self.luma[1] * c[1] + self.luma[2] * c[2];
         let y2 = lookup(&self.tone, y.max(0.0).sqrt());
         if y <= 1e-9 {
@@ -214,7 +238,8 @@ impl PostProcess {
     }
 
     /// These adjustments for the GPU display pass, which applies them as
-    /// [`Self::apply_rgb`] does.
+    /// [`Self::apply_rgb`] does: an sRGB scan's, whose curves are in its
+    /// tables.
     pub fn display(&self) -> spektrafilm_gpu::DisplayPost {
         spektrafilm_gpu::DisplayPost {
             luma: self.luma,
@@ -265,6 +290,28 @@ mod tests {
             for c in 0..3 {
                 assert!((out[c] - rgb[c]).abs() < 2e-4, "{rgb:?} -> {out:?}");
             }
+        }
+    }
+
+    #[test]
+    fn curves_shape_the_picture_alike_in_every_output_space() {
+        let p = params(|p| {
+            p.curves.curve = vec![[0.0, 0.0], [0.5, 0.65], [1.0, 1.0]];
+            p.curves.curve_blue = vec![[0.0, 0.1], [1.0, 1.0]];
+        });
+        let made = |space: &str, encoded: bool, srgb: [f32; 3]| {
+            let transfer = Transfer(RgbColourspace::output(space));
+            let there = mat3_vec_f64(&icc_rgb_to_rgb(&SRGB, transfer.0), srgb.map(|v| srgb_decode(v as f64)));
+            let input = there.map(|v| if encoded { transfer.encode(v) } else { v } as f32);
+            let out = PostProcess::new(&p, encoded, space).apply_rgb(input).map(f64::from);
+            let back = mat3_vec_f64(&icc_rgb_to_rgb(transfer.0, &SRGB), out.map(|v| if encoded { transfer.decode(v) } else { v }));
+            back.map(|v| srgb_encode(v.max(0.0)) as f32)
+        };
+        let want = made("sRGB", true, [0.5, 0.5, 0.4]);
+        assert!((want[0] - 0.65).abs() < 1e-3 && want[2] > 0.5, "{want:?}");
+        for (space, encoded) in [("sRGB", false), ("Display P3", true), ("ProPhoto RGB", true)] {
+            let out = made(space, encoded, [0.5, 0.5, 0.4]);
+            assert!((0..3).all(|c| (out[c] - want[c]).abs() < 2e-3), "{space}: {out:?} for {want:?}");
         }
     }
 

@@ -219,18 +219,7 @@ struct WhiteBalanceSection: View {
                 default: model.set(Self.mode, .string(tag))
                 }
             }
-                // The eyedropper: a click on a white or a grey in the photograph balances it there.
-                Button { model.lab.pickingWhite.toggle() } label: {
-                    Image(systemName: "eyedropper")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(model.lab.pickingWhite ? Color.white : Theme.dim)
-                        .frame(width: 26, height: 22)
-                        .background(Capsule().fill(model.lab.pickingWhite ? Theme.accent.opacity(0.9) : Color.white.opacity(0.06)))
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .disabled(!model.isRaw || model.source == nil)
-                .help("White balance picker (W): click something white or light grey")
+                WhitePickerButton(model: model, enabled: model.isRaw)
                 .padding(.trailing, Theme.Size.gutter - 6)
             }
             LabeledSlider(title: "Temperature", value: Binding(get: { min(max(shown.temperature, Self.shownTemperatures.lowerBound), Self.shownTemperatures.upperBound) },
@@ -282,6 +271,30 @@ struct WhiteBalanceSection: View {
                                                NSColor(srgbRed: 1.0, green: 0.74, blue: 0.2, alpha: 1)]
     static let tintColors: [NSColor] = [NSColor(srgbRed: 0.2, green: 0.8, blue: 0.35, alpha: 1), NSColor(srgbRed: 0.86, green: 0.86, blue: 0.86, alpha: 1),
                                         NSColor(srgbRed: 0.92, green: 0.25, blue: 0.85, alpha: 1)]
+}
+
+/// The eyedropper: a click on a white or a grey in the photograph balances it there.
+struct WhitePickerButton: View {
+    let model: EditorModel
+    let enabled: Bool
+    var target = LabState.Eyedropper.balance
+    var help = "White balance picker (W): click something white or light grey"
+
+    var body: some View {
+        let out = model.lab.pickingWhite && model.lab.eyedropper == target
+        Button { model.lab.pick(target) } label: {
+            Image(systemName: "eyedropper")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(out ? Color.white : Theme.dim)
+                .frame(width: 26, height: 22)
+                .background(Capsule().fill(out ? Theme.accent.opacity(0.9) : Color.white.opacity(0.06)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled || model.source == nil)
+        .help(help)
+        .accessibilityLabel(help)
+    }
 }
 
 // MARK: Film and paper
@@ -540,27 +553,48 @@ struct ViewingLightRow: View {
 
 // MARK: Curve
 
-/// The curve, at the foot of Develop: the print's tone graph (drag it, or its handles) and the film's own contrast.
+/// What the Curve section shows: the scene's own curve, the film's and paper's response, or the finished picture's curve.
+enum CurveSide: String { case scene, film, print }
+
+/// The curve, at the foot of Develop: on the scene before the film, on the film (the print's tone graph, dragged by it or
+/// its handles, and the film's own contrast), or on the print once made. All apply; the switch picks which one shows.
 struct CurveSection: View {
     let model: EditorModel
+    @AppStorage("qlick.curveOn") private var side = CurveSide.film
     static let filmGamma = "film_render.density_curves_morph.gamma_factor", filmActive = "film_render.density_curves_morph.active"
+    static let help = "Scene works before the film, Film on its own response, Print on the finished picture. All apply."
 
     var body: some View {
-        let scanning = model.value("io.scan_film").bool
-        let edited = [ToneGraphPaths.gamma, ToneGraphPaths.fast, ToneGraphPaths.slow, Self.filmGamma].contains(where: model.isModified)
+        let edited = ([ToneGraphPaths.gamma, ToneGraphPaths.fast, ToneGraphPaths.slow, Self.filmGamma] + CurvePlace.film).contains(where: model.isModified)
         InkSection(title: "Curve", edited: edited) {
-            if !scanning {
-                ToneGraphView(model: model).padding(.horizontal, Theme.Size.gutter).padding(.vertical, 6)
+            ChoiceRow(title: "Curve on", items: [.option("Scene", tag: CurveSide.scene.rawValue), .option("Film", tag: CurveSide.film.rawValue),
+                                                 .option("Print", tag: CurveSide.print.rawValue)],
+                      selection: side.rawValue, changed: false, help: Self.help) { side = CurveSide(rawValue: $0) ?? .film }
+            switch side {
+            case .scene: PointCurveView(model: model, place: .scene, colored: colored(.scene))
+            case .film: film
+            case .print: PointCurveView(model: model, place: .print, colored: colored(.print))
             }
-            let on = model.value(Self.filmActive).bool
-            if !model.value(EditorModel.noFilmPath).bool {
-                LabeledSlider(title: "Film contrast", value: Binding(get: { on ? model.value(Self.filmGamma).double : 1 },
-                                                                     set: { model.setParams([(Self.filmActive, .bool(true)), (Self.filmGamma, .number(EditorModel.snap($0, to: 0.5...2, step: 0.01)))]) }),
-                              range: 0.5...2, step: 0.01, defaultValue: 1, modified: on && model.isModified(Self.filmGamma),
-                              reset: { model.resetValue(Self.filmGamma) },
-                              editing: { $0 ? model.beginInteraction() : model.endInteraction() },
-                              help: ControlHelp.text(Self.filmGamma))
-            }
+        }
+    }
+
+    /// Black and white film has one curve, unless a colour's was already set.
+    private func colored(_ place: CurvePlace) -> Bool {
+        !model.filmIsBW || PointCurve.allCases.contains { $0 != .all && model.isModified($0.path(place)) }
+    }
+
+    @ViewBuilder private var film: some View {
+        if !model.value("io.scan_film").bool {
+            ToneGraphView(model: model).padding(.horizontal, Theme.Size.gutter).padding(.vertical, 6)
+        }
+        let on = model.value(Self.filmActive).bool
+        if !model.value(EditorModel.noFilmPath).bool {
+            LabeledSlider(title: "Film contrast", value: Binding(get: { on ? model.value(Self.filmGamma).double : 1 },
+                                                                 set: { model.setParams([(Self.filmActive, .bool(true)), (Self.filmGamma, .number(EditorModel.snap($0, to: 0.5...2, step: 0.01)))]) }),
+                          range: 0.5...2, step: 0.01, defaultValue: 1, modified: on && model.isModified(Self.filmGamma),
+                          reset: { model.resetValue(Self.filmGamma) },
+                          editing: { $0 ? model.beginInteraction() : model.endInteraction() },
+                          help: ControlHelp.text(Self.filmGamma))
         }
     }
 }

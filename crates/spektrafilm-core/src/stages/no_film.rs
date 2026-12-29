@@ -218,5 +218,9 @@ pub fn output(mut linear: ImageBuf, params: &RuntimeParams, gamut: &crate::gamut
     if params.io.output_cctf_encoding {
         super::scanning::encode_output(&mut linear, &params.io.output_color_space);
     }
+    // A black and white scan is grey to the last bit, where the matrices round.
+    if params.reprint.is_grey() {
+        linear.data.par_chunks_exact_mut(3).for_each(|px| px.fill(px[1]));
+    }
     linear
 }

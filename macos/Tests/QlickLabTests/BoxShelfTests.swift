@@ -84,6 +84,28 @@ final class BoxShelfTests: XCTestCase {
         XCTAssertEqual(store.frames(of: .roll(day.id, box: spain.id)).first, urls[3].path)
     }
 
+    /// A Box shows developed film once everything in it, however deep, is a lab's scan, and no longer once one isn't.
+    @MainActor func testABoxOfLabScansAloneShowsDevelopedFilm() throws {
+        let store = CatalogStore(directory: catalogue)
+        let urls = ["1.jpg", "2.jpg", "3.jpg", "4.dng"].map { catalogue.appendingPathComponent($0) }
+        var scans = Set(urls.prefix(3).map(\.path))
+        store.isLabScan = { scans.contains($0) }
+        let lab = try XCTUnwrap(store.createBox(named: "Lab", frames: [urls[0]]))
+        XCTAssertTrue(store.holdsDevelopedFilm(lab.id))
+        let inner = try XCTUnwrap(store.createBox(named: "Inner", in: lab.id))
+        XCTAssertFalse(store.holdsDevelopedFilm(inner.id), "an empty Box holds no film")
+        let roll = try XCTUnwrap(store.createRoll(named: "Roll", in: inner.id, frames: [urls[1], urls[2]]))
+        XCTAssertTrue(store.holdsDevelopedFilm(lab.id))
+        XCTAssertEqual(store.shelf(of: lab.id).map(\.developed), [true])
+        store.addFrames([urls[3]], to: .roll(roll.id, box: inner.id))
+        XCTAssertFalse(store.holdsDevelopedFilm(lab.id))
+        XCTAssertEqual(store.shelf(of: lab.id).map(\.developed), [false])
+        store.removeFrames([urls[3]], from: .roll(roll.id, box: inner.id))
+        XCTAssertTrue(store.holdsDevelopedFilm(lab.id))
+        scans.remove(urls[1].path)
+        XCTAssertFalse(store.holdsDevelopedFilm(lab.id), "one no longer declared a scan")
+    }
+
     @MainActor func testGlyphsDrawInsideTheirSquare() throws {
         let side = 40
         for glyph in LabGlyph.allCases {

@@ -9,6 +9,10 @@ enum ColorMixer {
     static let properties: [(name: String, path: String)] = [
         ("Hue", "prep.mixer_hue"), ("Saturation", "prep.mixer_saturation"), ("Luminance", "prep.mixer_luminance")
     ]
+    /// A lab's scan has its own, on the finished picture.
+    static let scanProperties: [(name: String, path: String)] = [
+        ("Hue", "reprint.mixer_hue"), ("Saturation", "reprint.mixer_saturation"), ("Luminance", "reprint.mixer_luminance")
+    ]
     static let luminancePath = "prep.mixer_luminance"
     /// Every lane's path, "prep.mixer_hue.0" … "prep.mixer_luminance.7".
     static let paths: [String] = properties.flatMap { property in bands.indices.map { "\(property.path).\($0)" } }
@@ -30,7 +34,7 @@ enum ColorMixer {
         }
     }
 
-    @MainActor static func isModified(band: Int, _ model: EditorModel) -> Bool {
+    @MainActor static func isModified(band: Int, _ model: EditorModel, properties: [(name: String, path: String)] = properties) -> Bool {
         properties.contains { model.isModified("\($0.path).\(band)") }
     }
 }
@@ -39,11 +43,12 @@ enum ColorMixer {
 /// film only the luminance shows, one slider per band, as the photographer's colour filters.
 struct ColorMixerSection: View {
     let model: EditorModel
+    var properties = ColorMixer.properties
     @AppStorage("colorMixerBand") private var band = 0
 
     var body: some View {
-        let bw = model.filmIsBW
-        let edited = ColorMixer.paths.contains(where: model.isModified)
+        let bw = model.filmIsBW && !model.isScan
+        let edited = ColorMixer.bands.indices.contains { ColorMixer.isModified(band: $0, model, properties: properties) }
         InkSection(title: bw ? "Colour Filters" : "Colour Mixer", edited: edited) {
             if bw {
                 ForEach(ColorMixer.bands.indices, id: \.self) { index in
@@ -57,13 +62,13 @@ struct ColorMixerSection: View {
                     HStack(spacing: 7) {
                         ForEach(ColorMixer.bands.indices, id: \.self) { index in
                             Swatch(color: Color(nsColor: ColorMixer.colors[index]), chosen: index == chosen,
-                                   edited: ColorMixer.isModified(band: index, model), name: ColorMixer.bands[index]) { band = index }
+                                   edited: ColorMixer.isModified(band: index, model, properties: properties), name: ColorMixer.bands[index]) { band = index }
                         }
                     }
                 }
                 .padding(.horizontal, Theme.Size.gutter)
                 .frame(height: Theme.Size.row)
-                ForEach(ColorMixer.properties, id: \.path) { property in
+                ForEach(properties, id: \.path) { property in
                     slider(property.name, property.path, chosen, property: property.name)
                 }
             }

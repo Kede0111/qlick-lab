@@ -411,6 +411,16 @@ import os
 
     /// The photographs of the catalogue that meet a Smart Roll's rules, by path (`LabState`, from the index).
     @ObservationIgnored var smartFrames: ((RuleGroup) -> [String])?
+    /// Whether the photograph at a path is a lab's scan (`LabState`, from the index).
+    @ObservationIgnored var isLabScan: ((String) -> Bool)?
+
+    /// Whether everything in a Box, the Boxes and Rolls inside it included, is a lab's scans: film already developed.
+    func holdsDevelopedFilm(_ box: UUID) -> Bool {
+        guard let isLabScan else { return false }
+        let frames = frames(of: .box(box))
+        return !frames.isEmpty && frames.allSatisfy(isLabScan)
+    }
+
     /// The photographs of Last Import, Picks and a day, by path (`LabState`, from the index).
     @ObservationIgnored var listedFrames: ((LabView) -> [String])?
 
@@ -1127,7 +1137,7 @@ import os
                 if summary.flag == .reject { stats.rejects += 1 }
                 if summary.edited { stats.edited += 1 }
                 // Every version counts: a frame developed on two films is found by either.
-                for film in Set(sidecar.variants.compactMap { $0.edits?["film"].string }.filter { !$0.isEmpty }) { stats.films[film, default: 0] += 1 }
+                for film in sidecar.developedFilms { stats.films[film, default: 0] += 1 }
                 for word in summary.words.keywords { stats.keywords[word, default: 0] += 1 }
             }
         }

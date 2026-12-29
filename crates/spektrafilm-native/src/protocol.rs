@@ -88,6 +88,20 @@ pub(super) enum Command {
         x: f64,
         y: f64,
     },
+    /// Qlick Lab: a lab's scan's black and white points (`reprint`). At (`x`,
+    /// `y`), as `PickBalance`'s, the tone there; without, both read on the
+    /// whole picture. Answers `{"black": [r, g, b], "white": [r, g, b]}`, as
+    /// `reprint.black_point` and `reprint.white_point` hold them.
+    ScanPoints {
+        input: PathBuf,
+        #[serde(default)]
+        source_generation: u64,
+        params: Box<RuntimeParams>,
+        #[serde(default)]
+        x: Option<f64>,
+        #[serde(default)]
+        y: Option<f64>,
+    },
     /// Qlick Lab: where a spot at (`x`, `y`) of `radius` is best mended from
     /// (spotting, `spektrafilm_core::spotting`), on the photograph as read;
     /// `end` makes it a line. Answers `{"source": [x, y]}`, fractions of the

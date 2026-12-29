@@ -364,6 +364,7 @@ fn cmd_process(
         RuntimeParams::default()
     };
     params.io.scan_film = scan_film;
+    spektrafilm_core::reprint::lock(&mut params);
     if frontier {
         spektrafilm_core::lab_scan::choose(spektrafilm_core::lab_scan::PAPER_ID, &mut params);
     }

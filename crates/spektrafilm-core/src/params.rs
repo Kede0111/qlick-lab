@@ -1075,6 +1075,9 @@ pub struct RuntimeParams {
     /// Qlick Lab: the film scanned on a lab scanner in place of a print ([`crate::lab_scan`]), after Negs 0.22.1.
     #[serde(default)]
     pub lab_scan: LabScanParams,
+    /// Qlick Lab: the photograph is a lab's finished scan, printed again and never developed; see [`crate::reprint`].
+    #[serde(default)]
+    pub reprint: crate::reprint::ReprintParams,
 }
 
 impl Default for RuntimeParams {
@@ -1093,6 +1096,7 @@ impl Default for RuntimeParams {
             spotting: crate::spotting::SpottingParams::default(),
             dodge_burn: crate::dodge_burn::DodgeBurnParams::default(),
             lab_scan: LabScanParams::default(),
+            reprint: crate::reprint::ReprintParams::default(),
         }
     }
 }

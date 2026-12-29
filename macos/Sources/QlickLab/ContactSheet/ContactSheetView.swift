@@ -939,38 +939,11 @@ extension ContactSheetView: NSDraggingSource {
         menu.addItem(.separator())
         // The same keys as the menu bar's and Develop's menu.
         add("Copy Edits", #selector(copyEdits), key: "c", modifiers: [.command, .shift], enabled: model.canCopyEdits)
+        add("Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: model.canCopyEdits)
         add("Paste Edits" + several, #selector(pasteEdits), key: "v", modifiers: [.command, .shift], enabled: model.canPasteEdits)
-        shownPresets = model.listedPresets
-        func recipes(_ title: String, _ action: Selector, in parent: NSMenu) {
-            let presets = NSMenu()
-            for (index, preset) in shownPresets.enumerated() {
-                let entry = presets.addItem(withTitle: preset.name, action: action, keyEquivalent: "")
-                entry.tag = index; entry.target = self; entry.representedObject = self
-            }
-            for entry in RecipeParts.menuItems(model) { presets.addItem(entry) }
-            let applying = parent.addItem(withTitle: title + several, action: nil, keyEquivalent: "")
-            if model.canChangeEdits, model.canChangePresets, !shownPresets.isEmpty { applying.submenu = presets } else { applying.isEnabled = false }
-        }
-        recipes("Apply Recipe", #selector(applyPreset(_:)), in: menu)
-        let more = submenu("More Edits")
-        add("Copy Edits…", #selector(copyEditsChoosing), key: "c", modifiers: [.command, .shift, .option], enabled: model.canCopyEdits, in: more)
-        add("Paste from Previous" + several, #selector(pasteFromPrevious), key: "v", modifiers: [.command, .shift, .option],
-            enabled: model.canChangeEdits && model.previousEdits != nil, in: more)
-        more.addItem(.separator())
-        // Each photograph's own white balance or exposure, the selection at once.
-        for entry in RecipeParts.autoItems(model, targets: model.ratingTargets, several: several, enabled: model.canChangeEdits) { more.addItem(entry) }
-        recipes("Apply Recipe with Auto WB & Exposure", #selector(applyPresetAdapting(_:)), in: more)
-        // The user's own Grain and Halation presets, that section alone.
-        for section in PresetSection.allCases {
-            let presets = NSMenu()
-            for preset in SectionPresets.shared.list(section) {
-                presets.addItem(ClosureMenuItem(preset.name) { [model] in model.labApplySection(preset, section, to: model.ratingTargets) })
-            }
-            let applying = more.addItem(withTitle: "Apply \(section.title)" + several, action: nil, keyEquivalent: "")
-            if model.canChangeEdits, presets.numberOfItems > 0 { applying.submenu = presets } else { applying.isEnabled = false }
-        }
-        more.addItem(.separator())
-        add("New Version", #selector(duplicate), key: "d", modifiers: .command, enabled: model.canChangeEdits, in: more)
+        add(ApplyWindow.command(count), #selector(applyToSelection), key: "y", modifiers: [.command, .shift], enabled: model.canChangeEdits)
+        add("New Version", #selector(duplicate), key: "d", modifiers: .command, enabled: model.canChangeEdits)
+        menu.addItem(model.scanMenuItem(for: model.ratingTargets, several: several))
         add("Reset Edits" + several, #selector(resetEdits), key: "r", modifiers: [.command, .shift], enabled: model.canChangeEdits)
         menu.addItem(.separator())
         let marks = submenu("Marks")
@@ -1012,15 +985,6 @@ extension ContactSheetView: NSDraggingSource {
         entry.representedObject = self
     }
 
-    private var shownPresets: [PresetFile] = []
-    @objc private func applyPreset(_ sender: NSMenuItem) {
-        guard shownPresets.indices.contains(sender.tag) else { return }
-        model.labApply(shownPresets[sender.tag], to: model.ratingTargets)
-    }
-    @objc private func applyPresetAdapting(_ sender: NSMenuItem) {
-        guard shownPresets.indices.contains(sender.tag) else { return }
-        model.labApply(shownPresets[sender.tag], to: model.ratingTargets, adapting: true)
-    }
     @objc private func pick() { sheet.lab.toggleMark(.pick) }
     @objc private func reject() { sheet.lab.toggleMark(.reject) }
     @objc private func unmark() { model.setFlag(nil) }
@@ -1032,10 +996,10 @@ extension ContactSheetView: NSDraggingSource {
     @objc private func copyEdits() { model.copyEdits(from: item) }
     @objc private func copyEditsChoosing() { model.copyEditsChoosing(from: item) }
     @objc private func pasteEdits() { model.pasteEdits() }
+    @objc private func applyToSelection() { model.chooseApplying(to: model.ratingTargets) }
     @objc private func duplicate() { model.duplicate() }
     @objc private func resetEdits() { model.resetEdits() }
     @objc private func export() { model.exportPanel() }
-    @objc private func pasteFromPrevious() { model.pasteFromPrevious(onto: model.ratingTargets) }
     @objc private func remove() { sheet.lab.requestRemove(model.ratingTargets) }
     @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting(model.ratingTargets.map(\.photoFile)) }
 }

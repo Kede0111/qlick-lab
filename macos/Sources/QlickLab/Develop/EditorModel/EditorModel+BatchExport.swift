@@ -76,7 +76,7 @@ extension EditorModel {
                                         example: { names, format in
                                             var options = BatchOptions(); options.naming = names.naming; options.custom = names.custom
                                             options.format = format.rawValue
-                                            return options.fileName(name: Self.batchName(first.item, title: first.title), film: first.state.film)
+                                            return options.fileName(name: Self.batchName(first.item, title: first.title), film: first.state.fileTag)
                                         }) { engine, size, save in
             let extras = (size.summary.map { " \($0)." } ?? "") + (save.summary(export: true, previewSpace: previewSpace).map { " \($0)." } ?? "")
             let what = count == 1 ? "With its own edits, crop and border." : "Each of the \(count) photographs with its own edits, crop and border, one after another."
@@ -198,7 +198,7 @@ extension EditorModel {
                 item.look = library.looks[target]
                 let film = item.state.film, paper = item.state.paper
                 let missing = [films.contains { $0.id == film } ? nil : "the film “\(film)”", papers.contains { $0.id == paper } ? nil : "the paper “\(paper)”"].compactMap { $0 }
-                if !missing.isEmpty {
+                if !missing.isEmpty, !item.state.isScan {
                     item.status = .failed
                     item.reason = "Edited with \(missing.joined(separator: " and ")), which this version of Qlick Lab doesn’t have."
                 }
@@ -207,7 +207,7 @@ extension EditorModel {
                 item.state = newPhotoState(after: current)
                 item.needsMatch = matchable(item.state)
             }
-            item.fileName = options.fileName(name: Self.batchName(target, title: title), film: item.state.film)
+            item.fileName = options.fileName(name: Self.batchName(target, title: title), film: item.state.fileTag)
             // What its file will say of its development.
             let recipe = target == open ? appliedPreset.flatMap { url in presets.first { $0.url == url }?.name } : restores[target]?.recipe
             item.xmp = labXMP(state: item.state, summary: library.summary(for: target), recipe: recipe, photo: photo, metadata: .all)
@@ -340,8 +340,8 @@ extension EditorModel {
     /// A batch photograph's XMP, with its film and paper as it develops (`state`) and the metadata `save` keeps.
     func batchXMP(_ item: BatchItem, state: EditState, save: SaveSettings) -> LabXMP {
         var xmp = item.xmp ?? LabXMP(rating: item.rating, photo: item.item.photoFile)
-        let scanned = state.params["io.scan_film"].bool
-        xmp.film = filmName(state.film); xmp.paper = scanned ? nil : paperName(state.paper)
+        (xmp.film, xmp.paper) = developmentNames(state, photo: item.item.photoFile)
+        if state.isScan { xmp.recipe = nil }
         xmp.personal = save.metadata != .none
         return xmp
     }

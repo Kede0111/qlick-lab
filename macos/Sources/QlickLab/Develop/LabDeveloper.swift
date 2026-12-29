@@ -21,7 +21,7 @@ import ImageIO
         var space: String? = nil
     }
 
-    private let model: EditorModel
+    let model: EditorModel
     private var engine: EngineClient?
     private var idle: Task<Void, Never>?
     private var held: [Key: CGImage] = [:]
@@ -70,10 +70,7 @@ import ImageIO
 
     private func develop(_ request: Request) async -> CGImage? {
         if request.original { return await original(request) }
-        guard let paths = model.labEnginePaths else { return nil }
-        idle?.cancel(); idle = nil
-        if engine == nil { engine = try? EngineClient(paths: paths, quality: .userInitiated); engine?.label = "lab" }
-        guard let engine else { return nil }
+        guard let engine = helper() else { return nil }
         var preset: String?
         if let recipe = request.recipe {
             guard let file = model.presets.first(where: { $0.url == recipe }), let text = model.labPresetText(file) else { return nil }
@@ -83,6 +80,14 @@ import ImageIO
                                            space: request.space)
         stopSoon()
         return image
+    }
+
+    /// The helper, started if it's not there, and kept while it works: `stopSoon` after.
+    func helper() -> EngineClient? {
+        guard let paths = model.labEnginePaths else { return nil }
+        idle?.cancel(); idle = nil
+        if engine == nil { engine = try? EngineClient(paths: paths, quality: .userInitiated); engine?.label = "lab" }
+        return engine
     }
 
     /// The file as macOS shows it, cropped and turned as its development is, so the two lie over one another.
@@ -135,7 +140,7 @@ import ImageIO
     }
 
     /// Quits the helper after a while without work.
-    private func stopSoon() {
+    func stopSoon() {
         idle?.cancel()
         idle = Task { [weak self] in
             try? await Task.sleep(for: .seconds(45))

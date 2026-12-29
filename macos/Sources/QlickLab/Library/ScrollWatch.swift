@@ -92,24 +92,24 @@ import SwiftUI
     func scroll(y: CGFloat) { scroll(to: CGPoint(x: visible?.minX ?? pending?.x ?? 0, y: y)) }
 }
 
-/// The film strip's frames laid out: each one's left edge and width, edge to
-/// edge but for the gaps. Worked out, never measured, like `SheetLayout`.
+/// The film strip's frames laid out: each one's left edge and width, `gap`
+/// apart, with `lead` of bare film at both ends. Worked out, never measured, like `SheetLayout`.
 struct StripLayout: Equatable {
     let xs: [CGFloat]
     let widths: [CGFloat]
     /// The whole row's width.
     let width: CGFloat
 
-    init(widths: [CGFloat]) {
-        var xs: [CGFloat] = [], x: CGFloat = 0
+    init(widths: [CGFloat], gap: CGFloat, lead: CGFloat = 0) {
+        var xs: [CGFloat] = [], x = lead
         xs.reserveCapacity(widths.count)
         for width in widths {
             xs.append(x)
-            x += width + Theme.Size.stripGap
+            x += width + gap
         }
         self.xs = xs
         self.widths = widths
-        width = PhotoBrowser.rowWidth(widths)
+        width = widths.isEmpty ? 0 : x - gap + lead
     }
 
     var count: Int { xs.count }

@@ -233,8 +233,8 @@ pub struct DisplayPost {
     /// Whether the scan is encoded with the output space's curve; the tables
     /// below are that curve's.
     pub encoded: bool,
-    /// Encoded → linear, on [0, 1].
-    pub decode: Vec<f32>,
+    /// Encoded → linear, on [0, 1], channel by channel.
+    pub decode: [Vec<f32>; 3],
     /// Linear → encoded, sampled on √x.
     pub encode: Vec<f32>,
     /// Linear luminance → adjusted linear luminance, sampled on √Y.

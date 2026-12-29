@@ -199,30 +199,45 @@ extension EditorModel {
         for photo in before.keys { library.reload(photo) }
         // The open photograph's own history is of edits that are gone.
         if openChanged { undoManager?.removeAllActions(withTarget: self) }
-        registerSidecarUndo(before, action: action)
+        var changes: SidecarChanges = [:]
+        for (photo, was) in before {
+            // Unread, it's no change to take back.
+            guard let after = try? sidecars?.readPending(photo: photo) as JSONValue?? else { continue }
+            changes.note(photo, before: was, after: after)
+        }
+        registerSidecarUndo(changes, action: action)
         writeSidecars()
     }
 
-    func registerSidecarUndo(_ files: [URL: JSONValue?], action: String) {
+    /// One undo step for `files`, if any changed. `growing`: more is to join it.
+    @discardableResult func registerSidecarUndo(_ files: SidecarChanges, action: String, growing: Bool = false) -> SidecarUndo? {
+        guard growing || !files.isEmpty else { return nil }
+        let step = SidecarUndo(files)
         undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restoreSidecars(files, action: action) }
+            MainActor.assumeIsolated { self?.restoreSidecars(step.changes, action: action) }
         }
         undoManager?.setActionName(action)
+        return step
     }
 
-    /// Puts `files` back as they were (undo), keeping them as they are now
-    /// for redo. The open photograph shows its edits as restored; a
-    /// duplicate that's gone gives way to its photograph.
-    func restoreSidecars(_ files: [URL: JSONValue?], action: String) {
+    /// Takes back what was changed in `files` (undo), and only that: what was
+    /// edited since stays. Kept as they are now for redo. The open photograph
+    /// shows its edits as restored; a duplicate that's gone gives way to its photograph.
+    func restoreSidecars(_ files: SidecarChanges, action: String) {
         guard let sidecars, !closing else { return }
         // A recipe still balancing would write over what's put back.
         applyTask?.cancel()
-        sidecarWrite?.cancel(); sidecarWrite = nil
-        var now: [URL: JSONValue?] = [:]
-        for (photo, raw) in files {
+        // The open photograph's last edits are in its sidecar first: they're not what's undone.
+        flushSidecar()
+        let table = sidecarLookup.flatMap { try? SidecarDefaults.load(version: SidecarDefaults.latest, data: $0.data) }
+        let plain = table.map { PhotoSidecar.encodeEdits(plainState, matchSolved: false, table: $0) }
+        var now: SidecarChanges = [:]
+        for (photo, changes) in files {
             let current: JSONValue?
             do { current = try sidecars.readPending(photo: photo) } catch { continue }
-            now[photo] = .some(current)
+            let raw = changes.reversed().reduce(current) { $1.undone(in: $0, plain: plain) }
+            guard raw != current else { continue }
+            now.note(photo, before: current, after: raw)
             sidecars.enqueue(SidecarPatch(variant: "", replacement: .some(raw), defaultsVersion: SidecarDefaults.latest, app: Self.appVersion), for: photo)
             library.reload(photo)
         }
@@ -233,7 +248,7 @@ extension EditorModel {
         if let current = selection.current, let id = current.variantID, library.duplicates[current.photoFile]?.contains(id) != true {
             selection.select(current.photoFile)
         }
-        if let source, files.keys.contains(source) {
+        if let source, now.keys.contains(source) {
             if let id = sourceVariant, library.duplicates[source]?.contains(id) != true {
                 open(source, restoring: nil)
             } else {

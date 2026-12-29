@@ -84,8 +84,8 @@ extension EditorModel {
         return withPreferences(next)
     }
 
-    /// The Post settings Develop's Tone shows, which a photograph reopened keeps.
-    static let postToneKept = ["post.whites", "post.blacks"]
+    /// The Post settings Develop's Tone and Curve show, which a photograph reopened keeps.
+    static let postToneKept = ["post.whites", "post.blacks"] + CurvePlace.print.paths
 
     /// Saved edits under the engine's current defaults. `legacy`: a schema 2
     /// session's, which may predate lens correction and the preview limit.
@@ -105,7 +105,7 @@ extension EditorModel {
         // Sessions from before Image Size may carry the old working-resolution factor.
         let factor = defaults[ImageSize.factorPath]
         if factor != .null { restored.params[ImageSize.factorPath] = factor }
-        // Of Post, the inspector edits only Whites and Blacks (Tone); an older session's other Post
+        // Of Post, the inspector edits only Whites and Blacks (Tone) and the curves; an older session's other Post
         // edits would otherwise stay applied with no control to undo them.
         if defaults["post"] != .null {
             let kept = Self.postToneKept.map { ($0, restored.params[$0]) }
@@ -184,7 +184,7 @@ extension EditorModel {
             }
         }
         guard let restore else { photoSidecar = nil; return }
-        library.opened(sourceItem ?? url, summary: LibrarySummary(rating: restore.rating, flag: restore.flag, edited: restore.edits != nil, problem: restore.problem,
+        library.opened(sourceItem ?? url, summary: LibrarySummary(rating: restore.rating, flag: restore.flag, edited: restore.edits != nil && state.touched, scan: state.scan, problem: restore.problem,
                                                                   words: restore.words))
         var context = sidecarContext(for: url, restore: restore)
         context.missingFilm = missingFilm; context.missingPaper = missingPaper
@@ -274,7 +274,7 @@ extension EditorModel {
         if let cropSession { current.crop = cropSession.settings }
         let edited = Self.userEdits(current) != context.opened
         let edits: JSONValue?
-        if edited || context.editedAtOpen {
+        if (edited || context.editedAtOpen) && !plainAgain(current, opened: context.opened) {
             guard let stored = storedEdits(current, context) else { return nil }
             edits = stored
         } else {
@@ -290,7 +290,7 @@ extension EditorModel {
         guard let sidecars, var context = photoSidecar, let (photo, patch, edits) = sidecarPatchToSend().map({ ($0.photo, $0.patch, $0.edits) }) else { return nil }
         sidecars.enqueue(patch, for: photo)
         var summary = library.summary(for: photo)
-        summary.edited = edits != nil
+        summary.edited = edits != nil && state.touched; summary.scan = edits != nil ? state.scan : .off
         library.set(summary, for: photo)
         // Its look too, which names its edited thumbnail.
         library.reload(photo)
@@ -475,7 +475,12 @@ extension EditorModel {
     /// settings count as edits.
     var openPhotographEdited: Bool {
         guard let context = photoSidecar, context.photo == source else { return true }
-        return context.editedAtOpen || Self.userEdits(state) != context.opened
+        return (context.editedAtOpen || Self.userEdits(state) != context.opened) && !plainAgain(state, opened: context.opened)
+    }
+
+    /// Opened as a lab's scan and not one any more, with nothing else changed: a photograph without edits.
+    private func plainAgain(_ current: EditState, opened: EditState) -> Bool {
+        opened.isScan && !current.isScan && Self.userEdits(current.unmatched) == Self.userEdits(plainState.unmatched)
     }
 
     /// A photograph without edits, not following any other.
@@ -515,9 +520,11 @@ extension EditorModel {
         // A photograph as if never edited names no recipe either (its sidecar drops it below).
         if reset { for item in items { appliedPresets[item] = nil } }
         let open = sourceItem
+        // A lab's scan reset stays a lab's scan, as it came from the lab: it's what the file is, not an edit.
+        func scanAfresh(_ state: EditState) -> EditState { newPhotoState(after: state).declared(state.scan, defaults: defaults) }
         guard sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             // Nothing is saved per photograph: only the open one changes, as any edit would.
-            if let open, items.contains(open) { apply(reset ? newPhotoState(after: state) : transformItem(open, state), action: action) }
+            if let open, items.contains(open) { apply(reset ? scanAfresh(state) : transformItem(open, state), action: action, declaring: reset) }
             let unsaved = items.contains { $0 != open } ? (sidecarsEnabled ? "Not saved" : "Not saved: Settings › Save ratings and edits is off") : nil
             libraryNote = LibraryNote(text: note, detail: unsaved, count: items.count, serial: (libraryNote?.serial ?? 0) + 1)
             return
@@ -536,12 +543,14 @@ extension EditorModel {
                     }
                     // Nothing pasted onto nothing.
                     if fromUnedited != nil, !openPhotographEdited { continue }
-                    let pasted = transformItem(item, state)
+                    let pasted = reset && state.isScan ? scanAfresh(state) : transformItem(item, state).keepingScan(of: state)
+                    let clears = reset && !state.isScan
+                    if reset, !clears { sidecars.enqueue(forgettingRecipe(context.variant, primary: context.variantIsNew), for: photo) }
                     let cleared = fromUnedited.map { holdsNoEdits(pasted, pasting: $0) } ?? false
                     if before[photo] == nil { before[photo] = .some(raw) }
                     openChanged = true
-                    if reset || cleared {
-                        replaceState(reset ? newPhotoState(after: state) : pasted)
+                    if clears || cleared {
+                        replaceState(clears ? newPhotoState(after: state) : pasted)
                         // Unedited from here on: a later edit is measured from this.
                         sidecarWrite?.cancel(); sidecarWrite = nil
                         sidecars.enqueue(SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: .some(nil),
@@ -565,10 +574,13 @@ extension EditorModel {
                 let version = sidecar?.defaultsVersion ?? SidecarDefaults.latest
                 let table = try SidecarDefaults.load(version: version, data: lookup.data)
                 var edits: JSONValue?
-                if !reset {
+                if reset, PhotoSidecar.scan(in: variant?.edits) != .off, let stored = variant?.edits {
+                    let base = restoredState(try PhotoSidecar.decodeEdits(stored, table: table).state, legacy: false)
+                    edits = PhotoSidecar.encodeEdits(plainState.declared(base.scan, defaults: defaults), matchSolved: false, table: table)
+                } else if !reset {
                     let saved = try variant?.edits.map { try PhotoSidecar.decodeEdits($0, table: table) }
                     let base = saved.map { restoredState($0.state, legacy: false) } ?? plainState
-                    let pasted = transformItem(item, base)
+                    let pasted = transformItem(item, base).keepingScan(of: base)
                     // Its match, if on, is solved again when it opens: the edits it was solved for changed.
                     if !(fromUnedited.map { holdsNoEdits(pasted, pasting: $0) } ?? false) {
                         edits = PhotoSidecar.encodeEdits(pasted, matchSolved: false, table: table)
@@ -583,6 +595,11 @@ extension EditorModel {
         }
         finishSidecarChange(before, action: action, openChanged: openChanged)
         libraryNote = LibraryNote(text: note, detail: unsaved, count: items.count, serial: (libraryNote?.serial ?? 0) + 1)
+    }
+
+    /// A photograph's sidecar without the recipe it names.
+    private func forgettingRecipe(_ variant: String, primary: Bool) -> SidecarPatch {
+        SidecarPatch(variant: variant, primary: primary, recipe: .some(nil), defaultsVersion: SidecarDefaults.latest, app: Self.appVersion)
     }
 
     /// New Version: another version of each item, a new variant in its sidecar

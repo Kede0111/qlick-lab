@@ -492,7 +492,7 @@ import UserNotifications
     }
     /// The mask shows while the halation is on: not on a scanned negative printed with no film, which has none.
     var showsHalationMask: Bool {
-        halationMask && state.params["film_render.halation.active"].bool && !(state.params["io.no_film"].bool && !state.params["io.scan_film"].bool)
+        halationMask && !state.isScan && state.params["film_render.halation.active"].bool && !(state.params["io.no_film"].bool && !state.params["io.scan_film"].bool)
     }
     var cropping: Bool { cropSession != nil }
     var canShowOriginal: Bool { image != nil && !cropping }

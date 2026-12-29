@@ -201,6 +201,10 @@ struct ContactSheetRenderer {
         }
     }
 
+    var perforationRadius: CGFloat {
+        layout.style == .classic && layout.design == .realistic ? ContactSheetLayout.perforationMM.corner * layout.millimetre : max(layout.perforation * 0.09, 0.8)
+    }
+
     /// The film of a row: its base, its perforations, and the sheet showing through them.
     func drawStrip(_ context: CGContext, row: Int) {
         guard layout.style != .detail, layout.showsFilm else { return }
@@ -211,7 +215,7 @@ struct ContactSheetRenderer {
         context.setFillColor(palette.film)
         context.fill(strip)
         context.setFillColor(palette.hole)
-        let radius = layout.style == .classic && layout.design == .realistic ? ContactSheetLayout.perforationMM.corner * layout.millimetre : max(layout.perforation * 0.09, 0.8)
+        let radius = perforationRadius
         for top in [true, false] {
             for hole in layout.perforations(strip: strip, top: top) {
                 context.addPath(CGPath(roundedRect: hole, cornerWidth: radius, cornerHeight: radius, transform: nil))
@@ -367,7 +371,9 @@ struct ContactSheetRenderer {
                   at: CGPoint(x: window.minX + 1, y: window.maxY + layout.printBand + layout.perforation + size + 2), maxWidth: window.width, in: context)
     }
 
-    private func drawEdgePrint(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect, strip: CGRect) {
+    /// A frame's number, its name, its stars and the stock's name, on the film or the sheet round `window`. Develop's film
+    /// strip prints its edges with it too.
+    func drawEdgePrint(_ context: CGContext, index: Int, _ content: SheetFrameContent, window: CGRect, strip: CGRect) {
         let h = min(layout.frame.width, layout.frame.height)
         // Without the film the edge print is written on the sheet itself.
         let ink = layout.showsFilm ? palette.ink : palette.writing, inkDim = layout.showsFilm ? palette.inkDim : palette.writingDim
@@ -493,13 +499,18 @@ struct ContactSheetRenderer {
     func drawSelection(_ context: CGContext, index: Int, _ content: SheetFrameContent) {
         guard content.current || content.selected else { return }
         let picture = pictureRect(index, content)
-        let full = min(max(layout.long / 70, 1.6), 3.4)
-        let weight = content.current ? full : max(full * 0.5, 1), colour = boxesInGrey ? CGColor(gray: 0.55, alpha: 1) : Self.boxColour
-        for stroke in GreasePencil.box(in: picture.insetBy(dx: -full * 1.6, dy: -full * 1.6), seed: content.name, weight: weight) {
+        let colour = boxesInGrey ? CGColor(gray: 0.55, alpha: 1) : Self.boxColour
+        for stroke in Self.boxStrokes(round: picture, long: layout.long, current: content.current, name: content.name) {
             context.setFillColor(colour.copy(alpha: CGFloat(stroke.opacity)) ?? colour)
             context.addPath(stroke.path())
             context.fillPath()
         }
+    }
+
+    /// The box round `picture`, on film whose frames are `long`.
+    static func boxStrokes(round picture: CGRect, long: CGFloat, current: Bool, name: String) -> [GreasePencil.Stroke] {
+        let full = min(max(long / 70, 1.6), 3.4)
+        return GreasePencil.box(in: picture.insetBy(dx: -full * 1.6, dy: -full * 1.6), seed: name, weight: current ? full : max(full * 0.5, 1))
     }
 
     // MARK: Helpers

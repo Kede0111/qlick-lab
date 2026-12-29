@@ -84,6 +84,11 @@ extension LabState {
         }
         catalog.changed = { [weak self] in self?.indexChanged() }
         store.smartFrames = { [weak self] rules in self?.smartFrames(rules) ?? [] }
+        store.isLabScan = { [weak self] path in
+            guard let self else { return false }
+            _ = self.catalog.generation
+            return self.catalog.photos[path]?.scan != nil
+        }
         store.listedFrames = { [weak self] view in self?.listedFrames(view) ?? [] }
         model.library.recordFilter = { [weak self] item, rules in
             guard let self else { return true }
@@ -211,6 +216,7 @@ extension LabState {
         }()
         if let summary = model.library.summaries[item] {
             record.rating = summary.rating; record.flag = summary.flag; record.words = summary.words; record.edited = summary.edited
+            record.labScan = summary.scan != .off
         }
         return record
     }
@@ -226,7 +232,7 @@ extension LabState {
         record.rating = photo.rating
         record.flag = photo.flag.flatMap(PhotoSidecar.Flag.init(rawValue:))
         record.words = PhotoWords(label: photo.label.flatMap(ColorLabel.init(rawValue:)), keywords: photo.keywords, title: photo.title, caption: photo.caption)
-        record.edited = photo.edited
+        record.edited = photo.edited; record.labScan = photo.scan != nil
         let names = stockNames
         record.filmsDeveloped = photo.films + photo.films.compactMap { names[$0] }
         record.filmNames = photo.films.map { names[$0] ?? $0 }

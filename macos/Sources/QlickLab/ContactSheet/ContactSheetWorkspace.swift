@@ -125,6 +125,8 @@ struct SheetToolbar: View {
             QIconButton(symbol: lab.sheet.lightTable ? "lightbulb.fill" : "lightbulb", help: "Light table", active: lab.sheet.lightTable) { lab.sheet.lightTable.toggle() }
             QIconButton(symbol: "rectangle.portrait.rotate", help: strips && lab.sheet.runsDown ? "Wide frames on their side" : "Upright frames on their side", active: lab.sheet.sidewaysVerticals) { lab.sheet.sidewaysVerticals.toggle() }
             }
+            QIconButton(symbol: "slider.horizontal.3", help: "Apply to the selection (⇧⌘Y)", active: lab.applying != nil) { model.chooseApplying(to: model.editTargets) }
+                .disabled(!model.canChangeEdits || model.editTargets.isEmpty).opacity(model.editTargets.isEmpty ? 0.35 : 1)
             FileNamesMenu(lab: lab)
             QIconButton(symbol: "info.circle", help: "Information (⌘I)", active: lab.sheet.showInfo) { lab.sheet.showInfo.toggle() }
             QIconButton(symbol: "line.3.horizontal.decrease.circle", help: "Filters and sorting (\\)", active: lab.filterBarVisible) { lab.filterBarVisible.toggle() }
@@ -227,7 +229,7 @@ struct FrameInfoPanel: View {
                 if !facts.exposureLine.isEmpty { row("Exposure", facts.exposureLine) }
                 if let pixels = facts.pixels { row("Pixels", "\(Int(pixels.width)) × \(Int(pixels.height))") }
             }
-            row("Film", summary.edited ? filmName : "\(model.films.first { $0.id == model.newPhotoFilm }?.name ?? model.newPhotoFilm) (default)")
+            row("Film", summary.scan != .off ? scanLine(summary.scan) : summary.edited ? filmName : "\(model.films.first { $0.id == model.newPhotoFilm }?.name ?? model.newPhotoFilm) (default)")
             if summary.rating > 0 { row("Rating", String(repeating: "★", count: summary.rating)) }
             if card {
                 if ColorLabel.inInterface, let label = summary.label { row("Label", LabelNames.name(label)) }
@@ -239,6 +241,12 @@ struct FrameInfoPanel: View {
         .padding(card ? 14 : 0)
         .frame(width: card ? 270 : nil, alignment: .leading)
         .background { if card { Color.clear.glass(RoundedRectangle(cornerRadius: Theme.Radius.control, style: .continuous)) } }
+    }
+
+    /// A lab's scan, on the film of its folder's card if it names one.
+    private func scanLine(_ kind: ScanKind) -> String {
+        let loaded = model.lab.record(for: item).filmLoaded
+        return loaded.isEmpty ? kind.name : "\(loaded) · \(kind.name)"
     }
 
     /// The film an edited frame was developed on, from its sidecar.

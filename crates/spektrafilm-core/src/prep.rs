@@ -5,6 +5,7 @@
 //! The self-guided base needs the complete frame, never independently cropped tiles.
 //! Arithmetic stays f32 in reference builds, matching Sawmill's recovered core.
 //! From yosoyelchris's Negs fork (`prep-raw-scopes`, d2a144d); see the upstream note prep.md (docs/README.md).
+use crate::curves::ChannelCurves;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use spektrafilm_math::{
@@ -13,7 +14,7 @@ use spektrafilm_math::{
     precision::{from_f32, from_f64, to_f64},
 };
 mod guided;
-mod regions;
+pub(crate) mod regions;
 
 /// The largest scene placement, in stops either way: the camera match (up to
 /// 3) plus the photographer's own exposure (up to 5).
@@ -25,7 +26,7 @@ pub const MAX_EXPOSURE_EV: f32 = 8.0;
 /// Deserializing validates: params from the app, CLI, presets or the web
 /// worker can't carry an out-of-range Prep into the render, where the film
 /// exposure has no error path.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, try_from = "UncheckedPrepParams")]
 pub struct PrepParams {
     /// Absolute scene placement after camera metering/EV, before recovered
@@ -44,6 +45,10 @@ pub struct PrepParams {
     pub mixer_hue: [f32; 8],
     pub mixer_saturation: [f32; 8],
     pub mixer_luminance: [f32; 8],
+    /// Curves on the scene as the film will see it, last: exposure in and out,
+    /// in stops, mid-grey in the middle ([`CURVE_STOPS`]).
+    #[serde(flatten)]
+    pub curves: ChannelCurves,
 }
 
 /// [`PrepParams`] as read, before validation.
@@ -62,6 +67,8 @@ struct UncheckedPrepParams {
     mixer_hue: [f32; 8],
     mixer_saturation: [f32; 8],
     mixer_luminance: [f32; 8],
+    #[serde(flatten)]
+    curves: ChannelCurves,
 }
 
 impl TryFrom<UncheckedPrepParams> for PrepParams {
@@ -80,6 +87,7 @@ impl TryFrom<UncheckedPrepParams> for PrepParams {
             mixer_hue: p.mixer_hue,
             mixer_saturation: p.mixer_saturation,
             mixer_luminance: p.mixer_luminance,
+            curves: p.curves,
         };
         params.validate()?;
         Ok(params)
@@ -95,7 +103,12 @@ impl PrepParams {
     /// path folds into its front pass with the camera's exposure instead of
     /// preparing the frame on the CPU.
     pub fn is_exposure_only(&self) -> bool {
-        self.exposure_ev != 0.0 && (PrepParams { exposure_ev: 0.0, ..*self }).is_identity()
+        self.exposure_ev != 0.0 && !self.reshapes()
+    }
+
+    /// Something other than the exposure is set.
+    pub fn reshapes(&self) -> bool {
+        !(PrepParams { exposure_ev: 0.0, ..self.clone() }).is_identity()
     }
 
     pub fn validate(&self) -> Result<(), String> {
@@ -164,6 +177,7 @@ impl PreparedKey {
             .chain(p.mixer_saturation)
             .chain(p.mixer_luminance)
             .map(f32::to_bits)
+            .chain(p.curves.bits())
             .collect(),
             spotting: params.spotting.clone(),
         }
@@ -483,6 +497,19 @@ impl Mixer {
     }
 }
 
+/// The curves' scale: this many stops either side of mid-grey, as the tone
+/// graph shows the film's exposure.
+pub const CURVE_STOPS: f32 = 6.0;
+
+/// `v`, linear, with its exposure moved along channel `c`'s curves. What lies
+/// beyond the scale goes with its end.
+fn curve_exposure(curves: &crate::curves::Tabulated, c: usize, v: f32) -> f32 {
+    const MID_GREY: f32 = crate::tone_curve::MID_GREY as f32;
+    // No light, or less (a colour out of Rec.709), moves as the deepest tone does.
+    let x = if v > 0.0 { ((v / MID_GREY).log2() / CURVE_STOPS + 1.0) / 2.0 } else { 0.0 };
+    v * ((curves.at(c, x) - x) * 2.0 * CURVE_STOPS).exp2()
+}
+
 /// Apply Prep to linear pixels in `input_color_space`, returning to that same
 /// space. The bridge uses Bradford adaptation (e.g. D50 ProPhoto to D65 Rec.709)
 /// and exact matrix inverses. No gamut clamp or display transform is applied.
@@ -491,7 +518,7 @@ impl Mixer {
 ///
 /// Order: exposure, Highlights and Shadows (linear, by regions), the colour mixer,
 /// then the recovered Resolve controls (Contrast, Lift, Gain, Color Boost,
-/// Saturation, Midtone Detail).
+/// Saturation, Midtone Detail), and the curves.
 pub fn apply_linear(
     image: &mut ImageBuf,
     params: &PrepParams,
@@ -519,12 +546,7 @@ pub fn apply_linear(
     }
     // Placement alone must not round-trip through the recovered f32 control
     // space: a uniform gain is exact in any linear RGB primaries.
-    if (PrepParams {
-        exposure_ev: 0.0,
-        ..*params
-    })
-    .is_identity()
-    {
+    if !params.reshapes() {
         return Ok(());
     }
     let space = RgbColourspace::input(input_color_space);
@@ -583,6 +605,13 @@ pub fn apply_linear(
             *p = core(p.map(encode709), b, s, &lut, affine, contrast).map(decode709);
         });
     }
+    if let Some(curves) = params.curves.tabulated() {
+        linear.par_iter_mut().for_each(|p| {
+            for (c, v) in p.iter_mut().enumerate() {
+                *v = curve_exposure(&curves, c, *v);
+            }
+        });
+    }
     let finite = image
         .data
         .par_chunks_mut(3)
@@ -606,6 +635,25 @@ pub fn apply_linear(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_scenes_curve_moves_exposures_in_stops() {
+        let mid = crate::tone_curve::MID_GREY;
+        let run = |curves: ChannelCurves, values: &[f64]| {
+            let mut image = ImageBuf::from_data(values.len() as u32, 1, values.iter().flat_map(|&v| [from_f64(v); 3]).collect());
+            apply_linear(&mut image, &PrepParams { curves, ..Default::default() }, "ProPhoto RGB").unwrap();
+            image.data.iter().map(|&v| to_f64(v)).collect::<Vec<_>>()
+        };
+        // Mid-grey a stop up: a twelfth of the scale.
+        let lifted = |points: Vec<[f32; 2]>| ChannelCurves { curve: points, ..Default::default() };
+        let out = run(lifted(vec![[0.0, 0.0], [0.5, 0.5 + 1.0 / 12.0], [1.0, 1.0]]), &[mid, mid * 64.0, mid * 256.0, 0.0]);
+        assert!((out[0] / mid - 2.0).abs() < 0.01, "{out:?}");
+        assert!((out[3] / (mid * 64.0) - 1.0).abs() < 1e-3 && (out[6] / (mid * 256.0) - 1.0).abs() < 1e-3, "beyond the scale: {out:?}");
+        assert!(out[9..].iter().all(|v| *v == 0.0));
+        // One channel alone colours the scene.
+        let red = run(ChannelCurves { curve_red: vec![[0.0, 0.0], [0.5, 0.6], [1.0, 1.0]], ..Default::default() }, &[mid]);
+        assert!(red[0] > red[1] * 1.1, "{red:?}");
+    }
+
     // Generated from the unchanged shipped shader core, compiled as an independent
     // C++ oracle. See rawcontrols-trace-oracle.py and its provenance receipt.
     #[test]

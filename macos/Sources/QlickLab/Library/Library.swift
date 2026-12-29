@@ -40,6 +40,8 @@ struct LibrarySummary: Equatable, Sendable {
     var rating = 0
     var flag: PhotoSidecar.Flag?
     var edited = false
+    /// A lab's scan, as declared.
+    var scan = ScanKind.off
     /// Why its sidecar isn't used (unreadable, from a newer version).
     var problem: String?
     /// Its colour label, keywords, title and caption.
@@ -54,7 +56,8 @@ extension PhotoSidecar {
     var summary: LibrarySummary { variants.first.map(Self.summary(of:)) ?? LibrarySummary() }
 
     static func summary(of variant: Variant) -> LibrarySummary {
-        LibrarySummary(rating: variant.rating, flag: variant.flag, edited: variant.edits != nil, words: variant.words)
+        LibrarySummary(rating: variant.rating, flag: variant.flag, edited: variant.edits.map(edited(in:)) ?? false,
+                       scan: scan(in: variant.edits), words: variant.words)
     }
 
     /// Each library item of the photograph: itself (the first variant) and its duplicates.
@@ -64,6 +67,19 @@ extension PhotoSidecar {
             LibraryItemRead(item: index == 0 ? photo : photo.variant(variant.id), summary: Self.summary(of: variant),
                             look: Self.look(of: variant.edits, defaultsVersion: defaultsVersion))
         }
+    }
+
+    /// Whether stored edits change anything: a scan only declared one is the lab's own picture still.
+    static func edited(in edits: JSONValue) -> Bool {
+        scan(in: edits) == .off || edits["crop"] != .null || edits["border"] != .null || ScanKind.touched(edits["params"])
+    }
+
+    /// What stored edits declare the photograph as.
+    static func scan(in edits: JSONValue?) -> ScanKind { edits.flatMap { ScanKind(rawValue: $0["params"][ScanKind.path].string) } ?? .off }
+
+    /// The films its versions are developed on, by stock id: none for a lab's scan.
+    var developedFilms: Set<String> {
+        Set(variants.compactMap { Self.scan(in: $0.edits) == .off ? $0.edits?["film"].string : nil }.filter { !$0.isEmpty })
     }
 
     /// Identifies how stored edits develop: a hash of them and the table
@@ -116,17 +132,19 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     var film: String?
     var camera: String?
     var lens: String?
+    /// Only a lab's scans, RAW files or other pictures (`PhotoField.source`'s choices).
+    var source: String?
 
     var active: Bool { self != LibraryFilter() }
 
     init(rating: Rating = .any, flags: Set<Flag> = [], editedOnly: Bool = false, labels: Set<ColorLabel> = [], unlabelled: Bool = false,
-         keyword: String? = nil, search: String = "", period: String? = nil, film: String? = nil, camera: String? = nil, lens: String? = nil) {
+         keyword: String? = nil, search: String = "", period: String? = nil, film: String? = nil, camera: String? = nil, lens: String? = nil, source: String? = nil) {
         self.rating = rating; self.flags = flags; self.editedOnly = editedOnly
         self.labels = labels; self.unlabelled = unlabelled; self.keyword = keyword
-        self.search = search; self.period = period; self.film = film; self.camera = camera; self.lens = lens
+        self.search = search; self.period = period; self.film = film; self.camera = camera; self.lens = lens; self.source = source
     }
 
-    private enum CodingKeys: String, CodingKey { case rating, flags, editedOnly, labels, unlabelled, keyword, search, period, film, camera, lens }
+    private enum CodingKeys: String, CodingKey { case rating, flags, editedOnly, labels, unlabelled, keyword, search, period, film, camera, lens, source }
 
     /// A filter saved before the labels and keywords reads as it was.
     init(from decoder: Decoder) throws {
@@ -142,6 +160,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         film = try container.decodeIfPresent(String.self, forKey: .film)
         camera = try container.decodeIfPresent(String.self, forKey: .camera)
         lens = try container.decodeIfPresent(String.self, forKey: .lens)
+        source = try container.decodeIfPresent(String.self, forKey: .source)
     }
 
     /// What the filter asks of more than the marks (the search, the period, film, camera, lens), as rules
@@ -155,6 +174,7 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         if let film { group.rules.append(SmartRule(field: .film, op: .is, value: film)) }
         if let camera { group.rules.append(SmartRule(field: .camera, op: .is, value: camera)) }
         if let lens { group.rules.append(SmartRule(field: .lens, op: .is, value: lens)) }
+        if let source { group.rules.append(SmartRule(field: .source, op: .is, value: source)) }
         return group
     }
 

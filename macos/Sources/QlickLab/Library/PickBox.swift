@@ -15,8 +15,6 @@ struct BoxInk: View {
     /// The frame the keys act on: its selection box is the heavier one; the rest of the selection wears a
     /// finer line of the same red pencil, as on the contact sheet.
     var current = true
-    /// The strip's box: a little closer to the picture, with shorter overshoots.
-    var inStrip = false
 
     var body: some View {
         Canvas { context, size in
@@ -24,7 +22,7 @@ struct BoxInk: View {
             let picture = CGSize(width: size.width - 2 * reach, height: size.height - 2 * reach)
             context.translateBy(x: reach, y: reach)
             if picked {
-                let box = inStrip ? PickBox.strip(in: picture, name: name) : PickBox.grid(in: picture, name: name)
+                let box = PickBox.grid(in: picture, name: name)
                 // A pick's box is red, the pencil's colour; where you are is white.
                 context.fill(box.path(in: picture), with: .color(Theme.accent))
             }
@@ -82,8 +80,6 @@ enum PickBox {
 
     /// A pick in the grid: 3 pt out.
     static func grid(in size: CGSize, name: String) -> Box { box(in: size, outset: 3, name: name) }
-    /// A pick in the strip: 2 pt out, the overshoots kept short.
-    static func strip(in size: CGSize, name: String) -> Box { box(in: size, outset: 2, name: name, tight: true) }
     /// Selection in the grid: a second box, 8 pt out, in a 4 pt yellow line
     /// (the page's "Yellow line" over its 2.6 pt stroke).
     static func selection(in size: CGSize, name: String, weight: CGFloat = 4 / 2.6) -> Box {
@@ -101,14 +97,13 @@ enum PickBox {
 
     private static let profile = RejectCross.Profile(keys: [(0, 1.4), (0.05, 2.9), (0.85, 2.6), (1, 0.9)])
 
-    /// The box round a `size` picture, `outset` outside it. `tight` keeps
-    /// the corners and overshoots small (the strip); `weight` scales the
+    /// The box round a `size` picture, `outset` outside it. `weight` scales the
     /// stroke.
-    static func box(in size: CGSize, outset o: CGFloat, name: String, tight: Bool = false, weight: CGFloat = 1) -> Box {
+    static func box(in size: CGSize, outset o: CGFloat, name: String, weight: CGFloat = 1) -> Box {
         var random = RejectCross.Random(seed: seed(name))
         func jitter(_ m: CGFloat) -> CGFloat { (random.next() - 0.5) * 2 * m }
         let kind = kindOf(random.next())
-        let over: CGFloat = tight ? 4 : 12, cj: CGFloat = tight ? 1.5 : 2.6
+        let over: CGFloat = 12, cj: CGFloat = 2.6
         let w = size.width, h = size.height
         var c: [CGPoint] = []
         for (x, y) in [(-o, -o), (w + o, -o), (w + o, h + o), (-o, h + o)] {

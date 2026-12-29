@@ -64,13 +64,15 @@ struct ScannerSection: View {
 /// The operator's keys: cyan, magenta, yellow and density, a key up and a key down each, the clicks between.
 struct ScannerKeys: View {
     let model: EditorModel
+    /// The C, M, Y and D settings the keys press: a film's scan's, or a lab's scan's.
+    var paths = ScannerSettings.keys
 
     private static let channels: [(letter: String, name: String)] = [("C", "Cyan"), ("M", "Magenta"), ("Y", "Yellow"), ("D", "Density")]
 
     var body: some View {
         HStack(spacing: 10) {
             ForEach(Array(Self.channels.enumerated()), id: \.offset) { index, channel in
-                column(path: ScannerSettings.keys[index], letter: channel.letter, name: channel.name)
+                column(path: paths[index], letter: channel.letter, name: channel.name)
                     .help("\(channel.name) · ⇧-click: 3 · double-click: 0")
                 if index == 2 { Rectangle().fill(Theme.line).frame(width: 1).padding(.vertical, 6) }
             }
@@ -99,7 +101,9 @@ struct ScannerKeys: View {
         .frame(maxWidth: .infinity)
     }
 
-    private func press(_ path: String, _ step: Double) {
+    private func press(_ path: String, _ step: Double) { Self.press(model, path, step) }
+
+    @MainActor static func press(_ model: EditorModel, _ path: String, _ step: Double) {
         let reach = ScannerSettings.keyReach
         let next = Swift.min(Swift.max((model.value(path).scannerNumber ?? 0) + step, -reach), reach)
         model.set(path, .number(next))
@@ -110,6 +114,30 @@ struct ScannerKeys: View {
         let rounded = clicks.rounded()
         let text = abs(clicks - rounded) < 0.05 ? String(Int(rounded.magnitude)) : String(format: "%.1f", clicks.magnitude)
         return (clicks > 0 ? "+" : "−") + text
+    }
+}
+
+/// The density key alone, for a scan in black and white: lighter, the clicks, denser.
+struct ScannerDensityKeys: View {
+    let model: EditorModel
+    let path: String
+
+    var body: some View {
+        let clicks = model.value(path).scannerNumber ?? 0
+        HStack(spacing: 8) {
+            RowLabel(title: "Density")
+            Spacer(minLength: 8)
+            ScannerKey(label: "−D") { ScannerKeys.press(model, path, $0 ? -3 : -1) }.frame(width: 52).accessibilityLabel("Less density")
+            Text(ScannerKeys.format(clicks))
+                .font(Theme.serif(14.5, weight: clicks == 0 ? 400 : 700)).monospacedDigit()
+                .foregroundStyle(clicks == 0 ? Theme.dim : Theme.accent)
+                .frame(width: 34).contentShape(Rectangle())
+                .onTapGesture(count: 2) { model.set(path, .number(0)) }
+                .accessibilityLabel("Density").accessibilityValue(ScannerKeys.format(clicks))
+            ScannerKey(label: "+D") { ScannerKeys.press(model, path, $0 ? 3 : 1) }.frame(width: 52).accessibilityLabel("More density")
+        }
+        .padding(.horizontal, Theme.Size.gutter).padding(.vertical, 8)
+        .help("Density · ⇧-click: 3 · double-click: 0")
     }
 }
 

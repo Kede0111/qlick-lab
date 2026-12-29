@@ -50,6 +50,31 @@ import XCTest
         return [m11, film].filter { rules.matches($0, now: date("2026-10-01 12:00")) }.map(\.name)
     }
 
+    /// A lab's scan, a RAW, or any other picture: a scan is one by its declaration, whatever its file.
+    func testTheTypeOfAnImage() {
+        var scan = film
+        scan.labScan = true
+        let records = [m11, film, scan]
+        func found(_ op: RuleOperator, _ value: String) -> [Int] {
+            let rule = SmartRule(field: .source, op: op, value: value)
+            return records.indices.filter { rule.matches(records[$0]) }
+        }
+        XCTAssertEqual(found(.is, "raw"), [0])
+        XCTAssertEqual(found(.is, "image"), [1])
+        XCTAssertEqual(found(.is, "scan"), [2])
+        XCTAssertEqual(found(.isNot, "scan"), [0, 1])
+        XCTAssertEqual(PhotoField.source.choices.map(\.value), ["scan", "raw", "image"])
+        XCTAssertTrue(PhotoField.editable.contains(.source))
+        XCTAssertEqual(PhotoQuery.parse("image:scan").rules, [SmartRule(field: .source, op: .is, value: "scan")])
+        XCTAssertTrue(PhotoQuery.parse("image:scan image:raw").matches(m11), "either")
+
+        var indexed = IndexedPhoto(path: "/a.jpg")
+        XCTAssertTrue(indexed.adopt(summary: LibrarySummary(scan: .color)))
+        XCTAssertEqual(indexed.scan, "color")
+        indexed.adopt(summary: LibrarySummary())
+        XCTAssertNil(indexed.scan)
+    }
+
     // MARK: The search's words
 
     func testFieldsAndPlainWords() {

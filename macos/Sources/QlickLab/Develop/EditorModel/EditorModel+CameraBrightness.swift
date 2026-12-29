@@ -13,7 +13,7 @@ import UserNotifications
 extension EditorModel {
     // MARK: Saving
 
-    var canExportLUT: Bool { hasCatalog && engine != nil && !saving && !exporting && !cropping }
+    var canExportLUT: Bool { hasCatalog && !isScan && engine != nil && !saving && !exporting && !cropping }
 
     // MARK: Camera brightness
 
@@ -56,7 +56,7 @@ extension EditorModel {
     /// Turns matching on (from the match, Exposure back to 0) or off (the
     /// brightness stays; Exposure then shows all of it). One undo step.
     func setMatchesBrightness(_ on: Bool) {
-        guard on != matchesBrightness else { return }
+        guard !isScan, on != matchesBrightness else { return }
         var next = state
         if on {
             next.brightnessMatch = BrightnessMatch()

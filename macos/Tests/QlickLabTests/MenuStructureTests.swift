@@ -43,7 +43,7 @@ import XCTest
         XCTAssertEqual(titles(menu("File", "New")), ["Archive…", "Box…", "Roll…", "Catalog…"])
         XCTAssertEqual(titles(menu("Develop")).prefix(4), ["Film", "Paper", "Recipe", "Auto"])
         XCTAssertEqual(titles(menu("View")).prefix(3), ["Library", "Lab", "Print"])
-        for title in ["Rotate Left", "Rotate Right", "Crop and Straighten", "Spotting", "Dodge & Burn", "Compare", "New Version", "Reset Edits"] {
+        for title in ["Rotate Left", "Rotate Right", "Crop and Straighten", "Spotting", "Dodge & Burn", "Compare", "New Version", "Treat As", "Reset Edits"] {
             XCTAssertTrue(titles(menu("Develop")).contains(title), title)
         }
         XCTAssertTrue(titles(menu("Library", "Filter")).contains("Hide JPEGs with a RAW"))

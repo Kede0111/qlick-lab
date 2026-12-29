@@ -90,8 +90,12 @@ struct ComparePane: Identifiable, Equatable {
         return model.selection.current ?? model.sourceItem ?? setup.items.first
     }
 
+    var subjectIsScan: Bool { subject.map { model.onlyScans([$0]) } ?? false }
+
     /// Builds the panes from the setup, keeping the images already made.
     func refresh() {
+        // On to a lab's scan, which no film and no recipe develops: before and after, then.
+        if subjectIsScan, [.films, .recipes].contains(lab.compare.kind) { lab.compare.kind = .beforeAfter }
         let setup = lab.compare
         var next: [ComparePane] = []
         let library = model.library
@@ -191,6 +195,7 @@ struct ComparePane: Identifiable, Equatable {
     func setKind(_ kind: CompareSetup.Kind) {
         var setup = lab.compare
         let subject = subject
+        let kind = subjectIsScan && [.films, .recipes].contains(kind) ? .beforeAfter : kind
         setup.kind = kind
         switch kind {
         case .photographs:
@@ -407,7 +412,7 @@ private struct CompareToolbar: View {
 
     private func tools(slider: Bool) -> some View {
         HStack(spacing: slider ? 10 : 6) {
-            QSegmented(options: CompareSetup.Kind.allCases.map { ($0, $0.title, $0.help) },
+            QSegmented(options: CompareSetup.Kind.allCases.filter { !compare.subjectIsScan || ![.films, .recipes].contains($0) }.map { ($0, $0.title, $0.help) },
                        selection: Binding(get: { lab.compare.kind }, set: { compare.setKind($0) }))
             Spacer(minLength: 8)
             // The background work, here as in the other rooms.

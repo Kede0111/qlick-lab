@@ -375,7 +375,7 @@ struct LibraryFindBar: View {
 
     /// Whether a filter of the popover is on (the search and the sort bar's marks aside).
     static func refined(_ filter: LibraryFilter) -> Bool {
-        filter.period != nil || filter.film != nil || filter.camera != nil || filter.lens != nil || filter.editedOnly || filter.keyword != nil
+        filter.period != nil || filter.film != nil || filter.camera != nil || filter.lens != nil || filter.source != nil || filter.editedOnly || filter.keyword != nil
     }
 
     static let searchHelp = """
@@ -481,6 +481,15 @@ struct LibraryFilters: View {
                         values(facets.lenses, chosen: filter.lens) { model.library.filter.lens = $0 }
                     }
                 }
+                row("Type") {
+                    let types = PhotoField.source.choices
+                    FacetMenu(title: "Any Type", symbol: "photo", chosen: types.first { $0.value == filter.source }?.title, help: "Only lab scans, RAW files or other images") {
+                        ForEach(types, id: \.value) { type in
+                            choice(type.title, on: filter.source == type.value) { model.library.filter.source = filter.source == type.value ? nil : type.value }
+                        }
+                        if filter.source != nil { Divider(); Button("Any Type") { model.library.filter.source = nil } }
+                    }
+                }
                 row("Keyword") { KeywordFilter(model: model) }
                 row("Developed") {
                     Toggle("Only those developed", isOn: Binding(get: { model.library.filter.editedOnly }, set: { model.library.filter.editedOnly = $0 }))
@@ -491,7 +500,7 @@ struct LibraryFilters: View {
             HStack(spacing: 8) {
                 Button("Clear") {
                     model.library.filter.period = nil; model.library.filter.film = nil; model.library.filter.camera = nil
-                    model.library.filter.lens = nil; model.library.filter.keyword = nil; model.library.filter.editedOnly = false
+                    model.library.filter.lens = nil; model.library.filter.source = nil; model.library.filter.keyword = nil; model.library.filter.editedOnly = false
                 }
                 .buttonStyle(QPillButtonStyle()).disabled(!LibraryFindBar.refined(filter))
                 Spacer(minLength: 0)

@@ -40,11 +40,12 @@ extension EditorModel {
     /// recipe's text). Cropped, turned and straightened as its thumbnail is;
     /// without its border, which Comparaison doesn't judge. Nil if it fails.
     /// `space`, the output colour space, the preview's unless given (Print's gamut check asks ProPhoto RGB).
-    func labDevelop(_ item: URL, film: String? = nil, paper: String? = nil, preset: String? = nil, longSide: Int, engine: EngineClient,
+    /// `edits` in place of its own: what they'd make of it.
+    func labDevelop(_ item: URL, edits: EditState? = nil, film: String? = nil, paper: String? = nil, preset: String? = nil, longSide: Int, engine: EngineClient,
                     whole: Bool = false, space chosenSpace: String? = nil, sized: ((CGSize) -> Void)? = nil) async -> CGImage? {
         guard !closing, hasCatalog else { return nil }
         let photo = item.photoFile
-        var (state, matchSolved) = labEdits(for: item)
+        var (state, matchSolved) = edits.map { ($0, false) } ?? labEdits(for: item)
         if let film { state = PreviewRules.choosing(film, paper: false, keepPaper: previews.keepPaper, in: state, stocks: stocks) }
         if let paper { state = PreviewRules.choosing(paper, paper: true, keepPaper: true, in: state, stocks: stocks) }
         let raw = Self.rawExtensions.contains(photo.pathExtension.lowercased())
@@ -129,6 +130,25 @@ extension EditorModel {
     /// A recipe's text, for developing a photograph under it.
     func labPresetText(_ preset: PresetFile) -> String? { presetTexts[preset] }
 
+    /// What applying `preset` does to a photograph's edits: its film, its paper and its settings, the photograph's own
+    /// kept where a recipe never carries them (the catalog's `preset_kept`, its exposure too: a recipe never turns the
+    /// meter on), and its Develop part, with the box ticked.
+    func recipeChange(_ preset: PresetFile, with engine: EngineClient) async throws -> (EditState) -> EditState {
+        let text = try Self.presetText(try await presetLibrary.read(preset))
+        let (_, result) = try await engine.request(["command": EngineCommand.presetImport.json, "text": .string(text), "params": plainState.params])
+        let (film, paper) = (result["film"].string, result["paper"].string)
+        guard films.contains(where: { $0.id == film }), papers.contains(where: { $0.id == paper }) else {
+            throw EngineError(message: "This version of Qlick Lab doesn’t have the recipe’s film or paper.")
+        }
+        let kept = catalog["preset_kept"].array.map(\.string), params = result["params"], develop = recipeDevelop(text)
+        return { base in
+            var next = base
+            next.film = film; next.paper = paper; next.params = params
+            for path in kept { next.params[path] = base.params[path] }
+            return develop?.applied(to: next, photo: base) ?? next
+        }
+    }
+
     /// Applies a recipe to several photographs as one undo step, as Paste
     /// Edits changes several: the open one in place, the others in their
     /// sidecars. Each keeps what a recipe never carries (the catalog's
@@ -145,40 +165,29 @@ extension EditorModel {
             guard let self, !Task.isCancelled else { return }
             defer { self.backgroundWork = nil }
             do {
-                let text = try Self.presetText(try await self.presetLibrary.read(preset))
-                let (_, result) = try await engine.request(["command": EngineCommand.presetImport.json, "text": .string(text), "params": self.plainState.params])
-                let (film, paper) = (result["film"].string, result["paper"].string)
-                guard self.films.contains(where: { $0.id == film }), self.papers.contains(where: { $0.id == paper }) else {
-                    throw EngineError(message: "This version of Qlick Lab doesn’t have the recipe’s film or paper.")
-                }
+                let recipe = try await self.recipeChange(preset, with: engine)
                 guard !Task.isCancelled else { return }
-                // The catalog's `preset_kept` holds the photograph's exposure too: a recipe never turns the meter on.
-                let kept = self.catalog["preset_kept"].array.map(\.string), params = result["params"]
-                // Its Develop part, with the box ticked; adapting's own balance and match still win.
-                let develop = self.recipeDevelop(text)
                 // Those on screen first: the change shows where you look.
                 let onScreen = self.thumbnailsOnScreen
                 let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
                 let action = adapting ? "Apply Recipe “\(preset.name)” with Auto Balance" : "Apply Recipe “\(preset.name)”"
                 // The recipe, on every photograph at once. Only those it reached name it: the film card never shows a
                 // recipe on a photograph left as it was (one that couldn't be written, or a stop half way).
-                var applied: [URL] = []
-                let before = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { item, base in
+                var applied: [URL] = [], scans = 0
+                var changes = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { item, base in
+                    if base.isScan { scans += 1; return nil }
                     applied.append(item)
-                    var next = base
-                    next.film = film; next.paper = paper; next.params = params
-                    for path in kept { next.params[path] = base.params[path] }
-                    if let develop { next = develop.applied(to: next, photo: base) }
+                    var next = recipe(base)
                     if adapting { LabExposure.auto.apply(to: &next) }
                     return next
                 }
-                if !before.isEmpty { self.registerSidecarUndo(before, action: action) }
-                self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”" + (adapting ? ", balancing photograph by photograph" : ""), detail: nil,
+                for item in applied { changes.note(item.photoFile, self.notePresetApplied(preset.url, to: item)) }
+                let undo = self.registerSidecarUndo(changes, action: action, growing: adapting)
+                self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”" + (adapting ? ", balancing photograph by photograph" : ""), detail: Self.scansLeft(scans),
                                                count: applied.count, serial: (self.libraryNote?.serial ?? 0) + 1)
-                for item in applied { self.notePresetApplied(preset.url, to: item) }
                 // Then each RAW's own white balance, a few at a time, those on screen first. Each change shows as
                 // it's made; undo takes back the recipe and the balances together.
-                if adapting { await self.balanceInBatches(ordered) }
+                if adapting { await self.balanceInBatches(ordered, joining: undo) }
                 // Their large previews after, each replacing the one before.
                 guard !Task.isCancelled else { return }
                 self.backgroundWork = nil
@@ -202,13 +211,14 @@ extension EditorModel {
             // As choosing it from the menu: a slide is scanned, and a film brings its own paper.
             let keepPaper = self.previews.keepPaper, stocks = self.stocks
             // Those it reached: one that couldn't be written, or left by a stop, isn't counted.
-            var loaded = 0
-            let before = await self.changeEditsInBatches(items, title: "Loading “\(name)”") { _, base in
+            var loaded = 0, scans = 0
+            let changes = await self.changeEditsInBatches(items, title: "Loading “\(name)”") { _, base in
+                if base.isScan { scans += 1; return nil }
                 loaded += 1
                 return PreviewRules.choosing(film, paper: false, keepPaper: keepPaper, in: base, stocks: stocks)
             }
-            if !before.isEmpty { self.registerSidecarUndo(before, action: "Load “\(name)”") }
-            self.libraryNote = LibraryNote(text: "Loaded “\(name)”", detail: nil, count: loaded, serial: (self.libraryNote?.serial ?? 0) + 1)
+            self.registerSidecarUndo(changes, action: "Load “\(name)”")
+            self.libraryNote = LibraryNote(text: "Loaded “\(name)”", detail: Self.scansLeft(scans), count: loaded, serial: (self.libraryNote?.serial ?? 0) + 1)
         }
     }
 
@@ -218,13 +228,14 @@ extension EditorModel {
         else if look.hasPrefix("recipe:"), let preset = presets.first(where: { $0.name == String(look.dropFirst(7)) }) { labApply(preset, to: items) }
     }
 
-    /// A Grain or Halation preset (`SectionPreset`) on the photographs given: only that section's settings
+    /// A Grain, Halation or Lab Scan preset (`SectionPreset`) on the photographs given: only that section's settings
     /// change. The open photograph alone is an ordinary edit; several change together, as a recipe does, in one undo
     /// step, those on screen first.
     func labApplySection(_ preset: SectionPreset, _ section: PresetSection, to items: [URL]) {
         let settings = preset.settings(section)
         guard canChangeEdits, !items.isEmpty, !settings.isEmpty else { return }
         if items == [sourceItem] {
+            guard state.scan == section.scan else { return }
             setParams(settings)
             return
         }
@@ -236,15 +247,16 @@ extension EditorModel {
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var applied = 0
-            let before = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { _, base in
+            var applied = 0, left = 0
+            let changes = await self.changeEditsInBatches(ordered, title: "Applying “\(preset.name)”") { _, base in
+                if base.scan != section.scan { left += 1; return nil }
                 applied += 1
                 var next = base
                 for (path, value) in settings { next.params[path] = value }
                 return next
             }
-            if !before.isEmpty { self.registerSidecarUndo(before, action: "Apply \(section.title) “\(preset.name)”") }
-            self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”", detail: nil, count: applied,
+            self.registerSidecarUndo(changes, action: "Apply \(section.title) “\(preset.name)”")
+            self.libraryNote = LibraryNote(text: "Applied “\(preset.name)”", detail: section.scan == .off ? Self.scansLeft(left) : Self.photographsLeft(left), count: applied,
                                            serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
@@ -253,16 +265,26 @@ extension EditorModel {
         }
     }
 
+    /// What a scan's preset says of the photographs that aren't scans of its kind.
+    static func photographsLeft(_ count: Int) -> String? {
+        count == 0 ? nil : count == 1 ? "1 photograph left as it is" : "\(count) photographs left as they are"
+    }
+
+    /// What a batch says of the lab's scans it met and left: a film and its recipes have nothing to do on them.
+    static func scansLeft(_ count: Int) -> String? {
+        count == 0 ? nil : count == 1 ? "1 lab scan left as it is" : "\(count) lab scans left as they are"
+    }
+
     /// Stops the recipe being applied (and its balancing): what's done stays, and can be undone.
     func stopApplying() { applyTask?.cancel(); lab.proxyMaker.stopBalancing() }
 
     /// Each RAW's own Auto white balance, a few at a time, written as it's found. Stops between batches.
-    /// Returns the sidecars as they were before, for an undo of its own.
+    /// Returns what was changed in the sidecars, for an undo of its own, or joins it to `undo` as it goes.
     /// With `onlyPending` (Auto White Balance), only the photographs still waiting for theirs (`autoBalancePending`):
     /// one opened meanwhile has had its own, once.
-    @discardableResult func balanceInBatches(_ items: [URL], onlyPending: Bool = false) async -> [URL: JSONValue?] {
+    @discardableResult func balanceInBatches(_ items: [URL], onlyPending: Bool = false, joining undo: SidecarUndo? = nil) async -> SidecarChanges {
         let raws = items.filter { Self.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
-        var done = 0, before: [URL: JSONValue?] = [:]
+        var done = 0, changes: SidecarChanges = [:]
         for start in stride(from: 0, to: raws.count, by: 8) {
             guard !Task.isCancelled else { break }
             let offset = done, total = raws.count
@@ -272,13 +294,15 @@ extension EditorModel {
             guard !batch.isEmpty else { continue }
             let balances = await autoBalances(batch) { [weak self] index in self?.backgroundWork = ("Balancing", offset + index, total) }
             guard !Task.isCancelled else { break }
-            for (photo, sidecar) in await writeBalances(balances, to: batch, onlyPending: onlyPending) where before[photo] == nil { before[photo] = sidecar }
+            let written = await writeBalances(balances, to: batch, onlyPending: onlyPending)
+            changes.follow(written)
+            undo?.changes.follow(written)
         }
-        return before
+        return changes
     }
 
     @discardableResult func writeBalances(_ balances: [URL: (temperature: Double, tint: Double)], to items: [URL],
-                                          onlyPending: Bool = false) async -> [URL: JSONValue?] {
+                                          onlyPending: Bool = false) async -> SidecarChanges {
         var items = items.filter { balances[$0.photoFile] != nil }
         // Written once: not over one balanced in Develop while this one was found.
         if onlyPending {
@@ -287,7 +311,7 @@ extension EditorModel {
         }
         guard !items.isEmpty else { return [:] }
         return await changeEditsInBatches(items, title: nil) { item, base in
-            guard let found = balances[item.photoFile] else { return base }
+            guard let found = balances[item.photoFile] else { return nil }
             var next = base
             next.setBalance(found)
             return next
@@ -364,23 +388,24 @@ extension EditorModel {
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var before: [URL: JSONValue?] = [:], exposed: Set<URL> = []
+            var changes: SidecarChanges = [:], exposed: Set<URL> = []
             if let exposure {
-                before = await self.changeEditsInBatches(ordered, title: exposure.batchTitle) { item, base in
+                changes = await self.changeEditsInBatches(ordered, title: exposure.batchTitle) { item, base in
+                    if base.isScan { return nil }
                     exposed.insert(item)
                     return adjusted(base, balance: nil)
                 }
             }
             // Then each RAW's own white balance, a few at a time; undo takes back both together.
             if whiteBalance {
-                for (photo, sidecar) in await self.balanceInBatches(ordered, onlyPending: true) where before[photo] == nil { before[photo] = sidecar }
+                changes.follow(await self.balanceInBatches(ordered, onlyPending: true))
                 // Stopped, or none found: none is waiting any more.
                 self.autoBalancePending.subtract(raws.map(\.photoFile))
             }
-            if !before.isEmpty { self.registerSidecarUndo(before, action: action) }
+            self.registerSidecarUndo(changes, action: action)
             let skipped = whiteBalance ? items.count - raws.count : 0
             self.libraryNote = LibraryNote(text: action, detail: skipped > 0 ? "\(skipped) not RAW: white balance kept" : nil,
-                                           count: items.filter { exposed.contains($0) || before.keys.contains($0.photoFile) }.count,
+                                           count: items.filter { exposed.contains($0) || changes.keys.contains($0.photoFile) }.count,
                                            serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
@@ -442,36 +467,70 @@ extension EditorModel {
 
     /// `changeEdits` for many photographs without holding up the lab. Their sidecars are read off the
     /// main thread a batch at a time, changed here, queued and written, and the contact sheet learns each batch's
-    /// looks at once. Returns the sidecars as they were, for one undo; registers none itself. Stops between batches
+    /// looks at once. A photograph `change` answers nil for is left alone, its sidecar with it. Returns what was changed
+    /// in the sidecars, for one undo; registers none itself. Stops between batches
     /// when cancelled. The open photograph changes as `changeEdits` changes it, and so does one opened while the
     /// batches run: its sidecar isn't changed under it, where the lab would show and keep the edits it opened with.
-    func changeEditsInBatches(_ items: [URL], title: String?, each transform: @escaping (URL, EditState) -> EditState) async -> [URL: JSONValue?] {
+    /// A lab's scan stays one whatever `transform` does, unless what's changed is just that (`declaring`): one that's
+    /// that already is then left alone, and one that's none again, with nothing else of its own, has no edits.
+    func changeEditsInBatches(_ items: [URL], title: String?, declaring: Bool = false,
+                              each change: @escaping (URL, EditState) -> EditState?) async -> SidecarChanges {
+        let transform = declaring ? change : { item, base in change(item, base)?.keepingScan(of: base) }
         guard canChangeOthers, sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
-            if let open = sourceItem, items.contains(open) { apply(transform(open, state), action: title ?? "Change Edits") }
+            if let open = sourceItem, items.contains(open), let next = transform(open, state) { apply(next, action: title ?? "Change Edits", declaring: declaring) }
             return [:]
         }
         flushSidecar()
-        var before: [URL: JSONValue?] = [:]
+        var changes: SidecarChanges = [:]
         var current: [URL: JSONValue?] = [:]
         // The open photograph's change, when its edits are the lab's to write: false otherwise, and its sidecar is
         // changed as the others' are.
-        func changeOpen(_ open: URL, before read: JSONValue??) -> Bool {
+        func changeOpen(_ open: URL) -> Bool {
             guard sourceItem == open, let context = photoSidecar, context.photo == open.photoFile, context.blocked == nil, !context.awaitingCatalog,
                   PhotoLibrary.canWrite(beside: open.photoFile) else { return false }
             let photo = open.photoFile
-            if before[photo] == nil {
-                let was: JSONValue? = read ?? (try? sidecars.readPending(photo: photo))
-                before[photo] = .some(was)
-            }
-            replaceState(transform(open, state))
+            guard let next = transform(open, state), !declaring || next.scan != state.scan else { return true }
+            // Its last edits are in its sidecar first: they're none of this change.
             flushSidecar()
-            current[photo] = .some(try? sidecars.readPending(photo: photo))
+            let was = try? sidecars.readPending(photo: photo)
+            replaceState(next)
+            flushSidecar()
+            let after = try? sidecars.readPending(photo: photo)
+            changes.note(photo, before: was, after: after)
+            current[photo] = .some(after)
             // Its own history is of edits that are gone.
             undoManager?.removeAllActions(withTarget: self)
             library.reload(photo)
             return true
         }
-        let open = sourceItem.flatMap { items.contains($0) && changeOpen($0, before: nil) ? $0 : nil }
+        // One of the others, from its sidecar as read: what the library shows of it from now on, or nil if it's left as it is.
+        func changeOther(_ item: URL, _ read: JSONValue?) -> [LibraryItemRead]? {
+            let photo = item.photoFile
+            // A photograph's duplicates in the same batch build on each other.
+            let raw = current[photo] ?? read
+            do {
+                let sidecar = try raw.map(PhotoSidecar.init(raw:))
+                let variant = item.variantID.map { id in sidecar?.variants.first { $0.id == id } } ?? sidecar?.variants.first
+                if item.variantID != nil, variant == nil { return nil }
+                let version = sidecar?.defaultsVersion ?? SidecarDefaults.latest
+                let table = try SidecarDefaults.load(version: version, data: lookup.data)
+                let saved = try variant?.edits.map { try PhotoSidecar.decodeEdits($0, table: table) }
+                let base = saved.map { restoredState($0.state, legacy: false) } ?? plainState
+                guard let next = transform(item, base), !declaring || next.scan != base.scan else { return nil }
+                let bare = declaring && !next.isScan && Self.userEdits(next.unmatched) == Self.userEdits(plainState.unmatched)
+                let edits = bare ? nil : PhotoSidecar.encodeEdits(next, matchSolved: false, table: table)
+                let patch = SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
+                                         edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion)
+                sidecars.enqueue(patch, for: photo)
+                let written = try patch.applied(to: raw)
+                changes.note(photo, before: raw, after: written)
+                current[photo] = .some(written)
+                return try written.map { try PhotoSidecar(raw: $0).items(of: photo) } ?? [LibraryItemRead(item: photo)]
+            } catch {
+                return nil
+            }
+        }
+        let open = sourceItem.flatMap { items.contains($0) && changeOpen($0) ? $0 : nil }
         let others = items.filter { $0 != open }
         for start in stride(from: 0, to: others.count, by: 64) {
             if Task.isCancelled { break }
@@ -491,36 +550,15 @@ extension EditorModel {
             var reads: [URL: [LibraryItemRead]] = [:]
             for entry in read {
                 guard let (item, read) = entry else { continue }
-                let photo = item.photoFile
                 // Opened in Develop since its sidecar was read.
-                if item == sourceItem, changeOpen(item, before: .some(read)) { continue }
-                // A photograph's duplicates in the same batch build on each other.
-                let raw = current[photo] ?? read
-                do {
-                    let sidecar = try raw.map(PhotoSidecar.init(raw:))
-                    let variant = item.variantID.map { id in sidecar?.variants.first { $0.id == id } } ?? sidecar?.variants.first
-                    if item.variantID != nil, variant == nil { continue }
-                    if before[photo] == nil { before[photo] = .some(read) }
-                    let version = sidecar?.defaultsVersion ?? SidecarDefaults.latest
-                    let table = try SidecarDefaults.load(version: version, data: lookup.data)
-                    let saved = try variant?.edits.map { try PhotoSidecar.decodeEdits($0, table: table) }
-                    let base = saved.map { restoredState($0.state, legacy: false) } ?? plainState
-                    let edits = PhotoSidecar.encodeEdits(transform(item, base), matchSolved: false, table: table)
-                    let patch = SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
-                                             edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion)
-                    sidecars.enqueue(patch, for: photo)
-                    let next = try patch.applied(to: raw)
-                    current[photo] = .some(next)
-                    reads[photo] = try next.map { try PhotoSidecar(raw: $0).items(of: photo) } ?? [LibraryItemRead(item: photo)]
-                } catch {
-                    continue
-                }
+                if item == sourceItem, changeOpen(item) { continue }
+                if let now = changeOther(item, read) { reads[item.photoFile] = now }
             }
             library.update(reads)
             writeSidecars()
             await Task.yield()
         }
-        return before
+        return changes
     }
 
     /// Each RAW photograph's Auto white balance, as the engine finds it (its preview's proxy answers at

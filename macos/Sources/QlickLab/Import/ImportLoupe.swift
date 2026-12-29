@@ -94,8 +94,8 @@ struct ImportLoupe: View {
                     .help("The camera’s rendering beside QLab’s, or alone (\\)")
             } else {
                 Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
-                Text("Camera’s rendering").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
-                    .help("The camera’s preview. Give the frame a recipe to see it developed.")
+                Text(marks.scan?.title ?? "Camera’s rendering").font(.system(size: 11.5)).foregroundStyle(Theme.dim)
+                    .help(marks.scan == nil ? "The camera’s preview. Give the frame a recipe to see it developed." : "Finished by a lab: retouched only, never developed.")
             }
             Divider().frame(height: 14).overlay(Color.white.opacity(0.15))
             Button(session.included(frame.id) ? "Imported" : "Left Out") { session.clickCheck(frame.id) }

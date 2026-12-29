@@ -31,6 +31,9 @@ struct WorkspaceOverlay: View {
         .sheet(item: Binding(get: { lab.smartRollDraft }, set: { lab.smartRollDraft = $0 })) { draft in
             SmartRollEditor(lab: lab, draft: draft)
         }
+        .sheet(item: Binding(get: { lab.applying }, set: { lab.applying = $0 })) { targets in
+            ApplyWindow(model: model, targets: targets, edits: targets.edits)
+        }
         .sheet(isPresented: Binding(get: { lab.printing }, set: { lab.printing = $0 })) {
             SheetPrintDialog(model: model)
         }

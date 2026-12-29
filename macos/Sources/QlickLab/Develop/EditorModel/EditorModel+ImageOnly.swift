@@ -68,7 +68,7 @@ extension EditorModel {
     /// photograph's own settings stay: Image Size, rotation, crop, border,
     /// output encoding, the preview limit and the Post values.
     func applyPreset(_ preset: PresetFile) {
-        guard canChangePresets, let engine else { return }
+        guard canChangePresets, !isScan, let engine else { return }
         Task {
             do {
                 let text = try Self.presetText(try await presetLibrary.read(preset))
@@ -103,7 +103,7 @@ extension EditorModel {
     /// Saves the film, paper and Lab settings as a new preset, under `name`, or the name asked for first (the
     /// film's, to begin with). Cancel saves nothing.
     func newPreset(named name: String? = nil) {
-        guard canChangePresets, let engine else { return }
+        guard canChangePresets, !isScan, let engine else { return }
         let snapshot = state, snapshotItem = sourceItem, exposureOffset = exposureOffset.wrappedValue
         let taken = Set(presets.map { PresetName.key($0.name) })
         let suggested = PresetName.unique(PresetName.from(fileName: filmName), taken: taken)
@@ -288,16 +288,18 @@ extension EditorModel {
     }
 
     /// Notes `preset` as the one applied last to `item` (the photograph on
-    /// screen when nil).
-    func notePresetApplied(_ preset: URL, to item: URL? = nil) {
-        guard let item = item ?? sourceItem else { return }
+    /// screen when nil). Returns what that changes in its sidecar.
+    @discardableResult func notePresetApplied(_ preset: URL, to item: URL? = nil) -> SidecarPatch? {
+        guard let item = item ?? sourceItem else { return nil }
         appliedPresets[item] = preset
         // Its name goes in the sidecar too, so Smart Rolls and the search find the photographs a recipe was
         // applied to, later and in other folders.
-        guard sidecarsEnabled, let sidecars, sidecars.writes, PhotoLibrary.canWrite(beside: item.photoFile) else { return }
-        sidecars.enqueue(SidecarPatch(variant: item.variantID ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
-                                      recipe: .some(preset.deletingPathExtension().lastPathComponent),
-                                      defaultsVersion: SidecarDefaults.latest, app: Self.appVersion), for: item.photoFile)
+        guard sidecarsEnabled, let sidecars, sidecars.writes, PhotoLibrary.canWrite(beside: item.photoFile) else { return nil }
+        let patch = SidecarPatch(variant: item.variantID ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
+                                 recipe: .some(preset.deletingPathExtension().lastPathComponent),
+                                 defaultsVersion: SidecarDefaults.latest, app: Self.appVersion)
+        sidecars.enqueue(patch, for: item.photoFile)
+        return patch
     }
 
     func forgetApplied(_ preset: URL) {

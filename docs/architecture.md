@@ -25,7 +25,7 @@ Layers, each depending only on those above it:
 |---|---|
 | `spektrafilm-math` | Numerics: interpolation, spectra, colour maths |
 | `spektrafilm-model` | Film and paper profiles, the spectral model's data types |
-| `spektrafilm-core` | The simulation: exposure, development, print, scan, grain, halation; presets (recipes); RAW prep |
+| `spektrafilm-core` | The simulation: exposure, development, print, scan, grain, halation; presets (recipes); RAW prep; a lab's finished scans, retouched without any film (`reprint.rs`); point curves (`curves.rs`) |
 | `spektrafilm-gpu` | The same pipeline on the GPU (wgpu: Metal on the Mac, Vulkan on Linux); WGSL in `spektrafilm-shaders`. `wgpu_backend.rs` opens the device; `wgpu_backend/` holds the chain (`film_chain`), each stage's passes (`halation`, `diffusion`, `couplers`, `grain`, `scan`, `blur`), and what they share (`dispatch`, `buffers`, `film_cache`) |
 | `spektrafilm-io` | Reading and writing images: RAW (with `vendor/rawler`), colour spaces, ICC, XMP, borders (their numbers in `border::geometry`, written to `Develop/BorderGeometry.swift` for the preview), lens |
 | `spektrafilm-native` | The app's helper: the JSON-lines protocol (`enum Command` in `src/protocol.rs`), answered in `commands.rs`; reading the photograph is in `source.rs`, its white balances in `balance.rs`, thumbnails in `thumbnail.rs` |
@@ -41,10 +41,10 @@ added is mostly SwiftUI).
 | Folder | What's in it |
 |---|---|
 | `App/` | Start, menus, windows, the rooms and navigation (`LabState`, `LabShell`, `Sidebar`, `TitleBar`), settings, shortcuts, updates, automation for `scripts/drive.sh`, background work |
-| `Library/` | Folders, catalogues (`Catalogs`, `.qlicklab`), Archives and Boxes (`Archives.swift` their types, `CatalogStore` what holds and saves them, `Boxes`), the Archives' folder trees (`FolderTrees`), the library grid and film strip, marks and ratings, thumbnails, previews and proxies, deleting |
+| `Library/` | Folders, catalogues (`Catalogs`, `.qlicklab`), Archives and Boxes (`Archives.swift` their types, `CatalogStore` what holds and saves them, `Boxes`), the Archives' folder trees (`FolderTrees`), the library grid and film strip, marks and ratings, thumbnails, previews and proxies, deleting, applying to several photographs (`BatchEdits` what is applied and its preview, `ApplyWindow` its window) |
 | `Import/` | The Import room: `ImportSession`, plan, copier, journal, `ImportRun` (adds Folders) |
 | `ContactSheet/` | The contact sheet: layout, renderer, view, loupe, print, grease pencil |
-| `Develop/` | Editing state (`EditorModel.swift` holds the state, `EditorModel/EditorModel+<Concern>.swift` the work, one file per concern), parameters, the inspector (`Adjustments.swift` lists its controls, `AdjustmentRows` and `InkControls` draw them, `InspectorEdits` counts what changed) and ink sliders, spotting and dodge & burn (`Retouch/`), preview canvas, crop, borders, tone graph, histogram |
+| `Develop/` | Editing state (`EditorModel.swift` holds the state, `EditorModel/EditorModel+<Concern>.swift` the work, one file per concern), parameters, the inspector (`Adjustments.swift` lists its controls, `AdjustmentRows` and `InkControls` draw them, `InspectorEdits` counts what changed) and ink sliders, spotting and dodge & burn (`Retouch/`), a lab's scans (`LabScan.swift` declares and protects them, `LabScanPanel.swift` is their panel), the point curves (`PointCurve.swift`), preview canvas, crop, borders, tone graph, histogram |
 | `Compare/` | The Compare room |
 | `Recipes/` | Recipes (presets), section presets, films and papers |
 | `Export/` | Batch export and its finishing |

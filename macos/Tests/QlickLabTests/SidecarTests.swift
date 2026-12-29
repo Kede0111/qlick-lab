@@ -375,15 +375,17 @@ final class SidecarFormatTests: XCTestCase {
         // earlier versions still read the sidecars.
         // Nor is the exposure as shot (`io.as_shot_exposure`): stored with every new edit, and false for those before.
         // Nor is the colour mixer: its lanes are zero, no change, so the engine's defaults stand in for them.
+        // Nor are the curves on the scene and on the print: straight lines, no change.
         // Nor are the film's headroom for Auto Exposure (stored with every new edit, false for those before) and Tone
         // on the print (its defaults are the scene's tone, as before it).
         // Nor are the spots and the dodges and burns: empty lists, kept with the edit as stored values.
         // Nor is the lab scanner (`lab_scan`): it acts only with its paper, which no earlier edit names, and its
         // settings are kept with the edit as stored values.
-        for path in ["spotting", "dodge_burn", "lab_scan", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
+        // Nor are a finished scan's settings (`reprint`): written only for a photograph declared one.
+        for path in ["reprint", "spotting", "dodge_burn", "lab_scan", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "camera.auto_exposure_headroom", "print_render.tone",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
-                     "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] {
+                     "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] + CurvePlace.film {
             defaults = defaults.removing(path)
         }
         let table = try SidecarDefaults.load(version: SidecarDefaults.latest, data: data)
@@ -522,6 +524,101 @@ final class SidecarFormatTests: XCTestCase {
         }
         model.open(third)
         XCTAssertEqual(model.film, film)
+    }
+
+    /// Undoing a change made to several photographs takes back that change alone: what was edited on one of them since
+    /// stays, whether it's the one open or not, and so does a photograph the change wasn't for.
+    func testUndoingAChangeToSeveralKeepsWhatWasEditedSince() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png"), third = try fixture(in: dir, "third.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        let undo = UndoManager(); undo.groupsByEvent = false; model.undoManager = undo
+        // A slider's change, a step of its own.
+        func edit(_ path: String, _ value: Double) { undo.beginUndoGrouping(); model.set(path, .number(value)); undo.endUndoGrouping() }
+        model.open(first)
+        edit("prep.contrast", 12)
+        model.open(second)
+        undo.removeAllActions()
+        let changes = await model.changeEditsInBatches([first, second, third], title: nil) { item, base in
+            if item == third { return nil }
+            var next = base; next.params["prep.exposure_ev"] = .number(1); return next
+        }
+        XCTAssertEqual(Set(changes.keys), [first, second], "nothing is written beside a photograph left alone")
+        undo.beginUndoGrouping(); model.registerSidecarUndo(changes, action: "Apply"); undo.endUndoGrouping()
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 1)
+        // Edited since: the open one, not written yet, and one left.
+        model.open(first)
+        edit("prep.shadows", 20)
+        model.open(second)
+        edit("prep.shadows", 30)
+        undo.removeAllActions(withTarget: model)
+        undo.undo()
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 0)
+        XCTAssertEqual(model.value("prep.shadows").double, 30, "the open photograph's own edits stay")
+        // It had no edits before: it's developed as a new photograph, not with what a missing setting falls back to.
+        var expected = model.plainState.params; expected["prep.shadows"] = .number(30)
+        XCTAssertEqual(model.state.params, expected)
+        model.open(first)
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 0)
+        XCTAssertEqual(model.value("prep.shadows").double, 20)
+        XCTAssertEqual(model.value("prep.contrast").double, 12)
+        undo.removeAllActions(withTarget: model)
+        undo.redo()
+        XCTAssertEqual(model.value("prep.exposure_ev").double, 1)
+        XCTAssertEqual(model.value("prep.shadows").double, 20)
+        await store.flush()
+        XCTAssertNil(try store.read(photo: third))
+        model.undoManager = nil
+    }
+
+    /// A change taken out of a sidecar written to since.
+    func testASidecarChangeUndone() {
+        func file(_ edits: [String: JSONValue]?, _ more: [String: JSONValue] = [:], id: String = "a") -> JSONValue {
+            var fields = more; fields["id"] = .string(id); fields["edits"] = edits.map(JSONValue.object)
+            return .object(PhotoSidecar.newTop().merging(["variants": .array([.object(fields)])]) { $1 })
+        }
+        func points(_ more: [String: JSONValue] = [:]) -> [String: JSONValue] {
+            ["film": .string("f"), "paper": .string("p"), "params": .object(["reprint": .object(more)])]
+        }
+        let black: JSONValue = .array([.number(0.1), .number(0.1), .number(0.1)])
+        let edited = file(points(["warmth": .number(5)])), applied = file(points(["warmth": .number(5), "black_point": black]))
+        let change = SidecarChange(before: edited, after: applied)
+        XCTAssertEqual(change.undone(in: applied), edited)
+        // Warmer since, and rated.
+        XCTAssertEqual(change.undone(in: file(points(["warmth": .number(9), "tint": .number(2), "black_point": black]), ["rating": .number(3)])),
+                       file(points(["warmth": .number(9), "tint": .number(2)]), ["rating": .number(3)]))
+        // What it set, set again since: the later one stays.
+        let later = file(points(["warmth": .number(5), "black_point": .array([.number(0.2)])]))
+        XCTAssertEqual(change.undone(in: later), later)
+        // On a photograph that had no sidecar.
+        let made = SidecarChange(before: nil, after: file(points(["black_point": black])))
+        XCTAssertNil(made.undone(in: made.after))
+        // Edited since: its own edits, over what it was developed with before it had any.
+        let plain = JSONValue.object(points(["level": .number(1)]))
+        let full = SidecarChange(before: nil, after: file(points(["level": .number(1), "black_point": black])))
+        XCTAssertEqual(full.undone(in: file(points(["level": .number(1), "warmth": .number(9), "black_point": black])), plain: plain),
+                       file(points(["level": .number(1), "warmth": .number(9)])))
+        // Reset, and edited since: what it was before comes back, but for the new edits.
+        let reset = SidecarChange(before: edited, after: file(nil))
+        XCTAssertEqual(reset.undone(in: file(points(["level": .number(1), "tint": .number(2)])), plain: plain), file(points(["warmth": .number(5), "tint": .number(2)])))
+        // A version made, edited since, goes; the photograph's own stays with its edits.
+        func both(_ first: JSONValue, _ second: JSONValue) -> JSONValue {
+            var top = first; top["variants"] = .array(first["variants"].array + second["variants"].array); return top
+        }
+        let version = SidecarChange(before: edited, after: both(edited, file(points(), id: "b")))
+        XCTAssertEqual(version.undone(in: both(applied, file(points(["tint": .number(1)]), id: "b"))), applied)
+        // Two changes with an edit in between: only they are taken back.
+        var changes: SidecarChanges = [:]
+        let photo = URL(fileURLWithPath: "/a.tiff"), between = file(points(["warmth": .number(7), "black_point": black]))
+        let white = file(points(["warmth": .number(7), "black_point": black, "white_point": black]))
+        changes.note(photo, before: edited, after: applied)
+        changes.note(photo, before: between, after: white)
+        XCTAssertEqual(changes[photo]?.count, 2)
+        XCTAssertEqual(changes[photo]?.reversed().reduce(white) { $1.undone(in: $0) }, file(points(["warmth": .number(7)])))
     }
 
     /// A recipe on several photographs names itself only on those it changed: one in a folder the lab can't write
@@ -905,11 +1002,11 @@ final class SidecarFormatTests: XCTestCase {
         await store.flush()
 
         // Read for a batch off the main thread, as the import does: the same answers as one at a time.
-        let arrived = await model.labArrivedDeveloped([plain, filmed], develop: develop)
+        let arrived = await model.labArrivedDeveloped([plain, filmed], develops: develop.any)
         XCTAssertEqual(arrived, [plain: false, filmed: true])
         XCTAssertEqual(model.labImportDevelops(filmed, recipe: nil, develop: develop, arrivedDeveloped: arrived[filmed]),
                        model.labImportDevelops(filmed, recipe: nil, develop: develop))
-        let none = await model.labArrivedDeveloped([plain], develop: ImportDevelop())
+        let none = await model.labArrivedDeveloped([plain], develops: ImportDevelop().any)
         XCTAssertEqual(none, [:], "nothing chosen, nothing read")
 
         XCTAssertNil(try state(plain))

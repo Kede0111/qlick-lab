@@ -1332,7 +1332,7 @@ impl WgpuBackend {
             None => Post { on: 0, encoded: 0, saturation: 0.0, _pad: 0, luma: [0.0; 4] },
         };
         let tables: Vec<f32> = match post {
-            Some(p) => [&p.decode, &p.encode, &p.tone].into_iter().flatten().copied().collect(),
+            Some(p) => [&p.decode[0], &p.decode[1], &p.decode[2], &p.encode, &p.tone].into_iter().flatten().copied().collect(),
             None => vec![0.0; 4],
         };
         let uniform = self.create_buffer_init(&wgpu::util::BufferInitDescriptor {

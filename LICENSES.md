@@ -35,6 +35,7 @@ Main changes from Negs 0.15.0:
 | **spektrafilm**: spectral model | © Andrea Volpato | GPL-3.0 | algorithms ported in `crates/` | none |
 | Mathematics ported from numpy, scipy, scikit-image, colour-science | their authors | BSD-3-Clause | `crates/spektrafilm-math` | none |
 | Lab scanner (Frontier scan: Status M reading, meter, HyperTone, look, operator keys, GPU pass), from Negs 0.22.1 | © 2026 Noah Haasis | GPL-3.0-only | `crates/spektrafilm-core/src/lab_scan/`, `crates/spektrafilm-shaders/wgsl/lab_scan.wgsl` | chosen as a paper; grey axis filmed by the lab's pipeline; no colour noise reduction; slides keep the plain scan; settings panel the lab's own |
+| Lab scans' curve: monotone cubic interpolation, the method published by F. N. Fritsch and R. E. Carlson (1980) | © 2026 Quentin Descotte | GPL-3.0-only | `crates/spektrafilm-core/src/reprint.rs`, `macos/Sources/QlickLab/Develop/LabScanPanel.swift` | written for Qlick Lab from the published method, no code taken |
 | Lens corrections ported from darktable | darktable contributors | GPL-3.0-or-later | `crates/spektrafilm-io` | none |
 | Auto Straighten (segments, vanishing points, horizon), ported from **LightCraft** | © 2026 ArtCraft Team and the LightCraft contributors | MIT or Apache-2.0 (MIT chosen; notice below) | `crates/spektrafilm-io/src/straighten.rs` | ported from Rust to Rust: own picture type and blur, cue reported |
 | **rawler** 0.8.0 (RAW decoding), patched copy | dnglab | LGPL-2.1 | `vendor/rawler` (`vendor/README.md` lists the patches) | none by Qlick Lab |

@@ -69,6 +69,8 @@ impl Session {
             params = Box::new(presets::apply(&preset.params, &params));
             (film, paper) = (preset.film, preset.paper);
         }
+        // Qlick Lab: a lab's finished scan takes nothing of the film's.
+        spektrafilm_core::reprint::lock(&mut params);
         // Qlick Lab: Film light balances for this thumbnail's film.
         spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
         if let Some(crop) = &crop {

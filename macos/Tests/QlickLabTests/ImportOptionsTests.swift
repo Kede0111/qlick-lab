@@ -68,6 +68,7 @@ final class ImportOptionsTests: XCTestCase {
         // Before the import's film and Auto Exposure: neither, so photographs arrive as shot.
         XCTAssertNil(options.autoExposure)
         XCTAssertNil(options.developFilm)
+        XCTAssertNil(marks.scan)
         XCTAssertEqual(options.develop, ImportDevelop())
         XCTAssertFalse(options.develop.any)
     }
@@ -88,6 +89,46 @@ final class ImportOptionsTests: XCTestCase {
         // Auto WB alone writes nothing at once: the balance comes after, in the background.
         XCTAssertFalse(ImportDevelop(autoWhiteBalance: true).writesEdits)
         XCTAssertTrue(ImportDevelop(autoWhiteBalance: true).any)
+    }
+
+    /// Treat As is answered photograph by photograph: a scan takes no film, a finished picture that isn't one does, and
+    /// a RAW is never a scan.
+    func testEachPhotographOfAMixedSourceIsDevelopedAsItsTreated() throws {
+        var options = ImportOptions()
+        options.developFilm = "kodak_portra_400"
+        options.autoExposure = true
+        let film = ImportDevelop(film: "kodak_portra_400", autoExposure: true)
+        let tiff = URL(fileURLWithPath: "/roll/0001.tif"), raw = URL(fileURLWithPath: "/roll/L1000.DNG")
+        XCTAssertEqual(options.develop.on(tiff, as: .blackAndWhite), ImportDevelop(scan: .blackAndWhite))
+        XCTAssertTrue(options.develop.on(tiff, as: .color).writesEdits)
+        XCTAssertEqual(options.develop.on(tiff, as: nil), film)
+        XCTAssertEqual(options.develop.on(raw, as: .color), film)
+        XCTAssertFalse(ImportOptions().develop.on(raw, as: .color).any, "nothing chosen for the RAWs, nothing written on them")
+        // Kept in the journal with the marks, so an import taken up again treats them the same.
+        var marks = ImportMarks()
+        marks.scan = .color
+        XCTAssertFalse(marks.isEmpty)
+        XCTAssertEqual(try JSONDecoder().decode(ImportMarks.self, from: JSONEncoder().encode(marks)), marks)
+    }
+
+    func testALabsScanIsToldFromAPhotographExportedElsewhere() {
+        func looks(_ name: String, camera: String? = nil, lens: String? = nil, exposed: Bool = false) -> Bool {
+            var frame = ImportFrame(file: ImportFile(url: URL(fileURLWithPath: "/mixed/" + name), size: 1, modified: nil))
+            frame.camera = camera; frame.lens = lens; frame.exposed = exposed
+            return frame.looksScanned
+        }
+        XCTAssertTrue(looks("000123.tif"))
+        XCTAssertTrue(looks("000123.jpg", camera: "NORITSU KOKI EZ Controller"))
+        XCTAssertFalse(looks("export.tif", camera: "LEICA M11"))
+        XCTAssertFalse(looks("export.tif", lens: "Summilux-M 1:1.4/35"))
+        XCTAssertFalse(looks("export.tif", exposed: true), "a camera's exposure, its name taken out")
+        XCTAssertFalse(looks("L1000.DNG"))
+        XCTAssertFalse(looks("drawing.png"))
+    }
+
+    func testScannersAreToldFromCameras() {
+        for name in ["SP-3000", "NORITSU KOKI QSS-32_33", "EPSON Perfection V850", "Nikon SUPER COOLSCAN 5000 ED", "Flextight X5"] { XCTAssertTrue(ImportSession.isScanner(name), name) }
+        for name in ["LEICA M11", "ILCE-7M4", "iPhone 17 Pro", "NIKON Z 8", "X-T5"] { XCTAssertFalse(ImportSession.isScanner(name), name) }
     }
 
     func testTheBoxAndTheCardChosen() {

@@ -78,12 +78,10 @@ enum Theme {
         /// `InspectorLayoutTests` checks every slider still fits.
         static let sliderLabel: CGFloat = 132
         static let valueWidth: CGFloat = 46
-        static let strip: CGFloat = 158
-        static let stripTopPadding: CGFloat = 6
-        static let stripRebate: CGFloat = 12
-        /// The strip's scrollbar, under the rebate and its names.
+        /// The film strip: the film (`StripFilm`) and its scrollbar.
+        static let strip: CGFloat = 168
+        /// The strip's scrollbar, under the film.
         static let stripScrubber: CGFloat = 10
-        static let stripGap: CGFloat = 5
         static let statusLine: CGFloat = 28
         static let tray: CGFloat = strip + statusLine
         static let gridGap: CGFloat = 6

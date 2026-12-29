@@ -39,6 +39,8 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         switch section {
         case "io": io[key] ?? .file
         case "prep", "post": .prep
+        // A lab's scan has its tones and colours here instead (`merge` never gives them to a photograph that isn't one).
+        case "reprint": .prep
         // Each photograph's own: copied only when asked for.
         case "spotting": .spotting
         case "dodge_burn": .dodgeBurn
@@ -53,7 +55,10 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
     /// `target` with `groups` taken from `source`. Rating and flag aren't
     /// edits and stay.
     static func merge(_ groups: Set<EditGroup>, from source: EditState, into target: EditState) -> EditState {
-        var merged = target
+        var merged = target, groups = groups
+        // Between a lab's scan and a photograph a film develops, only what both have: a scan's warmth means nothing
+        // to a film, nor a film to a scan.
+        if source.isScan != target.isScan { groups.subtract([.filmAndPaper, .prep, .lab]) }
         if groups.contains(.filmAndPaper) { merged.film = source.film; merged.paper = source.paper }
         if groups.contains(.border) { merged.border = source.border }
         if groups.contains(.cropAndRotation) { merged.crop = source.crop }
@@ -70,6 +75,7 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
                 merged.params[section] = values
             }
         }
-        return merged
+        // What the photograph is, it stays.
+        return merged.keepingScan(of: target)
     }
 }

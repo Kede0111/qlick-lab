@@ -307,10 +307,11 @@ actor PhotoThumbnails {
     }
 }
 
-/// The film strip (§4.4): the library's photographs, as filtered, laid edge
-/// to edge on black film at their own proportions, the current frame at full
-/// strength and the others dimmed. A 12 pt rebate under the frames carries
-/// the pencil under the current one. No numbers, no names. The library lists
+/// The film strip (§4.4): the library's photographs, as filtered, on a roll
+/// of 35 mm film at their own proportions, the current frame at full
+/// strength in the red pencil's box and the others dimmed. The film is the
+/// contact sheet's (`StripFilm`), numbers and names printed on its edges. It
+/// winds on to the photograph opened. The library lists
 /// the folder (`EditorCanvas` keeps it current); thumbnails never wait for
 /// the ratings.
 struct PhotoBrowser: View {
@@ -327,28 +328,18 @@ struct PhotoBrowser: View {
     /// The strip's scroll view, for its scrollbar.
     @State private var scrubber = StripScrubberLink()
 
-    /// The pencil under the current frame: as heavy as the grid's yellow
-    /// box, so it still reads under a pick's box (round 21). It sits 3 pt
-    /// into the rebate, clear of the box's bottom side.
-    static let pencilWidth: CGFloat = 4
-
-    /// The picture's height: the strip less its top padding, its rebate and its scrollbar.
-    static let pictureHeight = Theme.Size.strip - Theme.Size.stripTopPadding - Theme.Size.stripRebate - Theme.Size.stripScrubber
+    /// The frames' numbers, their places in the roll whatever is filtered.
+    @State private var numbers: [URL: String] = [:]
 
     /// Frames are built this far either side of the strip's view, so a
     /// scroll finds the next ones there already.
     static let margin: CGFloat = 400
 
-    /// A frame's width: the picture's height at its photograph's proportions.
-    static func frameWidth(_ file: PhotoFile, ratios: [URL: CGFloat]) -> CGFloat {
-        (pictureHeight * (ratios[file.url] ?? PhotoAspects.fallback)).rounded()
-    }
-
     /// The photographs the strip shows, and their frames laid out.
     static func row(_ model: EditorModel) -> (shown: [PhotoFile], layout: StripLayout) {
         let shown = model.library.filtering ? [] : model.shownPhotos
-        let ratios = model.aspects.ratios
-        return (shown, StripLayout(widths: shown.map { frameWidth($0, ratios: ratios) }))
+        let ratios = model.aspects.ratios, film = StripFilm.of(model.lab.sheet.filmDesign)
+        return (shown, StripLayout(widths: shown.map { film.frameWidth(ratio: ratios[$0.url] ?? PhotoAspects.fallback) }, gap: film.gap, lead: film.lead))
     }
 
     /// The scroll offset that puts the current frame in the middle, as far
@@ -365,6 +356,17 @@ struct PhotoBrowser: View {
         if let target = centred(model, in: watch) { watch.scroll(x: target) }
     }
 
+    /// Another photograph opened: the film winds on to it. At once while the
+    /// grid folds back into the strip, whose frames it flies to.
+    private static func advance(_ model: EditorModel, in settling: StripSettling, watch: ScrollWatch) {
+        guard model.mode == .photo, !model.sheetFolding, let visible = watch.visible, let target = centred(model, in: watch) else {
+            return centre(model, in: watch)
+        }
+        // From far along the roll, only the last of the way is wound.
+        if abs(target - visible.minX) > visible.width { watch.scroll(x: target + (target > visible.minX ? -visible.width : visible.width)) }
+        settling.glide(to: target)
+    }
+
     /// After a resize: the current frame glides back to the middle, in one
     /// movement, unless it's there already (or as near as the row's ends
     /// let it). Not while the grid covers the strip or folds back into it.
@@ -377,8 +379,9 @@ struct PhotoBrowser: View {
     /// The row was laid out anew from the same photographs, as their shapes
     /// were read: the current frame, or the one in the middle if it's out
     /// of view, stays where it is on screen, rather than the row sliding
-    /// under it.
-    private static func hold(_ model: EditorModel, from old: StripLayout, to new: StripLayout, in watch: ScrollWatch) {
+    /// under it. A film winding on goes where that frame now is.
+    private static func hold(_ model: EditorModel, from old: StripLayout, to new: StripLayout, in settling: StripSettling, watch: ScrollWatch) {
+        if settling.gliding { return advance(model, in: settling, watch: watch) }
         guard old.count == new.count, let visible = watch.visible, visible.width > 0 else { return }
         let current = model.sourceItem.flatMap { item in model.shownPhotos.firstIndex { $0.url == item } }
         let shown = current.map { old.xs[$0] < visible.maxX && old.xs[$0] + old.widths[$0] > visible.minX } ?? false
@@ -387,29 +390,33 @@ struct PhotoBrowser: View {
         watch.scroll(x: min(max(x, 0), max(new.width - visible.width, 0)))
     }
 
-    /// The row of frames `widths` wide, edge to edge but for the gaps.
-    nonisolated static func rowWidth(_ widths: [CGFloat]) -> CGFloat {
-        widths.reduce(0, +) + CGFloat(max(widths.count - 1, 0)) * Theme.Size.stripGap
-    }
-
     var body: some View {
         let library = model.library
         let selected = model.selection.selected
         let aspects = model.aspects
         // Reads the shapes, so a shape learnt redraws the strip.
         let (shown, layout) = Self.row(model)
-        // Only the frames in or near view are built, each where the row puts it.
+        let sheet = model.lab.sheet, film = StripFilm.of(sheet.filmDesign)
+        let stock = model.lab.current?.entry.film ?? "", ink = EdgeInk.of(film: stock, stocks: model.stocks)
+        // Only the frames in or near view are built, each where the row puts it, and the film under them.
         let left = watch.origin.x - Self.margin
-        let built = layout.indices(from: left, to: left + Self.margin * 2 + ScrollWatch.step + (viewWidth ?? 1600))
-        let frames = built.map { (index: $0, file: shown[$0]) }
+        let right = left + Self.margin * 2 + ScrollWatch.step + (viewWidth ?? 1600)
+        let frames = layout.indices(from: left, to: right).map { (index: $0, file: shown[$0]) }
+        let lengths = Int((left / film.pitch).rounded(.down))...Int((right / film.pitch).rounded(.down))
         ScrollView(.horizontal) {
             ZStack(alignment: .topLeading) {
+                ForEach(lengths, id: \.self) { StripFilmLength(design: sheet.filmDesign).offset(x: CGFloat($0) * film.pitch) }
+                ForEach(frames, id: \.file.url) { frame in
+                    StripEdgePrint(design: sheet.filmDesign, index: frame.index, number: numbers[frame.file.url] ?? "",
+                                   name: sheet.fileNames == .off ? "" : frame.file.name, stock: stock, ink: ink, width: layout.widths[frame.index])
+                        .offset(x: layout.xs[frame.index] - film.gap / 2)
+                }
                 ForEach(frames, id: \.file.url) { frame in
                     let file = frame.file
-                    StripFrame(file: file, width: layout.widths[frame.index],
+                    StripFrame(file: file, width: layout.widths[frame.index], film: film,
                                current: file.url == model.sourceItem, selected: selected.contains(file.url),
                                summary: library.summary(for: file.url), readOnly: library.readOnly,
-                               edited: model.editedThumbnail(for: file.url), names: model.lab.sheet.fileNames,
+                               edited: model.editedThumbnail(for: file.url),
                                lab: model.lab, dragCount: selected.contains(file.url) ? max(selected.count, 1) : 1) { visible in
                         model.thumbnailShown(file, visible)
                     } loaded: { image in
@@ -424,25 +431,20 @@ struct PhotoBrowser: View {
                     .contextMenu { LibraryContextMenu(model: model, item: file.url) }
                     .offset(x: layout.xs[frame.index])
                 }
-                // A pick's box reaches past its frame, over the gap and the
-                // frames beside it, so the boxes are drawn above every frame,
-                // placed as the frames are (as the grid draws its own).
+                // The pencil reaches past its frame, over the film and the
+                // frames beside it, so it's drawn above every frame.
                 ForEach(frames, id: \.file.url) { frame in
-                    ZStack {
-                        if model.lab.sheet.showMarks, library.summary(for: frame.file.url).flag == .pick {
-                            BoxInk(name: frame.file.name, picked: true, inStrip: true)
-                        }
+                    let url = frame.file.url
+                    let picked = sheet.showMarks && library.summary(for: url).flag == .pick
+                    if picked || url == model.sourceItem || selected.contains(url) {
+                        StripPencil(name: frame.file.name, picked: picked, selected: selected.contains(url), current: url == model.sourceItem, long: film.layout.long)
+                            .frame(width: layout.widths[frame.index], height: film.pictureHeight)
+                            .offset(x: layout.xs[frame.index], y: film.pictureTop)
                     }
-                    .frame(width: layout.widths[frame.index], height: Self.pictureHeight)
-                    .offset(x: layout.xs[frame.index])
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
                 }
             }
-            // The row's exact width, from the frames' own.
-            .frame(width: layout.width, alignment: .topLeading)
-            // Inside the scroll view, so the boxes' tops show in it.
-            .padding(.top, Theme.Size.stripTopPadding)
+            // The row's exact width, from the frames' own; the film goes on, bare, to the strip's end.
+            .frame(width: max(layout.width, viewWidth ?? 0), height: StripFilm.height, alignment: .topLeading)
             .background(EnclosingScrollView { [model, watch] scrollView in
                 settling.scrollView = scrollView
                 watch.attach(scrollView)
@@ -451,16 +453,17 @@ struct PhotoBrowser: View {
             })
         }
         .scrollIndicators(.never)
-        // A scrollbar to drag along the roll with the mouse, in its own place under the names.
+        // A scrollbar to drag along the roll with the mouse, in its own place under the film.
         .padding(.bottom, Theme.Size.stripScrubber)
         .overlay(alignment: .bottom) { StripScrubber(link: scrubber).frame(height: Theme.Size.stripScrubber) }
-        // Centred when it changes, not held there. A resize keeps the row
+        // Wound to the middle when it changes, not held there. A resize keeps the row
         // where it is; once it's over, the current frame glides back to the
         // middle (`StripSettling`).
-        .onChange(of: model.sourceItem) { _, _ in Self.centre(model, in: watch) }
+        .onChange(of: model.sourceItem) { _, _ in Self.advance(model, in: settling, watch: watch) }
+        .onChange(of: library.items, initial: true) { _, _ in numbers = ContactSheetView.numbers(library) }
         .onChange(of: library.loading) { _, loading in if !loading { Self.centre(model, in: watch) } }
         .onChange(of: library.filtering) { _, filtering in if !filtering { Self.centre(model, in: watch) } }
-        .onChange(of: layout) { old, new in Self.hold(model, from: old, to: new, in: watch) }
+        .onChange(of: layout) { old, new in Self.hold(model, from: old, to: new, in: settling, watch: watch) }
         .onAppear {
             Self.centre(model, in: watch)
             settling.settle = { [model, settling, watch] in Self.recentre(model: model, in: settling, watch: watch) }
@@ -510,7 +513,19 @@ struct PhotoBrowser: View {
     /// Called once the size has settled.
     var settle: (() -> Void)?
     /// The strip's scroll view, under SwiftUI's.
-    weak var scrollView: NSScrollView?
+    weak var scrollView: NSScrollView? {
+        didSet {
+            guard scrollView !== oldValue else { return }
+            if let scrolling { NotificationCenter.default.removeObserver(scrolling) }
+            // A hand on the film stops it.
+            scrolling = scrollView.map {
+                NotificationCenter.default.addObserver(forName: NSScrollView.willStartLiveScrollNotification, object: $0, queue: .main) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.glider?.stop() }
+                }
+            }
+        }
+    }
+    nonisolated(unsafe) private var scrolling: NSObjectProtocol?
     private var width: CGFloat?
     /// Between the start and the end of the full-screen animation.
     private var transitioning = false
@@ -539,7 +554,7 @@ struct PhotoBrowser: View {
         observe(NSWindow.didEndLiveResizeNotification) { if !$0.transitioning { $0.settled() } }
     }
 
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    deinit { (observers + [scrolling].compactMap { $0 }).forEach(NotificationCenter.default.removeObserver) }
 
     func widthChanged(_ width: CGFloat) {
         let first = self.width == nil
@@ -564,15 +579,19 @@ struct PhotoBrowser: View {
         settle?()
     }
 
-    /// Scrolls the strip to `x` over `duration`, easing in and out; at once
+    var gliding: Bool { glider?.running == true }
+
+    /// Scrolls the strip to `x` over `duration`, easing in and out, or
+    /// straight on if it was already moving (an arrow key held down); at once
     /// with Reduce Motion. Moved frame by frame: SwiftUI's animated
     /// `scrollTo` takes its own quick curve whatever the animation asks,
     /// in steps of 40 pt, and to the lazy stack's idea of the middle.
     func glide(to x: CGFloat) {
         guard let scrollView else { return }
+        let moving = gliding
         glider?.stop()
         guard !SheetFlight.reduceMotion else { return Glider.place(scrollView, at: x) }
-        let glider = Glider(scrollView: scrollView, to: x, duration: Self.duration)
+        let glider = Glider(scrollView: scrollView, to: x, duration: Self.duration, moving: moving)
         self.glider = glider
         glider.start()
     }
@@ -588,14 +607,19 @@ struct PhotoBrowser: View {
 @MainActor private final class Glider: NSObject {
     private weak var scrollView: NSScrollView?
     private let from: CGFloat, to: CGFloat, duration: TimeInterval
+    /// Taken up from another glide: at speed from the start.
+    private let moving: Bool
     private var link: CADisplayLink?
     private var began: CFTimeInterval?
 
-    init(scrollView: NSScrollView, to: CGFloat, duration: TimeInterval) {
+    var running: Bool { link != nil }
+
+    init(scrollView: NSScrollView, to: CGFloat, duration: TimeInterval, moving: Bool) {
         self.scrollView = scrollView
         self.from = scrollView.contentView.bounds.origin.x
         self.to = to
         self.duration = duration
+        self.moving = moving
     }
 
     func start() {
@@ -615,8 +639,8 @@ struct PhotoBrowser: View {
         let began = self.began ?? link.timestamp
         self.began = began
         let t = min((link.targetTimestamp - began) / duration, 1)
-        // Ease in and out (smoothstep).
-        let eased = t * t * (3 - 2 * t)
+        // Ease in and out (smoothstep), or out only.
+        let eased = moving ? 1 - (1 - t) * (1 - t) * (1 - t) : t * t * (3 - 2 * t)
         Self.place(scrollView, at: from + (to - from) * eased)
         if t >= 1 { stop() }
     }
@@ -654,20 +678,19 @@ private struct StripNote: View {
     var body: some View { Text(text).font(Theme.serif(14, italic: true)).foregroundStyle(Theme.dim) }
 }
 
-/// One frame of the strip: the picture, dimmed unless it's current, and the
-/// rebate under it.
+/// One frame of the strip: the picture, dimmed unless it's current. The film
+/// over and under it takes the click too.
 private struct StripFrame: View {
     let file: PhotoFile
     let width: CGFloat
-    /// The open photograph: at full strength, with the pencil under it.
+    let film: StripFilm
+    /// The open photograph: at full strength.
     let current: Bool
-    /// Selected for the context menu: at full strength, with a finer pencil under it.
+    /// Selected for the context menu: at full strength too.
     let selected: Bool
     let summary: LibrarySummary
     let readOnly: Bool
     let edited: EditedThumbnail?
-    /// File Names, as the contact sheet has them: on the strip's edge or under the frame.
-    let names: SheetOptions.FileNames
     /// Dragged, the photographs go to a Box or a Roll in the sidebar: the selection if it's in it.
     let lab: LabState
     let dragCount: Int
@@ -684,29 +707,12 @@ private struct StripFrame: View {
 
     var body: some View {
         Button(action: open) {
-            VStack(spacing: 0) {
-                StripPicture(image: image, width: width, current: current, selected: selected, rejected: summary.flag == .reject)
-                    .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.store.stackBadge(file.url)) }
-                    .modifier(PlaceReport(image: image, placed: placed))
-                ZStack(alignment: .top) {
-                    if current {
-                        PencilStroke().pencil(width: PhotoBrowser.pencilWidth).frame(height: Theme.pencilHeight).padding(.top, 3)
-                    } else if selected {
-                        // The rest of the selection in the same red pencil, finer.
-                        PencilStroke().pencil(width: PhotoBrowser.pencilWidth * 0.5).frame(height: Theme.pencilHeight * 0.7).padding(.top, 3)
-                    }
-                }
-                .frame(width: width, height: Theme.Size.stripRebate, alignment: .top)
-                .overlay(alignment: .topLeading) {
-                    if names != .off, !current, !selected {
-                        Text((file.name as NSString).deletingPathExtension)
-                            .font(.system(size: 8, weight: .medium)).foregroundStyle(names == .edge ? Color(white: 0.55) : Theme.label)
-                            .lineLimit(1).truncationMode(.middle).frame(maxWidth: width, alignment: .leading)
-                            .padding(.leading, 1)
-                    }
-                }
-            }
-            .contentShape(Rectangle())
+            StripPicture(image: image, size: CGSize(width: width, height: film.pictureHeight), current: current, selected: selected, rejected: summary.flag == .reject)
+                .overlay { PhotoMarks(summary: lab.sheet.showMarks ? summary : summary.unmarked, name: file.name, stack: lab.store.stackBadge(file.url)) }
+                .modifier(PlaceReport(image: image, placed: placed))
+                .padding(.top, film.pictureTop)
+                .frame(height: StripFilm.height, alignment: .top)
+                .contentShape(Rectangle())
         }
         .buttonStyle(StripFrameStyle())
         .photoDrag(lab, file.url, image: image, count: dragCount)
@@ -736,7 +742,7 @@ private struct StripFrame: View {
 /// under the pointer and 0.9 pressed; a reject is greyed further.
 private struct StripPicture: View {
     let image: CGImage?
-    let width: CGFloat
+    let size: CGSize
     let current: Bool
     let selected: Bool
     let rejected: Bool
@@ -750,7 +756,7 @@ private struct StripPicture: View {
                 Theme.blank
             }
         }
-        .frame(width: width, height: PhotoBrowser.pictureHeight)
+        .frame(width: size.width, height: size.height)
         .clipped()
         .opacity(opacity)
     }
@@ -800,7 +806,7 @@ struct StripLeader: View {
         // The leader shows and hides the film strip (⌥⌘F); its arrow points the way it goes.
         Button { model.toggleFilmstrip() } label: {
             LeaderShape()
-                .fill(Theme.film)
+                .fill(model.filmstripOpen ? Color(cgColor: StripFilm.of(model.lab.sheet.filmDesign).palette.film) : Theme.film)
                 .frame(width: Self.width, height: hovered ? Self.raised : Self.height)
                 .overlay(alignment: .topTrailing) {
                     LeaderArrow()
@@ -870,40 +876,22 @@ struct LibraryContextMenu: View {
         // The same keys as the menu bar's and Develop's menu.
         Button("Copy Edits") { model.copyEdits(from: item) }.disabled(!editing)
             .keyboardShortcut("c", modifiers: [.command, .shift])
+        Button("Copy Edits…") { model.copyEditsChoosing(from: item) }.disabled(!editing)
+            .keyboardShortcut("c", modifiers: [.command, .shift, .option])
         Button("Paste Edits" + several) { model.pasteEdits(onto: targets) }.disabled(!editing || model.copiedEdits == nil)
             .keyboardShortcut("v", modifiers: [.command, .shift])
-        Menu("Apply Recipe" + several) {
-            ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets) } }
-            RecipePartsMenu(model: model)
-        }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-        Menu("More Edits") {
-            Button("Copy Edits…") { model.copyEditsChoosing(from: item) }.disabled(!editing)
-                .keyboardShortcut("c", modifiers: [.command, .shift, .option])
-            Button("Paste from Previous" + several) { model.pasteFromPrevious(onto: targets) }.disabled(!editing || model.previousEdits == nil)
-                .keyboardShortcut("v", modifiers: [.command, .shift, .option])
-            Divider()
-            // Each photograph's own, as "Apply Recipe with Auto WB & Exposure" gives them, without a recipe.
-            Button("Auto White Balance" + several) { model.labAuto(whiteBalance: true, exposure: nil, to: targets) }.disabled(!editing)
-                .help(RecipeParts.autoWhiteBalanceHelp)
-            Button(LabExposure.auto.action + several) { model.labAuto(whiteBalance: false, exposure: .auto, to: targets) }.disabled(!editing)
-                .help(LabExposure.autoHelp)
-            Button(LabExposure.asShot.action + several) { model.labAuto(whiteBalance: false, exposure: .asShot, to: targets) }.disabled(!editing)
-                .help(LabExposure.asShotHelp)
-            Menu("Apply Recipe with Auto WB & Exposure" + several) {
-                ForEach(model.listedPresets) { preset in Button(preset.name) { model.labApply(preset, to: targets, adapting: true) } }
-                RecipePartsMenu(model: model)
-            }.disabled(!editing || !model.canChangePresets || model.listedPresets.isEmpty)
-            .help("The recipe’s look; each photograph keeps its own white balance and exposure")
-            ForEach(PresetSection.allCases, id: \.self) { section in
-                let presets = SectionPresets.shared.list(section)
-                Menu("Apply \(section.title)" + several) {
-                    ForEach(presets, id: \.name) { preset in Button(preset.name) { model.labApplySection(preset, section, to: targets) } }
-                }.disabled(!editing || presets.isEmpty)
+        Button(ApplyWindow.command(targets.count)) { model.chooseApplying(to: targets) }.disabled(!editing)
+            .keyboardShortcut("y", modifiers: [.command, .shift])
+        Button("New Version") { model.duplicate(targets) }.disabled(!editing)
+            .keyboardShortcut("d", modifiers: .command)
+        Menu("Treat As" + several) {
+            let current = model.scanKind(of: targets)
+            ForEach(ScanKind.allCases, id: \.self) { kind in
+                Button { model.declareScan(kind, of: targets) } label: {
+                    if current == kind { Label(kind.choice, systemImage: "checkmark") } else { Text(kind.choice) }
+                }
             }
-            Divider()
-            Button("New Version") { model.duplicate(targets) }.disabled(!editing)
-                .keyboardShortcut("d", modifiers: .command)
-        }
+        }.disabled(!editing || !targets.contains(where: ScanKind.suits))
         Button("Reset Edits" + several) { model.resetEdits(of: targets) }.disabled(!editing)
             .keyboardShortcut("r", modifiers: [.command, .shift])
         Divider()

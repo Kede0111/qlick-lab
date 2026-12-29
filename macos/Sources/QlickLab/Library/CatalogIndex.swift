@@ -28,6 +28,8 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
     var title = ""
     var caption = ""
     var edited = false
+    /// A lab's scan (`ScanKind`), nil when it isn't one.
+    var scan: String?
     /// The films its versions are developed on, by stock id.
     var films: [String] = []
     var recipe: String?
@@ -57,9 +59,9 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
                                look: PhotoSidecar.look(of: variant.edits, defaultsVersion: sidecar.defaultsVersion))
             }
         } ?? []
-        films = Array(Set(sidecar?.variants.compactMap { $0.edits?["film"].string }.filter { !$0.isEmpty } ?? [])).sorted()
+        films = (sidecar?.developedFilms ?? []).sorted()
         let recipe = sidecar?.raw["variants"].array.first?["recipe"].string ?? ""
-        self.recipe = recipe.isEmpty ? nil : recipe
+        self.recipe = recipe.isEmpty || summary.scan != .off ? nil : recipe
     }
 
     /// Takes the marks and words of `summary`; whether anything changed.
@@ -68,6 +70,7 @@ struct IndexedPhoto: Codable, Equatable, Sendable {
         rating = summary.rating; flag = summary.flag?.rawValue; edited = summary.edited
         label = summary.words.label?.rawValue; keywords = summary.words.keywords
         title = summary.words.title; caption = summary.words.caption
+        scan = summary.scan == .off ? nil : summary.scan.rawValue
         return self != before
     }
 }
@@ -85,17 +88,20 @@ struct IndexedVariant: Codable, Equatable, Sendable {
     var caption = ""
     /// Identifies its stored edits (`PhotoSidecar.look`).
     var look: String?
+    /// A lab's scan (`ScanKind`), nil when it isn't one.
+    var scan: String?
 
     init(id: String, summary: LibrarySummary, look: String?) {
         self.id = id; self.look = look
         rating = summary.rating; flag = summary.flag?.rawValue; edited = summary.edited
         label = summary.words.label?.rawValue; keywords = summary.words.keywords
         title = summary.words.title; caption = summary.words.caption
+        scan = summary.scan == .off ? nil : summary.scan.rawValue
     }
 
     var summary: LibrarySummary {
         LibrarySummary(rating: rating, flag: flag.flatMap(PhotoSidecar.Flag.init(rawValue:)), edited: edited,
-                       words: PhotoWords(label: label.flatMap(ColorLabel.init(rawValue:)), keywords: keywords, title: title, caption: caption))
+                       scan: scan.flatMap(ScanKind.init(rawValue:)) ?? .off, words: PhotoWords(label: label.flatMap(ColorLabel.init(rawValue:)), keywords: keywords, title: title, caption: caption))
     }
 }
 
@@ -180,7 +186,11 @@ struct IndexedVariant: Codable, Equatable, Sendable {
 
     private func adopt(_ file: CacheFile?) {
         guard let file else { return }
-        for photo in file.photos { photos[photo.path] = photo }
+        for var photo in file.photos {
+            // A cache from before a scan was kept beside its versions.
+            if photo.scan == nil { photo.scan = photo.variants?.first?.scan }
+            photos[photo.path] = photo
+        }
         order = file.photos.map(\.path)
         listed = Set(file.folders ?? [])
         ready = true

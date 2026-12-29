@@ -63,9 +63,44 @@ pub(super) fn write_display(
     Ok((width, height))
 }
 
+/// The mean of the small square round a point of the photograph, fractions of its frame.
+fn patch_mean(image: &ImageBuf, x: f64, y: f64) -> [f64; 3] {
+    let (w, h) = (image.width as i64, image.height as i64);
+    let (cx, cy) = (((x * w as f64) as i64).clamp(0, w - 1), ((y * h as f64) as i64).clamp(0, h - 1));
+    let radius = ((w.max(h) as f64) * 0.004).round().max(2.0) as i64;
+    let mut sum = [0.0f64; 3];
+    let mut count = 0.0;
+    for py in (cy - radius).max(0)..=(cy + radius).min(h - 1) {
+        for px in (cx - radius).max(0)..=(cx + radius).min(w - 1) {
+            let i = ((py * w + px) * 3) as usize;
+            for c in 0..3 {
+                sum[c] += image.data[i + c] as f64;
+            }
+            count += 1.0;
+        }
+    }
+    sum.map(|v| v / count)
+}
+
+/// The middle tone of a small patch about (`x`, `y`), channel by channel: grain and a neighbouring white aside.
+fn patch_median(image: &ImageBuf, x: f64, y: f64) -> [f64; 3] {
+    let (w, h) = (image.width as i64, image.height as i64);
+    let (cx, cy) = (((x * w as f64) as i64).clamp(0, w - 1), ((y * h as f64) as i64).clamp(0, h - 1));
+    let radius = ((w.max(h) as f64) * 0.0013).round().max(2.0) as i64;
+    std::array::from_fn(|c| {
+        let mut tones: Vec<f64> = ((cy - radius).max(0)..=(cy + radius).min(h - 1))
+            .flat_map(|py| ((cx - radius).max(0)..=(cx + radius).min(w - 1)).map(move |px| ((py * w + px) * 3) as usize + c))
+            .map(|i| image.data[i] as f64)
+            .collect();
+        tones.sort_by(f64::total_cmp);
+        tones[tones.len() / 2]
+    })
+}
+
 /// A calibrated pipeline for `film` printed on `paper` (or scanned).
 pub(super) fn build_pipeline(data: &Path, film: &str, paper: &str, params: &RuntimeParams) -> Result<Pipeline> {
     let mut params = params.clone();
+    spektrafilm_core::reprint::lock(&mut params);
     spektrafilm_core::lab_scan::choose(paper, &mut params);
     let film_profile = profile::load_profile_by_name(data, film)?;
     let print_profile = profile::load_profile_by_name(data, if params.io.scan_film { film } else { paper })?;
@@ -212,6 +247,40 @@ impl Session {
                 Ok(json!({"made": true, "elapsed_ms": started.elapsed().as_secs_f64() * 1000.0, "read_ms": read_ms,
                     "bytes": std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0)}))
             }
+            Command::PickBalance { input, source_generation, params, x, y } if params.reprint.active() => {
+                ensure!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y), "Pick a point on the photograph");
+                self.spotting_source(&input, source_generation, &params)?;
+                let source = self.source.as_ref().context("The photograph couldn't be read")?;
+                let mut io = params.io.clone();
+                io.apply_input_colour(&source.colour);
+                let space = RgbColourspace::input(&io.input_color_space);
+                let mean = patch_mean(&source.image, x, y)
+                    .map(|v| if io.input_cctf_decoding { space.cctf.decode(v) } else { v });
+                let (warmth, tint) = spektrafilm_core::reprint::neutral_filters(mean, &io.input_color_space, &params.reprint)
+                    .context("That point is white or black: pick a grey with detail")?;
+                Ok(json!({"warmth": warmth, "tint": tint}))
+            }
+            Command::ScanPoints { input, source_generation, params, x, y } => {
+                ensure!(params.reprint.active(), "Only a lab's scan has its points read");
+                self.spotting_source(&input, source_generation, &params)?;
+                let source = self.source.as_ref().context("The photograph couldn't be read")?;
+                let mut io = params.io.clone();
+                io.apply_input_colour(&source.colour);
+                let space = RgbColourspace::input(&io.input_color_space);
+                let linear = |v: [f64; 3]| if io.input_cctf_decoding { v.map(|v| space.cctf.decode(v)) } else { v };
+                let (black, white) = match (x, y) {
+                    (Some(x), Some(y)) => {
+                        ensure!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y), "Pick a point on the photograph");
+                        // The film's edge is a few pixels wide: a small patch, its middle tone.
+                        let at = patch_median(&source.image, x, y);
+                        let v = spektrafilm_core::reprint::encoded_srgb(linear(at), &io.input_color_space).map(|v| v.clamp(0.0, 1.0));
+                        (v, v.map(|v| 1.0 - v))
+                    }
+                    _ => spektrafilm_core::reprint::auto_points(&source.image, linear, &io.input_color_space)
+                        .context("The photograph is too small to read its points")?,
+                };
+                Ok(json!({"black": black, "white": white}))
+            }
             Command::PickBalance { input, source_generation, params, x, y } => {
                 ensure!(spektrafilm_io::is_raw(&input), "Only a RAW's white balance can be picked");
                 ensure!((0.0..=1.0).contains(&x) && (0.0..=1.0).contains(&y), "Pick a point on the photograph");
@@ -235,22 +304,7 @@ impl Session {
                 };
                 let inverse = invert3(read_matrix).context("This balance can't be undone")?;
                 let image = &source.image;
-                let (w, h) = (image.width as i64, image.height as i64);
-                let (cx, cy) = ((x * w as f64) as i64, (y * h as f64) as i64);
-                let radius = ((w.max(h) as f64) * 0.004).round().max(2.0) as i64;
-                let mut sum = [0.0f64; 3];
-                let mut count = 0.0;
-                for py in (cy - radius).max(0)..=(cy + radius).min(h - 1) {
-                    for px in (cx - radius).max(0)..=(cx + radius).min(w - 1) {
-                        let i = ((py * w + px) * 3) as usize;
-                        for c in 0..3 {
-                            sum[c] += image.data[i + c] as f64;
-                        }
-                        count += 1.0;
-                    }
-                }
-                ensure!(count > 0.0, "Pick a point on the photograph");
-                let mean = [sum[0] / count, sum[1] / count, sum[2] / count];
+                let mean = patch_mean(image, x, y);
                 let daylight: Vec<f64> = (0..3).map(|r| inverse[r][0] * mean[0] + inverse[r][1] * mean[1] + inverse[r][2] * mean[2]).collect();
                 ensure!(daylight.iter().all(|&v| v > 1e-5), "That point is too dark to balance on: pick a light grey or a white");
                 let peak = image.data.iter().fold(0.0f64, |m, &v| m.max(v as f64));
@@ -460,6 +514,8 @@ impl Session {
                     "Unknown output colour space: {}",
                     params.io.output_color_space
                 );
+                // Qlick Lab: a lab's finished scan takes nothing of the film's.
+                spektrafilm_core::reprint::lock(&mut params);
                 // Qlick Lab: Film light balances for this film.
                 spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
                 params.io.raw_white_balance.validate()?;
@@ -679,7 +735,7 @@ impl Session {
                             .get_or_insert_with(|| spektrafilm_core::stages::filming::metering_preview(source)),
                     };
                     let ae = if params.camera.auto_exposure { pipeline.metering_film_raw(metering).1 } else { params.io.as_shot_base_ev() };
-                    let reshaped = !spektrafilm_core::prep::PrepParams { exposure_ev: 0.0, ..params.prep }.is_identity();
+                    let reshaped = params.prep.reshapes();
                     let mut stops_key = format!("{}|{source_generation}|{}", input.display(), key);
                     if balance.is_some() {
                         stops_key += &format!("|wb{}|{}", asked_wb.effective().temperature, asked_wb.effective().tint);

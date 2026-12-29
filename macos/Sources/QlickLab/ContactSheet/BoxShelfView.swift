@@ -103,7 +103,7 @@ struct ShelfObject: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 switch item.kind {
-                case .box: ArchiveBoxArt(name: item.name, size: art, ink: ink, lifted: hovered)
+                case .box: ArchiveBoxArt(name: item.name, size: art, ink: ink, developed: item.developed, lifted: hovered)
                 case .roll, .smartRoll: CanisterArt(item: item, size: CGSize(width: size.width, height: art.height), ink: ink, lifted: hovered)
                 }
             }
@@ -138,7 +138,7 @@ struct ShelfObject: View {
         .onTapGesture { open() }
         .onDrag { lab.provider(dragging: item.drag) } preview: {
             HStack(spacing: 6) {
-                LabGlyphView(glyph: item.kind == .box ? .box : item.kind == .smartRoll ? .smartCanister : .canister, size: 15, color: Theme.accent)
+                LabGlyphView(glyph: item.kind == .box ? item.developed ? .filmBox : .box : item.kind == .smartRoll ? .smartCanister : .canister, size: 15, color: Theme.accent)
                 Text(item.name).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Theme.paper).lineLimit(1)
             }
             .padding(.horizontal, 10).frame(height: 26)
@@ -150,7 +150,7 @@ struct ShelfObject: View {
         .help(item.kind == .box ? "Open the Box “\(item.name)”" : item.kind == .smartRoll ? "Open the Smart Roll “\(item.name)”"
               : "Open the Roll “\(item.name)” on the contact sheet")
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(item.kind == .box ? "Box" : item.kind == .smartRoll ? "Smart Roll" : "Roll") \(item.name), \(item.detail)")
+        .accessibilityLabel("\(item.kind == .box ? item.developed ? "Box of developed film" : "Box" : item.kind == .smartRoll ? "Smart Roll" : "Roll") \(item.name), \(item.detail)")
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
     }
@@ -288,6 +288,8 @@ struct ArchiveBoxArt: View {
     let name: String
     let size: CGSize
     let ink: ShelfInk
+    /// Holds developed film: a cut strip of negatives lies at its foot.
+    var developed = false
     var lifted = false
 
     var body: some View {
@@ -355,6 +357,33 @@ struct ArchiveBoxArt: View {
         context.fill(top, with: .color(ink.fill))
         hatch(context, top, spacing: spacing * 1.8, color: ink.hatch.opacity(0.55), width: g.line * 0.5, slope: -3)
         context.stroke(top, with: line, style: style)
+        if developed { strip(context, g) }
+    }
+
+    /// Four frames of a negative strip, leaning on the front from its foot out over the side.
+    private func strip(_ context: GraphicsContext, _ g: ArchiveBoxGeometry) {
+        var context = context
+        let height = g.front.height * 0.25, frame = CGSize(width: height * 0.93, height: height * 0.62), pitch = frame.width * 1.09
+        let width = pitch * 4 + frame.width * 0.09
+        context.translateBy(x: g.front.maxX + g.depth.width * 0.75 - width, y: g.front.maxY - height * 0.86)
+        context.rotate(by: .degrees(-3))
+        let film = Path(roundedRect: CGRect(x: 0, y: 0, width: width, height: height), cornerRadius: 1)
+        var shadow = context
+        shadow.addFilter(.shadow(color: .black.opacity(0.5), radius: 1.5, y: 1))
+        shadow.fill(film, with: .color(ink.film))
+        for index in 0..<4 {
+            let window = CGRect(x: frame.width * 0.09 + CGFloat(index) * pitch, y: (height - frame.height) / 2, width: frame.width, height: frame.height)
+            context.fill(Path(window), with: .color(ink.hatch.opacity([0.75, 0.5, 0.9, 0.6][index])))
+        }
+        let step = pitch / 4, hole = CGSize(width: step * 0.45, height: height * 0.085)
+        var holes = Path()
+        for index in 0..<16 {
+            for y in [height * 0.055, height * 0.945 - hole.height] {
+                holes.addRect(CGRect(x: step * (CGFloat(index) + 0.35), y: y, width: hole.width, height: hole.height))
+            }
+        }
+        context.fill(holes, with: .color(ShelfInk.paper.opacity(0.75)))
+        context.stroke(film, with: .color(ink.line), style: StrokeStyle(lineWidth: g.line * 0.8, lineJoin: .round))
     }
 }
 

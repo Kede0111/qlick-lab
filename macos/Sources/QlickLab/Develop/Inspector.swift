@@ -37,18 +37,24 @@ struct AdjustmentInspector: View {
                 .padding(.horizontal, Theme.Size.gutter)
                 .padding(.top, 14)
                 .padding(.bottom, 10)
-            InspectorTabs(model: model, tab: $tab)
+            // A lab's scan has one short panel, nothing of a film's.
+            if !model.isScan { InspectorTabs(model: model, tab: $tab)
                 // Output's settings are in Print now.
                 .onAppear { if tab == .output { tab = .develop } else if tab == .effects { tab = .emulsion } }
+            }
             ScrollViewReader { reader in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
-                        StockPicker(model: model).padding(.top, 10)
-                        switch tab {
-                        case .develop: prep
-                        case .emulsion: lab
-                        case .effects: lab
-                        case .output: prep
+                        if model.isScan {
+                            ScanPanel(model: model)
+                        } else {
+                            StockPicker(model: model).padding(.top, 10)
+                            switch tab {
+                            case .develop: prep
+                            case .emulsion: lab
+                            case .effects: lab
+                            case .output: prep
+                            }
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)

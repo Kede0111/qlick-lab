@@ -396,7 +396,9 @@ extension EditorModel {
     /// The eyedropper's click: the helper finds the temperature and tint that make the photograph
     /// neutral there, and the balance becomes Custom at them, as one undoable step.
     func pickWhiteBalance(at point: CGPoint) {
-        guard isRaw, let source, let engine, canChangeEdits else { NSSound.beep(); return }
+        if lab.eyedropper != .balance { readScanPoint(lab.eyedropper, at: point); return }
+        let scan = scanKind == .color
+        guard isRaw || scan, let source, let engine, canChangeEdits else { NSSound.beep(); return }
         let generation = sourceGeneration
         let command: [String: JSONValue] = [
             "command": EngineCommand.pickBalance.json, "input": .string(source.path), "source_generation": .number(Double(generation)),
@@ -406,7 +408,9 @@ extension EditorModel {
             do {
                 let (_, result) = try await engine.request(command)
                 guard self.sourceGeneration == generation else { return }
-                self.setParams(EditState.customBalance((result["temperature"].double, min(max(result["tint"].double, 0.05), 4))))
+                if scan {
+                    self.setParams([(ScanControls.warmth, .number(result["warmth"].double.rounded())), (ScanControls.tint, .number(result["tint"].double.rounded()))])
+                } else { self.setParams(EditState.customBalance((result["temperature"].double, min(max(result["tint"].double, 0.05), 4)))) }
                 self.lab.pickingWhite = false
             } catch {
                 self.error = error.localizedDescription

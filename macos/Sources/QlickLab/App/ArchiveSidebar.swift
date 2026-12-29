@@ -200,8 +200,9 @@ struct BoxesSection: View {
         }()
         let unfolded = lab.sidebarFold.isOpen(row, leadsToOpen: leads)
         let inside = !box.boxes.isEmpty || !box.rolls.isEmpty
+        let developed = lab.store.holdsDevelopedFilm(box.id), symbol = (developed ? LabGlyph.filmBox : .box).symbol
         return AnyView(Group {
-            SidebarRow(symbol: LabGlyph.box.symbol, name: box.name, depth: depth, count: lab.store.frames(of: .box(box.id)).count, on: view == .box(box.id),
+            SidebarRow(symbol: symbol, name: box.name, depth: depth, count: lab.store.frames(of: .box(box.id)).count, on: view == .box(box.id),
                        strong: depth == 0, unfoldable: inside, unfolded: unfolded,
                        toggle: { lab.sidebarFold.toggle(row, leadsToOpen: leads) },
                        action: { lab.open(.box(box.id)); if !unfolded && inside { lab.sidebarFold.unfold(row) } },
@@ -211,7 +212,8 @@ struct BoxesSection: View {
                            Button("New Smart Roll…") { lab.newSmartRoll(in: box.id) }
                        })
                 .sidebarDrop(lab, .box(box.id), depth: depth, folded: !unfolded && inside ? row : nil, drags: .box(box.id),
-                             symbol: LabGlyph.box.symbol, name: box.name)
+                             symbol: symbol, name: box.name)
+                .help(developed ? "Film already developed: every photograph in it is a lab’s scan" : "")
                 .contextMenu {
                     Button("Open on the Contact Sheet") { lab.open(.box(box.id)) }
                     PasteItem(lab: lab, holder: .box(box.id))

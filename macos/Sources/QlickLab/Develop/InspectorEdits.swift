@@ -114,10 +114,11 @@ extension AdjustmentInspector {
             + ["camera.auto_exposure", "camera.auto_exposure_method"].filter(model.isModified).count
     }
     static func developCount(_ model: EditorModel) -> Int {
+        if model.isScan { return ScanControls.all(model.scanKind).filter { model.isModified($0.path) }.count }
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
-        count += ColorMixer.paths.filter(model.isModified).count
+        count += (ColorMixer.paths + CurvePlace.film).filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
             if model.lensCorrectionSupported, model.isModified(EditorModel.lensCorrectionPath) { count += 1 }
@@ -127,7 +128,8 @@ extension AdjustmentInspector {
         return count
     }
     static func emulsionCount(_ model: EditorModel) -> Int {
-        InspectorSection.allCases.map { count($0, model) }.reduce(0, +) + EffectsTab.count(model)
+        if model.isScan { return 0 }
+        return InspectorSection.allCases.map { count($0, model) }.reduce(0, +) + EffectsTab.count(model)
     }
     static func outputTabCount(_ model: EditorModel) -> Int {
         (model.isModified(ImageSize.targetPath) ? 1 : 0) + (model.border.enabled ? 1 : 0) + outputCount(model)

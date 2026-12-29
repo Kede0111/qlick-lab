@@ -236,7 +236,10 @@ struct PhotoSidecar: Equatable, Sendable {
     /// so reading them back rebuilds it.
     static func encodeEdits(_ state: EditState, matchSolved: Bool, table: SidecarDefaults) -> JSONValue {
         var edits: [String: JSONValue] = ["film": .string(state.film), "paper": .string(state.paper)]
-        if let params = state.params.changes(from: table.params) { edits["params"] = params }
+        var params = state.params
+        // The settings of a lab's scan are written for a scan only: any other photograph's edits stay as they were.
+        if !state.isScan, case .object(var sections) = params { sections["reprint"] = nil; params = .object(sections) }
+        if let params = params.changes(from: table.params) { edits["params"] = params }
         if let crop = json(state.crop)?.changes(from: table.crop) { edits["crop"] = crop }
         if let border = json(state.border)?.changes(from: table.border) { edits["border"] = border }
         if let match = state.brightnessMatch {
@@ -394,6 +397,83 @@ struct SidecarPatch: Equatable, Sendable {
         let plain = variants.count == 1 && Set(fields.keys) == ["id"] && Set(top.keys).isSubset(of: PhotoSidecar.plainKeys)
         return plain ? nil : .object(top)
     }
+}
+
+/// A change made to a photograph's sidecar with others': the file as it was, and as it was left. Undone, it takes back
+/// what it changed and nothing else: what has been edited since stays.
+struct SidecarChange: Equatable, Sendable {
+    var before: JSONValue?
+    var after: JSONValue?
+
+    /// The file `now`, without this change. `plain`: the edits a photograph without any is developed with, as they'd be
+    /// stored; one that had none, edited since, is left with its new edits over them.
+    func undone(in now: JSONValue?, plain: JSONValue? = nil) -> JSONValue? {
+        if now == after { return before }
+        guard before != after, var top = now?.object else { return now }
+        func variants(_ file: JSONValue?) -> [JSONValue] { file?["variants"].array ?? [] }
+        let were = variants(before), left = variants(after)
+        func same(_ list: [JSONValue], _ id: JSONValue) -> JSONValue? { list.first { $0["id"] == id } }
+        var kept: [JSONValue] = []
+        for variant in variants(now) {
+            let id = variant["id"]
+            guard let after = same(left, id) else { kept.append(variant); continue }
+            // A version the change made goes with it, whatever it became; the photograph's own first one stays.
+            if same(were, id) == nil, !were.isEmpty || left.first?["id"] != id { continue }
+            kept.append(Self.variant(variant, before: same(were, id) ?? .object(["id": id]), after: after, plain: plain))
+        }
+        // One the change removed comes back in its place.
+        for (index, variant) in were.enumerated() where same(left, variant["id"]) == nil && same(kept, variant["id"]) == nil {
+            kept.insert(variant, at: min(index, kept.count))
+        }
+        top["variants"] = .array(kept)
+        let bare = kept.allSatisfy { Set($0.object?.keys ?? [:].keys) == ["id"] }
+        return before == nil && bare && Set(top.keys).isSubset(of: PhotoSidecar.plainKeys) ? nil : .object(top)
+    }
+
+    private static func variant(_ now: JSONValue, before: JSONValue, after: JSONValue, plain: JSONValue?) -> JSONValue {
+        guard var fields = undone(now, before: before, after: after)?.object else { return now }
+        let edits = now.object?["edits"], were = before.object?["edits"], left = after.object?["edits"]
+        if let edits, edits != left, were != left { fields["edits"] = undone(edits, before: were ?? plain, after: left ?? plain) }
+        return .object(fields)
+    }
+
+    /// `now` with what differs between `before` and `after` as it was, where it's still as it was left.
+    private static func undone(_ now: JSONValue?, before: JSONValue?, after: JSONValue?) -> JSONValue? {
+        if before == after { return now }
+        if now == after { return before }
+        guard var fields = now?.object, before?.object != nil || after?.object != nil else { return now }
+        let were = before?.object ?? [:], left = after?.object ?? [:]
+        for key in Set(were.keys).union(left.keys) { fields[key] = undone(fields[key], before: were[key], after: left[key]) }
+        return fields.isEmpty && before == nil ? nil : .object(fields)
+    }
+}
+
+/// What was done to several photographs' sidecars, each one's changes in their order.
+typealias SidecarChanges = [URL: [SidecarChange]]
+
+extension SidecarChanges {
+    mutating func note(_ photo: URL, before: JSONValue?, after: JSONValue?) {
+        guard before != after else { return }
+        // One right after the other is a single change; an edit made in between belongs to neither.
+        if let last = self[photo]?.last, last.after == before { self[photo]![self[photo]!.count - 1].after = after }
+        else { self[photo, default: []].append(SidecarChange(before: before, after: after)) }
+    }
+
+    /// `patch` made right after `photo`'s last change, and part of it.
+    mutating func note(_ photo: URL, _ patch: SidecarPatch?) {
+        guard let patch, let last = self[photo]?.last, let after = try? patch.applied(to: last.after) as JSONValue?? else { return }
+        note(photo, before: last.after, after: after)
+    }
+
+    mutating func follow(_ later: SidecarChanges) {
+        for (photo, changes) in later { for change in changes { note(photo, before: change.before, after: change.after) } }
+    }
+}
+
+/// An undo step of changes to several photographs, which what comes after (each one's own balance) can still join.
+@MainActor final class SidecarUndo {
+    var changes: SidecarChanges
+    init(_ changes: SidecarChanges) { self.changes = changes }
 }
 
 /// Reads and writes photos' sidecars. Writes run one at a time, away from

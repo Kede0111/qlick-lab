@@ -408,8 +408,8 @@ final class EdgeSplitView: NSSplitView {
               event.modifierFlags.isDisjoint(with: [.command, .control, .option]),
               !(window?.firstResponder is NSText) else { return false }
         if event.keyCode == 53, model.lab.pickingWhite { model.lab.pickingWhite = false; return true }
-        guard event.charactersIgnoringModifiers?.lowercased() == "w", model.isRaw else { return false }
-        if !event.isARepeat { model.lab.pickingWhite.toggle() }
+        guard event.charactersIgnoringModifiers?.lowercased() == "w", model.isRaw || model.scanKind == .color else { return false }
+        if !event.isARepeat { model.lab.pick(.balance) }
         return true
     }
 

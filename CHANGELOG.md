@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+- **Lab scans**: a TIFF or JPEG scanned by a lab is retouched as the finished picture it is, without being developed
+  again, or developed on film as any other photograph: Treat As says which, at import or at any time, for one
+  photograph or several. At import the lab sorts a mixed folder by itself, RAWs, photographs exported from another
+  program, and scans in colour or in black and white, and says how many of each. For a scan, Develop then shows only
+  what suits a print: the Frontier’s keys (C, M, Y and density), warmth and tint, exposure (the density key without its clicks) and tone, a curve for all
+  channels or each one, the colour mixer, spotting, dodge and burn. Recipes, films and pasted edits leave its
+  development out. Left at 0, the file is exactly the lab's. Settings found for one scan are saved under a name
+  (Preset, at the top of the panel) and applied to the whole roll at once. Black Point and White Point are read
+  automatically or with an eyedropper: the automatic black is the film’s edge, whose bare base is the least the
+  negative can hold, so a scan the lab lightened finds its density and a neutral black again. A black and white scan
+  is in pure greys, on screen as in the export: no colour can be set on it, and the Frontier keeps its density alone.
+- **A curve in Develop**, for all channels or each one: on the scene, before the film, or on the print, once it's
+  made. Both can be set at once, and are kept by the edits, the recipes, the presets and Copy Edits.
+- **Apply, one window for everything applied to several photographs**: right-click them in the contact sheet, the
+  library or Develop, then Apply (⇧⌘Y). They lie on a strip of film at the top, developed there as they'd be left before
+  anything is written. Below: edits copied or from the photograph before, the recipes as their cartridges with what they
+  take from Develop, auto white balance, exposure auto or as shot, saved grain and halation; for a lab's scans, each one's
+  own black and white points and the saved presets. One undo puts everything back.
+- Undoing a change made to several photographs (Apply, a recipe, Reset Edits…) takes back that change alone: what was edited
+  on one of them since stays. Before, the photograph went back whole to what it was before the change.
+- A change to several photographs writes nothing beside those it has nothing for.
+- **Develop's film strip is a film**: the photographs lie on a roll of 35 mm film, perforations, frame numbers and names
+  on its edges, drawn as the contact sheet is set (Realistic or Normal). It winds on to each photograph opened, which the
+  red pencil boxes as on the contact sheet, in place of the line under it. The Apply window's strip follows the same setting.
+- The right-click menus are shorter: Apply Recipe and More Edits are gone, all they held is in Apply. The menu bar keeps
+  its commands and their shortcuts.
+- **Lab scans in the library**: a Box that holds nothing else shows a strip of developed film on its own. The Filters
+  and the Smart Rolls choose by Image Type: lab scan, RAW, or any other image.
+
 ## 0.2.6 — annotations, test strip, a lighter screen
 
 - **Highlights and Shadows** act by regions of the scene instead of pixel by pixel: the texture keeps its contrast

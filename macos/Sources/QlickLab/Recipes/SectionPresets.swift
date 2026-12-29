@@ -3,14 +3,39 @@ import AppKit
 import Observation
 import SwiftUI
 
-// The user's own presets of one section of Develop: Grain and Halation. Each holds that section's settings under a
+// The user's own presets of one section of Develop: Grain, Halation, and a lab's scan, in colour or in black and white. Each holds that section's settings under a
 // name; picking one changes those settings alone, on the open photograph or on every one selected. The lab ships none.
 
 /// A section of Develop that keeps presets of its own.
 enum PresetSection: String, CaseIterable, Codable, Sendable {
-    case grain, halation
+    case grain, halation, scanColor = "scan_color", scanBlackAndWhite = "scan_black_and_white"
 
-    var title: String { self == .grain ? "Grain" : "Halation" }
+    /// What a film's photograph has.
+    static let film: [PresetSection] = [.grain, .halation]
+    /// A lab's scan of `kind`: all its own settings, what was mended or dodged on one picture aside.
+    init?(_ kind: ScanKind) {
+        switch kind {
+        case .off: return nil
+        case .color: self = .scanColor
+        case .blackAndWhite: self = .scanBlackAndWhite
+        }
+    }
+    /// The photographs it goes on: scans of its kind, or those a film develops.
+    var scan: ScanKind {
+        switch self {
+        case .grain, .halation: .off
+        case .scanColor: .color
+        case .scanBlackAndWhite: .blackAndWhite
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .grain: "Grain"
+        case .halation: "Halation"
+        case .scanColor, .scanBlackAndWhite: "Lab Scan"
+        }
+    }
 
     /// The settings a preset of the section holds, as parameter paths.
     var paths: [String] {
@@ -22,6 +47,12 @@ enum PresetSection: String, CaseIterable, Codable, Sendable {
             ["active", "halation_amount", "halation_spatial_scale", "halation_strength", "halation_first_sigma_um", "halation_n_bounces",
              "halation_bounce_decay", "halation_renormalize", "highlights_only", "threshold_ev", "softness_ev", "gain_ev", "boost_ev", "boost_range", "protect_ev", "scatter_amount", "scatter_spatial_scale", "scatter_core_um",
              "scatter_tail_um", "scatter_tail_weight"].map { "film_render.halation.\($0)" }
+        case .scanColor:
+            Self.scanBlackAndWhite.paths + ["keys.c", "keys.m", "keys.y", "warmth", "tint", "color_boost", "saturation", "curve_red", "curve_green", "curve_blue",
+                                            "mixer_hue", "mixer_saturation", "mixer_luminance"].map { "reprint.\($0)" }
+        case .scanBlackAndWhite:
+            // Not the black and white points: the film's edge is read on each picture.
+            ["keys.d", "exposure", "brightness", "contrast", "highlights", "shadows", "whites", "blacks", "curve"].map { "reprint.\($0)" }
         }
     }
 }
@@ -183,7 +214,7 @@ struct SectionPresetRow: View {
             items.append(.option("Delete “\(current.name)”", tag: "delete"))
         }
         // No preset in use: the row says what the settings are instead (ChoiceRow shows the selection itself).
-        let selection = current.map { "p:" + $0.name } ?? (edited ? "Custom" : "As the film")
+        let selection = current.map { "p:" + $0.name } ?? (edited ? "Custom" : section.scan == .off ? "As the film" : "As scanned")
         return ChoiceRow(title: "Preset", items: items, selection: selection, changed: current != nil,
                          help: "Your saved \(section.title.lowercased()) settings.") { tag in
             switch tag {

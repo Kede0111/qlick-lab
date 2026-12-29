@@ -20,6 +20,10 @@ final class ControlHelpTests: XCTestCase {
         where ControlHelp.text(path) == nil {
             missing.append(path)
         }
+        for (_, path) in ScanControls.all(.color) where !path.contains("curve") {
+            let base = path.hasPrefix("reprint.mixer") ? String(path[..<path.lastIndex(of: ".")!]) : path
+            if ControlHelp.text(base) == nil { missing.append(path) }
+        }
         XCTAssertEqual(missing, [], "Controls without a tooltip")
         for group in adjustmentGroups.map(\.title) + ["Input Colour", "Output"] {
             XCTAssertNotNil(ControlHelp.group(group), group)

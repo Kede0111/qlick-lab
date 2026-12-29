@@ -161,9 +161,9 @@ import AppKit
                 if let event = NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(event) }
             }
-        // clickat <x> <y>: a click at a point of the window (from its bottom left), through the window.
+        // clickat <x> <y>: a click at a point of the window (from its bottom left), or of the sheet over it, through that window.
         case "clickat":
-            guard words.count == 2, let x = Double(words[0]), let y = Double(words[1]), let window else { break }
+            guard words.count == 2, let x = Double(words[0]), let y = Double(words[1]), let window = window?.attachedSheet ?? window else { break }
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 if let event = NSEvent.mouseEvent(with: type, location: CGPoint(x: x, y: y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { window.sendEvent(event) }
@@ -242,7 +242,7 @@ import AppKit
             default: break
             }
         case "day": lab.open(.day(rest))
-        // search <query>: the find bar's search; findfilter period|film|camera|lens <value|off>; savesmart: Save as Smart Roll….
+        // search <query>: the find bar's search; findfilter period|film|camera|lens|type <value|off>; savesmart: Save as Smart Roll….
         case "search": model.library.filter.search = rest
         case "findfilter":
             let value = words.dropFirst().joined(separator: " ")
@@ -252,6 +252,7 @@ import AppKit
             case "film": model.library.filter.film = set
             case "camera": model.library.filter.camera = set
             case "lens": model.library.filter.lens = set
+            case "type": model.library.filter.source = set
             default: break
             }
         case "savesmart": lab.saveFilterAsSmartRoll()
@@ -413,6 +414,8 @@ import AppKit
             // import autoexposure 1|0, import stock <film id> (empty: the default film): Import › Recipe's choices.
             case "autoexposure": session.options.autoExposure = argument != "0" ? true : nil
             case "stock": session.options.developFilm = argument.isEmpty ? nil : argument
+            // import scan off|color|black_and_white: Treat As, for the frames selected or all.
+            case "scan": if let kind = ScanKind(rawValue: argument) { session.treat(session.selected.isEmpty ? session.finishedFrames.map(\.id) : session.targets, as: kind) }
             case "panel": session.panelSection = argument
             case "verify": session.options.verify = argument != "0"
             case "eject": session.options.ejectAfter = argument != "0"
@@ -722,6 +725,10 @@ import AppKit
                 try? lines.joined(separator: "\n").write(toFile: words[1], atomically: true, encoding: .utf8)
             default: break
             }
+        // event: one passes through the app, as the mouse's do, which ends an undo step: two commands without one between them are undone together.
+        case "event":
+            if let event = NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                              windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0) { NSApp.postEvent(event, atStart: false) }
         case "undo": window?.undoManager?.undo()
         case "redo": window?.undoManager?.redo()
         case "filter":
@@ -758,6 +765,8 @@ import AppKit
             if rest == "fit" { lab.compareModel.canvas?.zoomToFit() } else { lab.compareModel.canvas?.zoomToActual() }
         case "split": if let value = Double(rest) { lab.compareModel.split = value; lab.compareModel.push() }
         case "film": model.chooseFilm(rest)
+        // scan off|color|black_and_white: what the photographs selected are, as the Treat As menu declares them.
+        case "scan": if let kind = ScanKind(rawValue: rest) { model.declareScan(kind, of: model.editTargets) }
         // Develop's information: the panel, the caption's choice, and its right-click menu written out or used.
         case "crop": if rest == "done" { model.endCrop(apply: true) } else if rest == "cancel" { model.endCrop(apply: false) } else { model.beginCrop() }
         case "straighten":
@@ -856,7 +865,7 @@ import AppKit
         case "applyselected": if let preset = model.presets.first(where: { $0.name == rest }) { model.labApply(preset, to: model.ratingTargets) }
         case "applyauto": if let preset = model.presets.first(where: { $0.name == rest }) { model.labApply(preset, to: model.ratingTargets, adapting: true) }
         case "newpreset": model.newPreset(named: rest.isEmpty ? nil : rest)
-        // sectionsave grain|halation <name>: the open photograph's grain or halation as a preset of the user's.
+        // sectionsave grain|halation|scan_color|scan_black_and_white <name>: the open photograph's grain or halation as a preset of the user's.
         // sectionapply grain|halation <name>: that preset on the photographs selected, as its list in Develop does.
         case "sectionsave", "sectionapply":
             guard words.count >= 2, let section = PresetSection(rawValue: words[0]) else { break }
@@ -875,6 +884,28 @@ import AppKit
         case "autowb": model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets)
         case "autoexposure": model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets)
         case "asshot": model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets)
+        // applyto: Apply's window on the targets; applyto black,white,wb,auto,asshot,copied,previous,grainoff,recipe=<name>: applied
+        // without it, or with `show`, the window open with those chosen.
+        case "applyto":
+            guard !rest.isEmpty else { model.chooseApplying(to: model.editTargets); break }
+            var edits = BatchEdits(), shown = false
+            for word in rest.split(separator: ",").map(String.init) {
+                switch word {
+                case "black": edits.blackPoint = true
+                case "white": edits.whitePoint = true
+                case "wb": edits.whiteBalance = true
+                case "auto": edits.exposure = .auto
+                case "asshot": edits.exposure = .asShot
+                case "show": shown = true
+                case "copied": edits.pasted = .copied
+                case "previous": edits.pasted = .previous
+                case "grainoff": edits.grain = model.batchPresets(.grain)[1]
+                case "halationoff": edits.halation = model.batchPresets(.halation)[1]
+                case "asscanned": edits.scanPresets = model.batchScanPresets(for: model.editTargets)[0].presets
+                default: if word.hasPrefix("recipe=") { edits.recipe = model.presets.first { $0.name == word.dropFirst(7) } }
+                }
+            }
+            if shown { model.chooseApplying(to: model.editTargets, edits: edits) } else { model.labApply(edits, to: model.editTargets) }
         case "developgroups": DevelopGroup.saved = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
         case "selectall": model.selectAll()
         // type <text>, or type ⏎ / ⎋: keys through the event queue, as typed.
@@ -895,6 +926,10 @@ import AppKit
         case "pickwb":
             // pickwb <x> <y>: the eyedropper's click, as fractions of the photograph from its top left.
             if words.count == 2, let x = Double(words[0]), let y = Double(words[1]) { model.pickWhiteBalance(at: CGPoint(x: x, y: y)) }
+        case "scanpoint":
+            // scanpoint black|white [<x> <y>]: a scan's point, read by the lab or clicked there.
+            let target: LabState.Eyedropper = words.first == "white" ? .white : .black
+            if words.count == 3, let x = Double(words[1]), let y = Double(words[2]) { model.readScanPoint(target, at: CGPoint(x: x, y: y)) } else { model.readScanPoint(target) }
         case "zoomto":
             // zoomto <screen pixels per photograph pixel> | fit
             if rest == "fit" { model.canvasScale.zoom(to: nil) } else if let ratio = Double(rest) { model.canvasScale.zoom(to: CGFloat(ratio)) }

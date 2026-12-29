@@ -79,6 +79,7 @@ enum ImportScan {
         var captured: CaptureTime?
         var camera: String?
         var lens: String?
+        var exposed = false
         /// Its header could be read as a picture's: a file that can't (cut short, damaged, empty) is flagged.
         var readable = true
     }
@@ -96,7 +97,11 @@ enum ImportScan {
             guard let text = (value as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty else { return nil }
             return text
         }
-        return Facts(captured: text.flatMap(CaptureTime.init(exif:)), camera: clean(tiff[kCGImagePropertyTIFFModel]), lens: clean(exif[kCGImagePropertyExifLensModel]))
+        // A scanner that only says its maker's name is still one.
+        let make = clean(tiff[kCGImagePropertyTIFFMake]), model = clean(tiff[kCGImagePropertyTIFFModel])
+        let camera = make.map { ImportSession.isScanner($0) } == true ? [make, model].compactMap { $0 }.joined(separator: " ") : model
+        return Facts(captured: text.flatMap(CaptureTime.init(exif:)), camera: camera, lens: clean(exif[kCGImagePropertyExifLensModel]),
+                     exposed: [kCGImagePropertyExifExposureTime, kCGImagePropertyExifFNumber, kCGImagePropertyExifISOSpeedRatings].contains { exif[$0] != nil })
     }
 
     /// A photograph as its camera rendered it, `maxPixels` on its long side at most: the preview inside the file,
@@ -203,7 +208,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     private(set) var scanning = false
     /// How many frames have said when they were taken.
     private(set) var factsRead = 0
-    var datesReady: Bool { !scanning && factsRead >= frames.count }
+    var datesReady: Bool { !scanning && !recognizing && factsRead >= frames.count }
     /// Frames this catalog imported before (the ledger).
     private(set) var known: Set<URL> = []
     /// Frames of a burst, with their burst's number.
@@ -253,6 +258,10 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
 
     // MARK: Where it goes
 
+    /// The frames Treat As was answered for by hand: they aren't guessed any more.
+    @ObservationIgnored private var treated: Set<URL> = []
+    /// The lab's scans are still being told from the photographs.
+    private var recognizing = false
     var options = ImportSession.loadOptions() {
         didSet {
             guard options != oldValue else { return }
@@ -339,7 +348,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
             options.film = nil; options.camera = nil; options.notes = nil
         }
         lastSource = source.root
-        factsRead = 0; scanning = true; view = .grid; filter = .all
+        factsRead = 0; scanning = true; recognizing = true; treated = []; view = .grid; filter = .all
         plan = ImportPlan()
         // A card's photographs can't stay where they are: it starts on Copy.
         if source.kind == .card || source.kind == .phone, options.mode == .add { options.mode = .copy }
@@ -370,14 +379,74 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
                 for (url, facts) in zip(batch, read) {
                     guard let at = self.index[url] else { continue }
                     self.frames[at].captured = facts.captured; self.frames[at].camera = facts.camera; self.frames[at].lens = facts.lens
+                    self.frames[at].exposed = facts.exposed
                     if !facts.readable || self.frames[at].file.size == 0 { self.unreadable.insert(url) }
                 }
                 self.factsRead = min(start + batch.count, urls.count)
             }
             self.factsRead = urls.count
+            await self.recognizeScans()
+            guard !Task.isCancelled else { return }
+            self.recognizing = false
             self.refreshKnown()
             self.refreshShown()
             self.replan()
+        }
+    }
+
+    // MARK: A lab's scans
+
+    /// The checked frames that can be a lab's scans: finished pictures, not RAWs.
+    var finishedFrames: [ImportFrame] { includedFrames.filter { ScanKind.suits($0.id) } }
+    /// The checked frames a film and a recipe develop: all but the lab's scans.
+    var developedFrames: [ImportFrame] { includedFrames.filter { marks[$0.id]?.scan == nil } }
+    /// Every photograph checked is a scan: no film and no recipe to choose.
+    var onlyScans: Bool { !includedFrames.isEmpty && developedFrames.isEmpty }
+
+    /// What the finished pictures of `ids` are: photographs to develop, or a lab's scans. RAWs among them stay as they
+    /// are. The recipe given to what's now a scan goes: none develops it.
+    func treat(_ ids: [URL], as kind: ScanKind) {
+        let ids = ids.filter(ScanKind.suits)
+        treated.formUnion(ids)
+        change(ids) { mark in
+            mark.scan = kind == .off ? nil : kind
+            if kind != .off { mark.recipe = nil }
+        }
+    }
+    /// What `ids` are when they all say the same.
+    func treatment(of ids: [URL]) -> ScanKind? {
+        let kinds = Set(ids.map { marks[$0]?.scan ?? .off })
+        return kinds.count == 1 ? kinds.first : nil
+    }
+
+    /// The makers of the scanners labs and photographers use, as their files name them.
+    nonisolated static func isScanner(_ camera: String) -> Bool {
+        let name = camera.lowercased()
+        return ["noritsu", "ez controller", "hs-1800", "qss", "sp-3000", "sp3000", "sp-500", "frontier", "coolscan", "flextight", "pakon", "plustek", "opticfilm", "epson", "perfection",
+                "imacon", "scanmate", "reflecta", "drum scan"].contains(where: name.contains)
+    }
+
+    /// Tells the lab's scans from the photographs, file by file, in a folder that holds both as in any other. A film is
+    /// in colour or in black and white as a whole, so that is judged by the folder, on a few of its scans.
+    private func recognizeScans() async {
+        let films = Dictionary(grouping: frames.filter(\.looksScanned).map(\.id)) { $0.deletingLastPathComponent() }
+        guard !films.isEmpty else { return }
+        let samples = films.mapValues { film in stride(from: 0, to: film.count, by: max(film.count / 5, 1)).prefix(5).map { film[$0] } }
+        let gray = await Task.detached(priority: .userInitiated) { () -> Set<URL> in
+            let asked = samples.flatMap { folder, urls in urls.map { (folder, $0) } }
+            let spreads = await ParallelLooks.map(asked.map(\.1)) { ImportScan.preview(of: $0, maxPixels: 160).flatMap(ScanKind.colorSpread) } ?? []
+            var found: [URL: [Double]] = [:]
+            for (ask, spread) in zip(asked, spreads) { if let spread { found[ask.0, default: []].append(spread) } }
+            return Set(found.filter { $0.value.sorted()[$0.value.count / 2] < ScanKind.graySpread }.keys)
+        }.value
+        guard !Task.isCancelled else { return }
+        for (folder, film) in films {
+            for id in film where !treated.contains(id) {
+                var mark = marks[id] ?? ImportMarks()
+                mark.scan = gray.contains(folder) ? .blackAndWhite : .color
+                mark.recipe = nil
+                marks[id] = mark
+            }
         }
     }
 
@@ -396,7 +465,7 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     }
 
     func close() {
-        scan?.cancel(); scan = nil
+        scan?.cancel(); scan = nil; recognizing = false
         // What was developed stays for the import's progress, which shows it; the next source drops it.
         stopDeveloping()
         source = nil; frames = []; index = [:]; shown = []; selected = []; current = nil; scanning = false; plan = ImportPlan()
@@ -626,7 +695,8 @@ enum ImportProgressStyle: String, CaseIterable, Sendable {
     }
     func rotate(by quarter: Int) { change(targets) { $0.rotation = (($0.rotation + quarter) % 4 + 4) % 4 } }
     /// Gives `recipe` (a recipe's name, nil for none) to `ids`, or to the targets.
-    func assign(recipe: String?, to ids: [URL]? = nil) { change(ids ?? targets) { $0.recipe = recipe } }
+    /// A lab's scan takes none.
+    func assign(recipe: String?, to ids: [URL]? = nil) { change((ids ?? targets).filter { marks[$0]?.scan == nil }) { $0.recipe = recipe } }
 
     /// Checks or unchecks the targets: all checked if any wasn't.
     func toggleIncluded(_ ids: [URL]? = nil) {

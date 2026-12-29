@@ -12,7 +12,9 @@ struct ImportMarks: Codable, Equatable, Sendable {
     var recipe: String?
     /// The colour label (`ColorLabel`'s word), written with the marks.
     var label: String?
-    var isEmpty: Bool { rating == 0 && flag == nil && rotation == 0 && recipe == nil && label == nil }
+    /// A lab's finished scan, in colour or in black and white; nil for a photograph to develop.
+    var scan: ScanKind?
+    var isEmpty: Bool { rating == 0 && flag == nil && rotation == 0 && recipe == nil && label == nil && scan == nil }
 }
 
 /// An import under way or interrupted, as the batch export keeps its own (`BatchJournal`): what was asked, and how

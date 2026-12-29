@@ -174,6 +174,7 @@
 		7521E584799C9D0A8CCA549A /* MatchCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB3B2D52D8BB5E9E8E02D7C8 /* MatchCacheTests.swift */; };
 		75231D924D1AFC8F64DEF66D /* EditorModel+Lab.swift in Sources */ = {isa = PBXBuildFile; fileRef = 918FF4909E02FB0917339CB8 /* EditorModel+Lab.swift */; };
 		77B2CF3705A4669EC9E03198 /* GridBenchmark.swift in Sources */ = {isa = PBXBuildFile; fileRef = F0AFDE18E9CB55609A7A67D4 /* GridBenchmark.swift */; };
+		7849CD634264EC0D7D145292 /* LabScanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F6EF5C5816A380F43424CC9 /* LabScanTests.swift */; };
 		78D21B773EAD5FFC6358025D /* Retouch+Brush.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED67EF6CF18EAE551D30B8BE /* Retouch+Brush.swift */; };
 		79209415B696E9E8D86C0F4F /* LabPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0AE286EBC81DB4C2EB9F8498 /* LabPanel.swift */; };
 		79312D496FD47A8B871B0D16 /* FilmCacheReleaseTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = F8BE6B3FDC84AD6F78A4887F /* FilmCacheReleaseTests.swift */; };
@@ -190,6 +191,7 @@
 		83AA7F5341325382F777C41F /* PhotoMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 44E4B33233953083A88CF094 /* PhotoMarks.swift */; };
 		842199D1E9E78FAA6CF30D7F /* SelectionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3572D60E411667E75F3C3EA0 /* SelectionTests.swift */; };
 		8486E3CFE06B80FB613A2288 /* OriginalTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89E082D186B39F813E24FE74 /* OriginalTests.swift */; };
+		84F85C1619AD181043D216AC /* LabScanPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0A90DE03DFE6B37C57768F3 /* LabScanPanel.swift */; };
 		86008F35810C314DAAD4EA31 /* ImageSizeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B3F12DF640352A4E3804BF0A /* ImageSizeTests.swift */; };
 		86AAB20C56C7B521EA5CD16D /* RetouchMarks.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E6CAA52F51A495EDF3354C8 /* RetouchMarks.swift */; };
 		86F83ABD4BE997F45F9A67D3 /* EditorModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75D700F4DE39481A37315D34 /* EditorModel.swift */; };
@@ -265,6 +267,7 @@
 		C38F245B1CCC8794BFFB7CD5 /* PhotoStacks.swift in Sources */ = {isa = PBXBuildFile; fileRef = CB8E4C8F883B122C021ACB92 /* PhotoStacks.swift */; };
 		C4A1E9DABE8014C12AE62098 /* RejectCross.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1DC9108560C2D59461E1B66 /* RejectCross.swift */; };
 		C55751E598FDD3104DFE88DA /* EngineCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E4056C8DB04AADFB36DA344 /* EngineCommand.swift */; };
+		C5B105615F97155E369B8C71 /* LabScan.swift in Sources */ = {isa = PBXBuildFile; fileRef = AC56E29A935E0AC47801ADBA /* LabScan.swift */; };
 		C805AD4B6D43BE7B18941125 /* LightTable.swift in Sources */ = {isa = PBXBuildFile; fileRef = CEBBC47CED8C345C72105FBC /* LightTable.swift */; };
 		C8393A40A0E4320A70CF8B95 /* CompareWorkspace.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2D214DBE3158D0445372E50F /* CompareWorkspace.swift */; };
 		C9C07BFBB17005A2F71316AE /* RenderedPreviewCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9875032566891AE0187F6BB8 /* RenderedPreviewCacheTests.swift */; };
@@ -502,6 +505,7 @@
 		6DD83B36D4504D11644FEF43 /* FolderCardFileTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FolderCardFileTests.swift; sourceTree = "<group>"; };
 		6DEF0EE75B380ECCB7AAD2B9 /* ScannerPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScannerPanel.swift; sourceTree = "<group>"; };
 		6F27863EDA72651F6CA053DF /* LUTExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LUTExportTests.swift; sourceTree = "<group>"; };
+		6F6EF5C5816A380F43424CC9 /* LabScanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabScanTests.swift; sourceTree = "<group>"; };
 		7094137209C4E1527AB28474 /* QuickFrameTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuickFrameTests.swift; sourceTree = "<group>"; };
 		70ED6E43461554959A2D3F5B /* DevelopControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DevelopControls.swift; sourceTree = "<group>"; };
 		731AF7891518D0C8BACE6D97 /* AnnotateHandTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnnotateHandTests.swift; sourceTree = "<group>"; };
@@ -554,6 +558,7 @@
 		9ADB5C7E5E7E518E4CA5CDC3 /* LabTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabTests.swift; sourceTree = "<group>"; };
 		9CC0EA68456A0494DBD53E9F /* EditorModel+PrintBalance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorModel+PrintBalance.swift"; sourceTree = "<group>"; };
 		9D6992AFCEB720650CFBF8C2 /* EditorModel+Ratings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "EditorModel+Ratings.swift"; sourceTree = "<group>"; };
+		A0A90DE03DFE6B37C57768F3 /* LabScanPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabScanPanel.swift; sourceTree = "<group>"; };
 		A148A3C5E25C6F79B800E493 /* ViewerSheetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ViewerSheetTests.swift; sourceTree = "<group>"; };
 		A1FF20F2A93F3D845B891274 /* LabXMP.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabXMP.swift; sourceTree = "<group>"; };
 		A208C44A2F6FB74537BB8087 /* RecipesWorkspace.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipesWorkspace.swift; sourceTree = "<group>"; };
@@ -565,6 +570,7 @@
 		AB6119324DA35687B33AA1BD /* SessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionTests.swift; sourceTree = "<group>"; };
 		AB7C7B31BCD2F5942D495534 /* RecipeDevelop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecipeDevelop.swift; sourceTree = "<group>"; };
 		ABF411E6775395CD0CCADE16 /* BoxShelfView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BoxShelfView.swift; sourceTree = "<group>"; };
+		AC56E29A935E0AC47801ADBA /* LabScan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LabScan.swift; sourceTree = "<group>"; };
 		AC8126A7A53141CA91BF60C3 /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		AE040A7F18CE4384C254CF69 /* ExportFinisher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ExportFinisher.swift; sourceTree = "<group>"; };
 		AEE36FAD80FAE167DC534232 /* ShortcutSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutSettings.swift; sourceTree = "<group>"; };
@@ -793,6 +799,8 @@
 				B3C1B1757E90EED56AFD9497 /* InspectorEdits.swift */,
 				B5131CF6968F42371C26FFEB /* InspectorPane.swift */,
 				D03D74B00E9B08B16944A4A2 /* LabDeveloper.swift */,
+				AC56E29A935E0AC47801ADBA /* LabScan.swift */,
+				A0A90DE03DFE6B37C57768F3 /* LabScanPanel.swift */,
 				CEBBC47CED8C345C72105FBC /* LightTable.swift */,
 				79BCC72C5EB5003D8773C7BA /* MatchCache.swift */,
 				19DF04F0A1D8DCEB80742238 /* Original.swift */,
@@ -1002,6 +1010,7 @@
 				B44678D2158A2D26EB152963 /* InkControlTests.swift */,
 				34777687D9E619CA6A0CC905 /* InspectorLayoutTests.swift */,
 				A4F389E67A0A191B7AE93961 /* LabPartTests.swift */,
+				6F6EF5C5816A380F43424CC9 /* LabScanTests.swift */,
 				CB8F9194088E038B68B4495B /* LabSelectionTests.swift */,
 				51E66E504A3C61268286754F /* LabShelfTests.swift */,
 				9ADB5C7E5E7E518E4CA5CDC3 /* LabTests.swift */,
@@ -1469,6 +1478,8 @@
 				1497D5E0B4E38232D85A876C /* LabOrder.swift in Sources */,
 				79209415B696E9E8D86C0F4F /* LabPanel.swift in Sources */,
 				F4D40CE7B6B65BDB3727F304 /* LabPath.swift in Sources */,
+				C5B105615F97155E369B8C71 /* LabScan.swift in Sources */,
+				84F85C1619AD181043D216AC /* LabScanPanel.swift in Sources */,
 				3BDC33BED177926419B91333 /* LabShelf.swift in Sources */,
 				72141A3ABAD2697BC2543580 /* LabShell.swift in Sources */,
 				5BB98867187CD8AA1334093E /* LabState.swift in Sources */,
@@ -1620,6 +1631,7 @@
 				69D649A47CE4705E23A7EA22 /* InspectorLayoutTests.swift in Sources */,
 				4C8360C57B26A7687D08D85A /* LUTExportTests.swift in Sources */,
 				1805EE86B60C4C9872C45B65 /* LabPartTests.swift in Sources */,
+				7849CD634264EC0D7D145292 /* LabScanTests.swift in Sources */,
 				FB4DDC5252785DD92DA51754 /* LabSelectionTests.swift in Sources */,
 				70A0D3842CD96BA89A521A3F /* LabShelfTests.swift in Sources */,
 				CA4DD8377AE5346718635A51 /* LabTests.swift in Sources */,

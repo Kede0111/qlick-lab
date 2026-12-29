@@ -13,7 +13,7 @@ import UserNotifications
 extension EditorModel {
     // MARK: Print balance
 
-    var canBalancePrint: Bool { hasCatalog && engine != nil && !balancingPrint && !cropping && !state.params["io.scan_film"].bool && !paperIsScanner }
+    var canBalancePrint: Bool { hasCatalog && !isScan && engine != nil && !balancingPrint && !cropping && !state.params["io.scan_film"].bool && !paperIsScanner }
 
     /// Solves the enlarger's magenta and yellow shifts so a mid-grey prints
     /// neutral with the current settings (upstream's print balance), and
@@ -105,7 +105,7 @@ extension EditorModel {
         }
         // The message ends with the file's estimated weight.
         picker.photograph = photograph
-        panel.nameFieldStringValue = "\(source.deletingPathExtension().lastPathComponent)_\(state.film).\(picker.choices.format.type.preferredFilenameExtension ?? "png")"
+        panel.nameFieldStringValue = "\(source.deletingPathExtension().lastPathComponent)_\(state.fileTag).\(picker.choices.format.type.preferredFilenameExtension ?? "png")"
         LabPanel.begin(panel) { [weak self] response in
             guard response == .OK, let url = panel.url, let self else { return }
             picker.remember()

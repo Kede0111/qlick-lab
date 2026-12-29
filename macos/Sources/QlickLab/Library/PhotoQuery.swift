@@ -35,6 +35,10 @@ struct PhotoRecord: Equatable, Sendable {
 
     var name: String { (path as NSString).lastPathComponent }
     var folder: String { (path as NSString).deletingLastPathComponent }
+    /// Whether it's declared a lab's scan.
+    var labScan = false
+    /// What it comes as: a lab's scan, a RAW file, or any other picture.
+    var source: String { labScan ? "scan" : EditorModel.rawExtensions.contains(fileType) ? "raw" : "image" }
     var fileType: String { (path as NSString).pathExtension.lowercased() }
 
     var orientation: String? {
@@ -54,7 +58,7 @@ enum PhotoField: String, Codable, CaseIterable, Identifiable, Sendable {
     case filmLoaded, filmDeveloped, recipe
     case camera, lens, focalLength, aperture, shutter, iso
     case captureDate, importDate, editDate
-    case fileName, fileType, orientation, developed
+    case fileName, fileType, source, orientation, developed
     case title, caption, archive, folder
 
     var id: String { rawValue }
@@ -65,7 +69,7 @@ enum PhotoField: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .rating, .focalLength, .aperture, .shutter, .iso: .number
         case .captureDate, .importDate, .editDate: .date
-        case .flag, .label, .orientation, .developed: .choice
+        case .flag, .label, .source, .orientation, .developed: .choice
         default: .text
         }
     }
@@ -92,6 +96,7 @@ enum PhotoField: String, Codable, CaseIterable, Identifiable, Sendable {
         case .editDate: "Edit Date"
         case .fileName: "File Name"
         case .fileType: "File Type"
+        case .source: "Image Type"
         case .orientation: "Orientation"
         case .developed: "Developed"
         case .title: "Title"
@@ -104,7 +109,7 @@ enum PhotoField: String, Codable, CaseIterable, Identifiable, Sendable {
     /// The fields a Smart Roll's rules offer, in the editor's order.
     /// The fields a Smart Roll's rules offer (the colour label only while it's in the interface).
     static var editable: [PhotoField] { (ColorLabel.inInterface ? [.rating, .flag, .label] : [.rating, .flag]) + editableRest }
-    private static let editableRest: [PhotoField] = [.keyword, .filmLoaded, .filmDeveloped, .recipe, .developed,
+    private static let editableRest: [PhotoField] = [.source, .keyword, .filmLoaded, .filmDeveloped, .recipe, .developed,
                                          .camera, .lens, .focalLength, .aperture, .shutter, .iso,
                                          .captureDate, .importDate, .editDate,
                                          .fileName, .fileType, .orientation, .title, .caption, .archive, .folder, .text]
@@ -114,6 +119,7 @@ enum PhotoField: String, Codable, CaseIterable, Identifiable, Sendable {
         switch self {
         case .flag: [("pick", "Picked"), ("reject", "Rejected"), ("none", "Unmarked")]
         case .label: ColorLabel.allCases.map { ($0.rawValue, $0.standardName) } + [("none", "No Label")]
+        case .source: [("scan", "Lab Scan"), ("raw", "RAW"), ("image", "Other Image")]
         case .orientation: [("landscape", "Landscape"), ("portrait", "Portrait"), ("square", "Square")]
         case .developed: [("yes", "Yes"), ("no", "No")]
         default: []
@@ -423,6 +429,7 @@ extension SmartRule {
         let have: String? = switch field {
         case .flag: record.flag?.rawValue ?? "none"
         case .label: record.words.label?.rawValue ?? "none"
+        case .source: record.source
         case .orientation: record.orientation
         case .developed: record.edited ? "yes" : "no"
         default: nil
@@ -435,7 +442,7 @@ extension SmartRule {
 // MARK: The search's words
 
 /// The search box's language: plain words, and fields such as `rating:>=3 pick label:red film:portra camera:m11
-/// lens:35 iso:>800 aperture:<2.8 date:2026-09 keyword:usa title:… name:… type:dng developed`. Quotes keep words
+/// lens:35 iso:>800 aperture:<2.8 date:2026-09 keyword:usa title:… name:… type:dng image:scan developed`. Quotes keep words
 /// together (`title:"new york"`), a minus before a term leaves its photographs out, `..` makes a range
 /// (`date:2026-09-01..2026-09-15`). Several values for one mark (`label:red label:blue`) mean either.
 enum PhotoQuery {
@@ -458,6 +465,7 @@ enum PhotoQuery {
         "edited": .editDate,
         "name": .fileName, "file": .fileName,
         "type": .fileType, "ext": .fileType,
+        "image": .source, "source": .source,
         "orientation": .orientation, "shape": .orientation,
         "developed": .developed,
         "title": .title, "caption": .caption,
@@ -508,7 +516,7 @@ enum PhotoQuery {
             guard !rules.isEmpty else { continue }
             if negated {
                 group.groups.append(RuleGroup(match: .none, rules: rules))
-            } else if rules.count == 1, let rule = rules.first, rule.op == .is, [.flag, .label, .fileType, .orientation].contains(rule.field) {
+            } else if rules.count == 1, let rule = rules.first, rule.op == .is, [.flag, .label, .fileType, .source, .orientation].contains(rule.field) {
                 if either[rule.field] == nil { order.append(rule.field) }
                 either[rule.field, default: []].append(rule)
             } else {
@@ -572,6 +580,7 @@ enum PhotoQuery {
             case .flag: chosen = ["pick", "picked", "picks"].contains(word) ? "pick" : ["reject", "rejected", "rejects"].contains(word) ? "reject"
                 : ["none", "unmarked", "no"].contains(word) ? "none" : nil
             case .label: chosen = ["none", "no"].contains(word) ? "none" : label(value)?.rawValue
+            case .source: chosen = ["scan", "scans", "lab"].contains(word) ? "scan" : word == "raw" ? "raw" : ["other", "image"].contains(word) ? "image" : nil
             case .orientation: chosen = ["landscape", "horizontal"].contains(word) ? "landscape" : ["portrait", "vertical"].contains(word) ? "portrait"
                 : word == "square" ? "square" : nil
             case .developed: chosen = ["yes", "true", "1", "y"].contains(word) ? "yes" : ["no", "false", "0", "n"].contains(word) ? "no" : nil
