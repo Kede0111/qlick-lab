@@ -201,10 +201,16 @@ const KEY_CLICKS: f32 = 30.0;
 fn key_moves(params: &ReprintParams) -> [f64; 3] {
     let (keys, mono) = (&params.keys, params.is_grey());
     let exposure = if params.exposure.is_finite() { params.exposure.clamp(-3.0, 3.0) as f64 } else { 0.0 };
+    let keys = if mono { LabKeysParams { d: keys.d, ..Default::default() } } else { *keys };
+    clicks(&keys).map(|moved| moved + exposure * KEY_REACH)
+}
+
+/// How far the operator's keys alone move each channel, on a scan as on a
+/// print ([`crate::post`]).
+pub(crate) fn clicks(keys: &LabKeysParams) -> [f64; 3] {
     let click = |v: f32| if v.is_finite() { v.clamp(-KEY_CLICKS, KEY_CLICKS) } else { 0.0 };
-    let color = |v: f32| if mono { 0.0 } else { click(v) };
-    let keys = LabKeysParams { c: color(keys.c), m: color(keys.m), y: color(keys.y), d: click(keys.d) };
-    crate::lab_scan::key_offsets_stops(&keys).map(|stops| (exposure - stops) * KEY_REACH)
+    let keys = LabKeysParams { c: click(keys.c), m: click(keys.m), y: click(keys.y), d: click(keys.d) };
+    crate::lab_scan::key_offsets_stops(&keys).map(|stops| -stops * KEY_REACH)
 }
 
 /// The least the white point stands above the black.
@@ -294,7 +300,7 @@ impl regions::Moves for Tones {
 
 /// `v` moved by `ln k` along the paper's S-curve; 0 and 1 stay. Beyond them
 /// (a wide-gamut colour) it goes on along the curve's end.
-fn shift(v: f32, k: f32) -> f32 {
+pub(crate) fn shift(v: f32, k: f32) -> f32 {
     if v <= 0.0 {
         v * k
     } else if v >= 1.0 {

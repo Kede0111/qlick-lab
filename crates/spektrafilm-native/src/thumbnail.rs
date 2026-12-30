@@ -73,6 +73,7 @@ impl Session {
         spektrafilm_core::reprint::lock(&mut params);
         // Qlick Lab: Film light balances for this thumbnail's film.
         spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
+        spektrafilm_core::lab_scan::settle_keys(&mut params, data, &film, &paper)?;
         if let Some(crop) = &crop {
             crop.validate()?;
         }

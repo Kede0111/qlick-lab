@@ -235,8 +235,8 @@ pub struct DisplayPost {
     pub encoded: bool,
     /// Encoded → linear, on [0, 1], channel by channel.
     pub decode: [Vec<f32>; 3],
-    /// Linear → encoded, sampled on √x.
-    pub encode: Vec<f32>,
+    /// Linear → encoded, sampled on √x, channel by channel.
+    pub encode: [Vec<f32>; 3],
     /// Linear luminance → adjusted linear luminance, sampled on √Y.
     pub tone: Vec<f32>,
 }

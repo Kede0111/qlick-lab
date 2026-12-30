@@ -79,6 +79,7 @@ struct AdjustmentInspector: View {
     // MARK: Prep
 
     @ViewBuilder private var prep: some View {
+        FrontierSection(model: model, paths: PrintKeys.paths(model), colored: PrintKeys.colored(model))
         if model.isRaw {
             WhiteBalanceSection(model: model)
         }

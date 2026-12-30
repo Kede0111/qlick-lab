@@ -481,7 +481,7 @@ import UserNotifications
     var filmIsPositive: Bool { films.first { $0.id == film }?.positive ?? false }
     /// The lab scanner reads this film: a negative, with the scanner chosen in place of a paper. A slide on it is
     /// scanned as it is, as with no paper.
-    var labScans: Bool { paperIsScanner && !filmIsPositive && !state.params["io.scan_film"].bool }
+    var labScans: Bool { state.scannerReads(stocks) }
     var canSave: Bool { previewCurrent && image != nil && !rendering && !saving && !cropping && !showsHalationMask && !imageIsMask }
     /// The frame shown was developed as Halation's mask: never kept as a thumbnail, a kept develop or a file.
     @ObservationIgnored var imageIsMask = false

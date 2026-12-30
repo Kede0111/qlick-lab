@@ -40,3 +40,21 @@ fn density_darkens_and_cyan_takes_red_away() {
     let cyan = scan("kodak_portra_400", [3.0, 0.0, 0.0, 0.0]);
     assert!(cyan[0] < grey[0] - 0.01 && (cyan[1] - grey[1]).abs() < 0.02, "{cyan:?} {grey:?}");
 }
+
+/// One set of keys at a time: the scanner's while it reads the negative, the finished print's otherwise.
+#[test]
+fn the_prints_keys_wait_while_the_scanner_reads_the_film() {
+    let data = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../data");
+    let kept = |film: &str, paper: &str, f: fn(&mut RuntimeParams)| {
+        let mut params = RuntimeParams::default();
+        params.post.keys.d = 4.0;
+        f(&mut params);
+        lab_scan::settle_keys(&mut params, &data, film, paper).unwrap();
+        params.post.keys.d == 4.0
+    };
+    assert!(!kept("kodak_portra_400", lab_scan::PAPER_ID, |_| {}));
+    assert!(kept("kodak_portra_400", "kodak_portra_endura", |_| {}));
+    assert!(kept("kodak_portra_400", lab_scan::PAPER_ID, |p| p.io.scan_film = true));
+    assert!(kept("kodak_portra_400", lab_scan::PAPER_ID, |p| p.io.no_film = true));
+    assert!(kept("fujifilm_velvia_100", lab_scan::PAPER_ID, |_| {}), "a slide is scanned as it is");
+}

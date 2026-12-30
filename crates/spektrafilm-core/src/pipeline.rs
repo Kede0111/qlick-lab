@@ -1406,7 +1406,7 @@ impl Pipeline {
         backend.resident_chain_applies_post_scan()
             && output.name == spektrafilm_math::colorspace::SRGB.name
             && (!self.params.io.output_cctf_encoding || self.gpu_encodes_output())
-            && (self.params.io.output_cctf_encoding || self.params.post.curves.tabulated().is_none())
+            && (self.params.io.output_cctf_encoding || !self.params.post.needs_encoded())
     }
 
     /// The post adjustments for the GPU display pass, as [`Self::apply_post`]

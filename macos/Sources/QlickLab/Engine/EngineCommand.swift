@@ -11,6 +11,7 @@ enum EngineCommand: String, CaseIterable, Sendable {
     case presetImport = "preset_import"
     case presetExport = "preset_export"
     case level
+    case filmEdges = "film_edges"
     case previewColourSpace = "preview_colour_space"
     case prepareBalance = "prepare_balance"
     case makeProxy = "make_proxy"

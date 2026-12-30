@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 // Settings: the title band over a row of tabs, each a pictogram over its word (Photographs, Lab, Upkeep,
-// Shortcuts, About), each page a few sections of the inspector's rows, what each does in its tooltip.
+// Frontier, Shortcuts, About), each page a few sections of the inspector's rows, what each does in its tooltip.
 // The window fits its page's height.
 
 /// Settings' pages, in the order of their tabs.
@@ -13,6 +13,8 @@ enum SettingsTab: String, CaseIterable {
     case lab = "Lab"
     /// What the lab prepares by itself and the room it takes.
     case upkeep = "Upkeep"
+    /// The numeric keypad as the Frontier's board.
+    case frontier = "Frontier"
     /// Every key, in one list.
     case shortcuts = "Shortcuts"
     /// The version, updates, the lab's pages.
@@ -23,6 +25,7 @@ enum SettingsTab: String, CaseIterable {
         case .photographs: "photo.on.rectangle"
         case .lab: "slider.horizontal.3"
         case .upkeep: "externaldrive"
+        case .frontier: "circle.grid.3x3"
         case .shortcuts: "keyboard"
         case .about: "info.circle"
         }
@@ -40,10 +43,10 @@ private struct SettingsTabButton: View {
         Button(action: choose) {
             VStack(spacing: 4) {
                 Image(systemName: tab.symbol).font(.system(size: 16, weight: .regular)).frame(height: 20)
-                Text(tab.rawValue.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.8)
+                Text(tab.rawValue.uppercased()).font(.system(size: 9.5, weight: .semibold)).tracking(0.8).lineLimit(1).fixedSize()
             }
             .foregroundStyle(chosen ? Theme.accent : hovered ? Theme.paper : Theme.dim)
-            .frame(width: 84, height: 48)
+            .padding(.horizontal, 6).frame(minWidth: 72).frame(height: 48)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.white.opacity(chosen ? 0.06 : 0)))
             .contentShape(Rectangle())
         }
@@ -159,6 +162,7 @@ struct SettingsView: View {
             case .photographs: photographs
             case .lab: labPage
             case .upkeep: upkeep
+            case .frontier: FrontierPadSettings(pad: model.lab.frontierPad, keys: model.lab.keys)
             case .shortcuts: ShortcutSettings(keys: model.lab.keys, menus: .shared)
             case .about: about
             }

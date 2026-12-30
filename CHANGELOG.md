@@ -15,11 +15,32 @@
   is in pure greys, on screen as in the export: no colour can be set on it, and the Frontier keeps its density alone.
 - **A curve in Develop**, for all channels or each one: on the scene, before the film, or on the print, once it's
   made. Both can be set at once, and are kept by the edits, the recipes, the presets and Copy Edits.
+- **The Frontier's keys in Develop**, at the head of the panel, for any photograph on any film: C, M, Y and Density, a click
+  at a time, on the finished print, last of all, exactly as on a lab's scan of it. With Frontier Scan in place of a paper,
+  they are the scanner's own keys. On black and white film, density alone. Match camera brightness no longer takes back
+  what the density key does.
+- **The numeric keypad as the Frontier's board**: an icon by Frontier in Develop, or Develop › Frontier Keypad
+  (⌥⌘K), gives the keypad to the Frontier's keys, laid as on the scanner: 7 8 9 less cyan, magenta and yellow, 4 5 6 more,
+  1 and 3 less and more density, 2 back to neutral, 0 and Enter by three clicks; and * straightens the photograph. Held, a
+  key goes on, one step to undo. Off, and everywhere but Develop, the keypad rates as before. Settings › Frontier
+  draws the keypad to change what each key presses. Num Lock alone turns it on and off, or any single key chosen there,
+  and a red lamp in the title bar says it's on; in the rooms where the keypad rates, the lamp is an outline.
+- **Film Edges** crops a scan to its photograph, by its edges: the camera's gate against the black of the film, or the
+  scanner's mask, each side found on its own as a line, never by an average. The photograph is straightened on its film at
+  the same time, a side too dark to be seen is placed from the three others, and a scan with no edge to be sure of is left
+  as it is. In the crop tool (F), with a margin to set; Develop › Crop to Film Edges for the photographs chosen; Film Edges in
+  Apply for a whole roll; and / on the Frontier's keypad. For lab scans alone. Turned off, at any time, the crop there was before
+  comes back. An angle or a ratio already chosen stays, and straightening then never brings the borders back.
+- The Frontier's keys on screen lie as on its board, with its colours, and density's row has −3D, N and +3D.
+  Settings › Frontier has the classic black and white keys too.
 - **Apply, one window for everything applied to several photographs**: right-click them in the contact sheet, the
-  library or Develop, then Apply (⇧⌘Y). They lie on a strip of film at the top, developed there as they'd be left before
-  anything is written. Below: edits copied or from the photograph before, the recipes as their cartridges with what they
-  take from Develop, auto white balance, exposure auto or as shot, saved grain and halation; for a lab's scans, each one's
-  own black and white points and the saved presets. One undo puts everything back.
+  library or Develop, then Apply (⇧⌘Y). They lie on a strip of film at the top, developed there as they'd be left
+  before anything is written. Under it, everything in sight: the recipes, the papers and the films on their shelves,
+  the one chosen ringed in red pencil; then each setting with its choices side by side: every white balance of Develop
+  (As Shot, Auto, Daylight, Tungsten, Film Light), exposure as shot, auto or matched to the camera's, saved grain and
+  halation; for a lab's scans, Tones (each one's own black and white points) and the saved presets; Crop, each one
+  straightened by its own lines, and a scan cut to its film's edges; and the edits copied or from the photograph before. What
+  isn't chosen stays as it is. One undo puts everything back.
 - Undoing a change made to several photographs (Apply, a recipe, Reset Edits…) takes back that change alone: what was edited
   on one of them since stays. Before, the photograph went back whole to what it was before the change.
 - A change to several photographs writes nothing beside those it has nothing for.

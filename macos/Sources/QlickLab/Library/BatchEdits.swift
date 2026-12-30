@@ -2,30 +2,66 @@
 import AppKit
 import SwiftUI
 
-/// What Apply does to the photographs chosen, all at once: edits pasted first; then, to those a film develops, a recipe,
-/// saved grain and halation, each one's own exposure and white balance; to a lab's scans, a saved setting and each one's
-/// own black and white points.
+/// The white balances Apply gives RAWs: White Balance's own list in Develop.
+enum BatchBalance: String, CaseIterable, Sendable {
+    case asShot = "as_shot", auto, daylight, tungsten, filmLight = "film_light"
+
+    var title: String {
+        switch self {
+        case .asShot: "As Shot"
+        case .auto: "Auto"
+        case .daylight: "Daylight"
+        case .tungsten: "Tungsten"
+        case .filmLight: "Film Light"
+        }
+    }
+
+    /// The balance on `state`; Auto is read on each picture, and written after. Film Light is that of the photograph's own film.
+    func apply(to state: inout EditState, stocks: [Stock]) {
+        guard self != .auto else { return }
+        state.params[WhiteBalanceSection.mode] = .string(rawValue)
+        guard self == .filmLight else { return }
+        state.params[WhiteBalanceSection.temperature] = .number(stocks.first { !$0.paper && $0.id == state.film }?.lightKelvin ?? 5500)
+        state.params[WhiteBalanceSection.tint] = .number(1)
+    }
+}
+
+/// What Apply does to the photographs chosen, all at once: edits pasted first; then, to those a film develops, a recipe, a
+/// film, a paper, saved grain and halation, each one's own exposure and white balance; to a lab's scans, a saved setting and
+/// each one's own black and white points and film's edges; and each one levelled by its own lines.
 struct BatchEdits: Equatable {
     /// Edits already made on another photograph: those copied, or those of the one developed before.
     enum Pasted: Equatable { case copied, previous }
     var pasted: Pasted?
     var recipe: PresetFile?
     var exposure: LabExposure?
-    var whiteBalance = false
+    var balance: BatchBalance?
+    var stock: String?
+    var paper: String?
     var grain: SectionPreset?
     var halation: SectionPreset?
     var blackPoint = false
     var whitePoint = false
+    /// Each one cropped to its own film's edges.
+    var filmEdges = false
+    /// Each one levelled by its own lines.
+    var straighten = false
     /// A saved setting for the scans, by their kind.
     var scanPresets: [PresetSection: SectionPreset] = [:]
 
-    var film: Bool { recipe != nil || whiteBalance || exposure != nil || grain != nil || halation != nil }
-    var scan: Bool { blackPoint || whitePoint || !scanPresets.isEmpty }
-    var isEmpty: Bool { pasted == nil && !film && !scan }
+    var film: Bool { recipe != nil || stock != nil || paper != nil || balance != nil || exposure != nil || grain != nil || halation != nil }
+    var scan: Bool { points || filmEdges || !scanPresets.isEmpty }
+    /// What's read on each scan.
+    var points: Bool { blackPoint || whitePoint }
+    var isEmpty: Bool { pasted == nil && !film && !scan && !straighten }
 
-    /// Whether some of it, the same whatever the picture, is for a photograph of `kind`.
-    func changes(_ kind: ScanKind) -> Bool {
-        pasted != nil || (kind == .off && (recipe != nil || exposure != nil)) || !settings(for: kind).isEmpty
+    /// Whether something is to be read on a picture, a lab's scan or not.
+    func reads(scan: Bool) -> Bool { straighten || (scan && (points || filmEdges)) }
+
+    /// Whether some of it, the same whatever the picture, is for a photograph of `kind`, a RAW or not.
+    func changes(_ kind: ScanKind, raw: Bool) -> Bool {
+        pasted != nil || !settings(for: kind).isEmpty
+            || (kind == .off && (recipe != nil || stock != nil || paper != nil || exposure != nil || (raw && balance != nil && balance != .auto)))
     }
 
     /// What it writes of a scan's points, as the helper read them: none it wasn't asked for, nor one that's no black or white.
@@ -87,19 +123,30 @@ extension EditorModel {
         return [("As Scanned", plain)] + scanPresets(for: items).map { ($0.preset.name, [$0.section: $0.preset]) }
     }
 
+    static func isRaw(_ item: URL) -> Bool { rawExtensions.contains(item.photoFile.pathExtension.lowercased()) }
+
     /// Everything of `edits` that's the same whatever the picture, as one change to a photograph's edits. What's measured
-    /// on each one (its white balance, a scan's points) comes after. Nil for a photograph none of it is for.
-    func batchChange(_ edits: BatchEdits) async throws -> (EditState) -> EditState? {
+    /// on each one (its white balance, its lean, a scan's points and edges) comes after. Nil for a photograph none of it is for.
+    func batchChange(_ edits: BatchEdits) async throws -> (_ base: EditState, _ raw: Bool) -> EditState? {
         var recipe: ((EditState) -> EditState)?
         if let preset = edits.recipe, let engine { recipe = try await recipeChange(preset, with: engine) }
         let pasted = edits.pasted.flatMap { self.edits(pasted: $0) }
-        return { base in
-            guard edits.changes(base.scan) else { return nil }
+        let stocks = stocks
+        return { base, raw in
+            guard edits.changes(base.scan, raw: raw) else { return nil }
             var next = base
             if let pasted { next = EditGroup.merge(pasted.groups, from: pasted.state, into: next) }
             if !base.isScan {
                 if let recipe { next = recipe(next) }
+                // Each is chosen by itself here: a film leaves the paper as it is.
+                if let film = edits.stock { next = PreviewRules.choosing(film, paper: false, keepPaper: true, in: next, stocks: stocks) }
+                if let paper = edits.paper {
+                    next = PreviewRules.choosing(paper, paper: true, keepPaper: true, in: next, stocks: stocks)
+                    // A paper chosen is a paper used, a slide aside: it's scanned as it is.
+                    if stocks.first(where: { !$0.paper && $0.id == next.film })?.positive != true { next.params["io.scan_film"] = .bool(false) }
+                }
                 edits.exposure?.apply(to: &next)
+                if raw { edits.balance?.apply(to: &next, stocks: stocks) }
             }
             for (path, value) in edits.settings(for: base.scan) { next.params[path] = value }
             return next
@@ -113,7 +160,7 @@ extension EditorModel {
         guard canChangeOthers, !items.isEmpty, !edits.isEmpty, engine != nil else { return }
         applyTask?.cancel()
         let previous = applyTask
-        let raws = edits.whiteBalance ? items.filter { Self.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) } : []
+        let raws = edits.balance == .auto ? items.filter(Self.isRaw) : []
         applyTask = Task { [weak self] in
             await previous?.value
             guard let self, !Task.isCancelled else { return }
@@ -122,13 +169,14 @@ extension EditorModel {
             defer { self.autoBalancePending.subtract(raws.map(\.photoFile)) }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var changes: SidecarChanges = [:], changed: Set<URL> = [], developed: [URL] = [], scans: [URL] = []
+            var changes: SidecarChanges = [:], changed: Set<URL> = [], developed: [URL] = [], read: [URL] = []
             do {
                 let change = try await self.batchChange(edits)
                 guard !Task.isCancelled else { return }
                 changes = await self.changeEditsInBatches(ordered, title: "Applying") { item, base in
-                    if base.isScan { scans.append(item) } else { developed.append(item) }
-                    guard let next = change(base) else { return nil }
+                    if !base.isScan { developed.append(item) }
+                    if edits.reads(scan: base.isScan) { read.append(item) }
+                    guard let next = change(base, Self.isRaw(item)) else { return nil }
                     if next != base { changed.insert(item) }
                     return next
                 }
@@ -138,10 +186,10 @@ extension EditorModel {
                     changes.follow(balanced)
                     changed.formUnion(items.filter { balanced.keys.contains($0.photoFile) })
                 }
-                if edits.blackPoint || edits.whitePoint, !Task.isCancelled {
-                    let (written, read) = await self.readScanPoints(edits, of: scans)
+                if !read.isEmpty, !Task.isCancelled {
+                    let (written, found) = await self.readPictures(edits, read)
                     changes.follow(written)
-                    changed.formUnion(read)
+                    changed.formUnion(found)
                 }
             } catch {
                 self.report(error)
@@ -163,28 +211,60 @@ extension EditorModel {
         return edits.points(black: result["black"], white: result["white"])
     }
 
-    /// Each scan's own black and white points, read by a helper of their own and written a few at a time. What was changed
-    /// in the sidecars, and the scans given theirs.
-    private func readScanPoints(_ edits: BatchEdits, of scans: [URL]) async -> (SidecarChanges, Set<URL>) {
-        guard !scans.isEmpty, let paths = labEnginePaths, let helper = try? EngineClient(paths: paths, quality: .utility) else { return ([:], []) }
+    /// What `edits` asks to read on `item`, by `helper`, as a change to its edits; nil when there's nothing. The points and the
+    /// film's edges are for a lab's scan alone.
+    func reading(_ edits: BatchEdits, of item: URL, scan: Bool, generation: Double, helper: EngineClient) async -> ((EditState) -> EditState)? {
+        let points = edits.points && scan ? await scanPoints(edits, of: item, generation: generation, helper: helper) : []
+        // The film's own edges are no horizon: a scan is levelled by what lies inside them.
+        let frame = scan && (edits.filmEdges || edits.straighten) ? try? await FilmEdges.find(in: item.photoFile, engine: helper) : nil
+        let level = edits.straighten ? await level(of: item, scan: scan, within: frame?.rect, helper: helper) : nil
+        let cut = edits.filmEdges ? frame : nil
+        guard !points.isEmpty || cut != nil || level != nil else { return nil }
+        let margin = FilmEdges.margin / 100
+        return { base in
+            var next = base
+            for (path, value) in points { next.params[path] = value }
+            // One cut to its edges already stays, as one cropped by hand that shows no border.
+            if let cut, next.crop.film == nil, !next.crop.isInside(cut) { next.crop = next.crop.filmed(cut, margin: margin) }
+            if let level { next.crop = next.crop.straightened(to: level.angle, size: level.size) }
+            return next
+        }
+    }
+
+    /// How far to turn `item` to level it, and the size it's turned on; nil when there's nothing to go by. As in Develop, it's
+    /// read on the photograph developed; a scan on its file, inside its film's edges.
+    private func level(of item: URL, scan: Bool, within: CGRect?, helper: EngineClient) async -> (angle: Double, size: CGSize)? {
+        if scan {
+            let file = item.photoFile
+            guard let image = await Task.detached(priority: .userInitiated, operation: { FilmEdges.picture(of: file) }).value else { return nil }
+            return await AutoStraighten.level(image, within: within?.insetBy(dx: 0.015, dy: 0.015), engine: helper)
+                .map { ($0, CGSize(width: image.width, height: image.height)) }
+        }
+        var size = CGSize.zero
+        guard let image = await labDevelop(item, longSide: Int(FilmEdges.longSide), engine: helper, whole: true, sized: { size = $0 }), size.width > 0,
+              let angle = await AutoStraighten.level(image, engine: helper) else { return nil }
+        return (angle, size)
+    }
+
+    /// What's read on each picture, by a helper of its own, and written a few at a time.
+    /// What was changed in the sidecars, and the pictures given theirs.
+    private func readPictures(_ edits: BatchEdits, _ items: [URL]) async -> (SidecarChanges, Set<URL>) {
+        guard !items.isEmpty, let paths = labEnginePaths, let helper = try? EngineClient(paths: paths, quality: .utility) else { return ([:], []) }
         helper.label = "points"
         defer { Task.detached(priority: .utility) { helper.stop() } }
         var changes: SidecarChanges = [:], written: Set<URL> = []
-        for start in stride(from: 0, to: scans.count, by: 4) {
-            var found: [URL: [(String, JSONValue)]] = [:]
-            let batch = Array(scans[start..<min(start + 4, scans.count)])
-            for (index, scan) in batch.enumerated() {
+        for start in stride(from: 0, to: items.count, by: 4) {
+            var found: [URL: (EditState) -> EditState] = [:]
+            let batch = Array(items[start..<min(start + 4, items.count)])
+            for (index, item) in batch.enumerated() {
                 if Task.isCancelled { break }
-                backgroundWork = ("Reading the points", start + index, scans.count)
-                let points = await scanPoints(edits, of: scan, generation: Double(start + index + 1), helper: helper)
-                if !points.isEmpty { found[scan] = points }
+                backgroundWork = ("Reading the photographs", start + index, items.count)
+                found[item] = await reading(edits, of: item, scan: onlyScans([item]), generation: Double(start + index + 1), helper: helper)
             }
             if !found.isEmpty {
-                let points = found
-                changes.follow(await changeEditsInBatches(batch.filter { points[$0] != nil }, title: nil) { item, base in
-                    guard base.isScan else { return nil }
-                    var next = base
-                    for (path, value) in points[item] ?? [] { next.params[path] = value }
+                let readings = found
+                changes.follow(await changeEditsInBatches(batch.filter { readings[$0] != nil }, title: nil) { item, base in
+                    guard let next = readings[item]?(base) else { return nil }
                     written.insert(item)
                     return next
                 })
@@ -198,16 +278,16 @@ extension EditorModel {
 extension LabDeveloper {
     /// `item` as Apply would leave it: `change` made to its edits, and what `edits` measures on each picture. Nothing is
     /// written, and the image isn't kept.
-    func preview(_ edits: BatchEdits, _ change: (EditState) -> EditState?, of item: URL, longSide: Int) async -> CGImage? {
+    func preview(_ edits: BatchEdits, _ change: (EditState, Bool) -> EditState?, of item: URL, longSide: Int) async -> CGImage? {
         guard let engine = helper() else { return nil }
         defer { stopSoon() }
         let own = model.labEdits(for: item).state
-        var state = change(own) ?? own
-        if state.isScan, edits.blackPoint || edits.whitePoint {
+        var state = change(own, EditorModel.isRaw(item)) ?? own
+        if edits.reads(scan: state.isScan) {
             // A generation of its own, so the helper doesn't mistake its source for the one it develops.
-            let points = await model.scanPoints(edits, of: item, generation: Double(UInt32.random(in: 1_000_000...UInt32.max)), helper: engine)
-            for (path, value) in points { state.params[path] = value }
-        } else if !state.isScan, edits.whiteBalance, let balance = await model.autoBalances([item], helper: engine)[item.photoFile] {
+            if let reading = await model.reading(edits, of: item, scan: state.isScan, generation: Double(UInt32.random(in: 1_000_000...UInt32.max)), helper: engine) { state = reading(state) }
+        }
+        if !state.isScan, edits.balance == .auto, let balance = await model.autoBalances([item], helper: engine)[item.photoFile] {
             state.setBalance(balance)
         }
         guard !Task.isCancelled else { return nil }

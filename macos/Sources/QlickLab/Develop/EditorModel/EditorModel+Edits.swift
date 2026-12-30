@@ -84,8 +84,8 @@ extension EditorModel {
         return withPreferences(next)
     }
 
-    /// The Post settings Develop's Tone and Curve show, which a photograph reopened keeps.
-    static let postToneKept = ["post.whites", "post.blacks"] + CurvePlace.print.paths
+    /// The Post settings Develop's Frontier, Tone and Curve show, which a photograph reopened keeps.
+    static let postToneKept = ["post.whites", "post.blacks"] + CurvePlace.print.paths + PrintKeys.print
 
     /// Saved edits under the engine's current defaults. `legacy`: a schema 2
     /// session's, which may predate lens correction and the preview limit.
@@ -105,7 +105,7 @@ extension EditorModel {
         // Sessions from before Image Size may carry the old working-resolution factor.
         let factor = defaults[ImageSize.factorPath]
         if factor != .null { restored.params[ImageSize.factorPath] = factor }
-        // Of Post, the inspector edits only Whites and Blacks (Tone) and the curves; an older session's other Post
+        // Of Post, the inspector edits only the keys, Whites and Blacks (Tone) and the curves; an older session's other Post
         // edits would otherwise stay applied with no control to undo them.
         if defaults["post"] != .null {
             let kept = Self.postToneKept.map { ($0, restored.params[$0]) }
@@ -237,8 +237,12 @@ extension EditorModel {
         var saved = current
         if let missing = context.missingFilm, saved.film == missing.shown { saved.film = missing.saved }
         if let missing = context.missingPaper, saved.paper == missing.shown { saved.paper = missing.saved }
-        let solved = current.brightnessMatch.map { $0.ev != nil && $0.inputs == matchInputs(current) } ?? false
-        return PhotoSidecar.encodeEdits(saved, matchSolved: solved, table: table)
+        return PhotoSidecar.encodeEdits(saved, matchSolved: matchSolved(current), table: table)
+    }
+
+    /// Whether `state`'s match is solved for what it develops with: a change that can't move it leaves it as it is.
+    func matchSolved(_ state: EditState) -> Bool {
+        state.brightnessMatch.map { $0.ev != nil && $0.inputs == matchInputs(state) } ?? false
     }
 
     /// Writes the open photograph's sidecar 1 s after the last edit. On a share on the network, 10 s after, or
@@ -311,7 +315,7 @@ extension EditorModel {
         guard sidecarsEnabled, let sidecars, sidecars.writes, let context = photoSidecar, context.blocked == nil, !context.awaitingCatalog,
               context.photo == source, hasCatalog, !closing, let edits = sidecarEditsToSend(context) else { return nil }
         guard let data = sidecarLookup?.data, let table = try? SidecarDefaults.load(version: context.defaultsVersion, data: data) else { return nil }
-        let known: [String: [JSONValue]] = ["params": [table.params, defaults], "crop": [table.crop], "border": [table.border]]
+        let known: [String: [JSONValue]] = ["params": [table.params, defaults], "crop": [table.crop, CropSettings.keys], "border": [table.border]]
         let patch = SidecarPatch(variant: context.variant, primary: context.variantIsNew, edits: edits, known: known,
                                  defaultsVersion: context.defaultsVersion, app: Self.appVersion)
         return (context.photo, patch, edits)
@@ -500,7 +504,7 @@ extension EditorModel {
     /// What a photograph's edits are stored against: `params` with the
     /// engine's defaults too, so values from a newer version stay.
     func known(_ table: SidecarDefaults) -> [String: [JSONValue]] {
-        ["params": [table.params, defaults], "crop": [table.crop], "border": [table.border]]
+        ["params": [table.params, defaults], "crop": [table.crop, CropSettings.keys], "border": [table.border]]
     }
 
     /// Changes the edits of `items` as one undo step: the open one in place,
@@ -579,11 +583,11 @@ extension EditorModel {
                     edits = PhotoSidecar.encodeEdits(plainState.declared(base.scan, defaults: defaults), matchSolved: false, table: table)
                 } else if !reset {
                     let saved = try variant?.edits.map { try PhotoSidecar.decodeEdits($0, table: table) }
-                    let base = saved.map { restoredState($0.state, legacy: false) } ?? plainState
+                    let base = saved.map { restoredState($0.state, legacy: false, matchSolved: $0.matchSolved) } ?? plainState
                     let pasted = transformItem(item, base).keepingScan(of: base)
-                    // Its match, if on, is solved again when it opens: the edits it was solved for changed.
+                    // Its match, if on, is solved again when it opens, when the edits it was solved for changed.
                     if !(fromUnedited.map { holdsNoEdits(pasted, pasting: $0) } ?? false) {
-                        edits = PhotoSidecar.encodeEdits(pasted, matchSolved: false, table: table)
+                        edits = PhotoSidecar.encodeEdits(pasted, matchSolved: matchSolved(pasted), table: table)
                     }
                 }
                 sidecars.enqueue(SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,

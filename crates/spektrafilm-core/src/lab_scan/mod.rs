@@ -418,6 +418,17 @@ pub fn choose(paper: &str, params: &mut RuntimeParams) -> bool {
     scan
 }
 
+/// Qlick Lab: while the scanner reads `film`, its own keys are the
+/// operator's: those of the finished print ([`crate::post`]) wait. A slide
+/// is scanned as it is, and keeps them.
+pub fn settle_keys(params: &mut RuntimeParams, data: &std::path::Path, film: &str, paper: &str) -> Result<(), crate::profile::ProfileError> {
+    let scans = paper == PAPER_ID && !params.io.scan_film && !params.io.no_film && !params.reprint.active();
+    if scans && !params.post.keys.is_zero() && !crate::profile::load_profile_by_name(data, film)?.is_positive() {
+        params.post.keys = Default::default();
+    }
+    Ok(())
+}
+
 /// Qlick Lab: the scanner's entry in the paper choice, as the catalogue lists stocks.
 pub fn catalog_entry() -> serde_json::Value {
     serde_json::json!({

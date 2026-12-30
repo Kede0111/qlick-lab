@@ -3,10 +3,11 @@ import Foundation
 
 /// The parts of the Develop tab a recipe can carry, chosen when it's saved.
 enum DevelopGroup: String, CaseIterable, Sendable {
-    case whiteBalance, brightness, tone, color, detail
+    case frontier, whiteBalance, brightness, tone, color, detail
 
     var title: String {
         switch self {
+        case .frontier: "Frontier"
         case .whiteBalance: "White balance"
         case .brightness: "Brightness (Match camera brightness, Exposure, Auto exposure)"
         case .tone: "Tone"
@@ -18,6 +19,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     /// Its word in a recipe's summary.
     var word: String {
         switch self {
+        case .frontier: "Frontier"
         case .whiteBalance: "white balance"
         case .brightness: "brightness"
         case .tone: "tone"
@@ -29,6 +31,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     /// The params it holds. Brightness also holds Match camera brightness, which isn't a param.
     var paths: [String] {
         switch self {
+        case .frontier: PrintKeys.print + ScannerSettings.keys
         case .whiteBalance: ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint"]
         case .brightness: ["prep.exposure_ev", "camera.auto_exposure", "camera.auto_exposure_method", "io.as_shot_exposure",
                            EditorModel.headroomPath]
@@ -42,6 +45,7 @@ enum DevelopGroup: String, CaseIterable, Sendable {
     /// Its name in a menu or a tick box: short, in the menus' capitals.
     var label: String {
         switch self {
+        case .frontier: "Frontier"
         case .whiteBalance: "White Balance"
         case .brightness: "Brightness"
         case .tone: "Tone"

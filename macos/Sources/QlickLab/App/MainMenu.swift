@@ -173,12 +173,14 @@ import SwiftUI
         // R, as the habit is; ⌘K adds a keyword.
         command(develop, "Crop and Straighten", #selector(crop), "r", [])
         command(develop, "Straighten Automatically", #selector(autoStraighten), "")
+        command(develop, "Crop to Film Edges", #selector(filmEdges), "")
         // Rotate lives in cropping (§4.10); from here it starts cropping. Left, then right, as in Develop's menu.
         command(develop, "Rotate Left", #selector(rotateLeft), "r", [.command, .option])
         command(develop, "Rotate Right", #selector(rotate), "r")
         develop.addItem(.separator())
         command(develop, "Spotting", #selector(spotting), "")
         command(develop, "Dodge & Burn", #selector(dodgeBurn), "")
+        command(develop, "Frontier Keypad", #selector(frontierPad), "k", [.command, .option])
         labMenu.addCompareItem(to: develop)
         develop.addItem(.separator())
         command(develop, "New Version", #selector(duplicate), "d")
@@ -333,10 +335,16 @@ import SwiftUI
     @objc private func rotateLeft() { model.turn(clockwise: false) }
     @objc private func crop() { model.cropping ? model.endCrop(apply: true) : model.beginCrop() }
     @objc private func autoStraighten() { model.autoStraighten() }
+    @objc private func filmEdges() { model.toggleFilmEdges(model.editTargets) }
     @objc private func autoWhiteBalance() { model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets) }
     @objc private func autoExposure() { model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets) }
     @objc private func exposureAsShot() { model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets) }
     @objc private func applyToSelection() { model.chooseApplying(to: model.editTargets) }
+    @objc func frontierPad() { model.lab.frontierPad.active.toggle() }
+    /// The shortcut a command has now, as it's written.
+    static func shortcut(_ action: Selector) -> String? {
+        MenuShortcuts.shared.commands().first { $0.item.action == action }.map { MenuShortcuts.shared.current($0).display }.flatMap { $0.isEmpty ? nil : $0 }
+    }
     @objc private func showFilms() {}
     @objc private func showScans() {}
     @objc private func showPapers() {}
@@ -419,6 +427,9 @@ import SwiftUI
         let editing = photo && model.mode == .photo && model.lab.workspace == .develop
         switch item.action {
         case #selector(checkForUpdates): return !updates.configured || updates.canCheck
+        case #selector(frontierPad):
+            item.state = model.lab.frontierPad.active ? .on : .off
+            return true
         case #selector(showRecent): return !model.recentFiles.isEmpty
         case #selector(savePreview): return model.canSave && model.mode == .photo
         case #selector(exportPhotograph):
@@ -443,6 +454,10 @@ import SwiftUI
             // A plain key: never while a word is typed.
             return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || (model.image != nil && model.mode == .photo))
         case #selector(autoStraighten): return model.image != nil && model.mode == .photo && model.lab.workspace == .develop
+        case #selector(filmEdges):
+            let targets = model.editTargets, open = targets == model.sourceItem.map { [$0] }
+            item.state = (model.cropSession.map { $0.film != nil } ?? (open && model.crop.film != nil)) ? .on : .off
+            return model.cropping || open ? model.showsFilmEdges : model.canChangeEdits && targets.contains { model.onlyScans([$0]) }
         case #selector(showScans):
             return model.canChangeEdits && model.editTargets.contains(where: ScanKind.suits) && Self.takesRatingKeys(NSApp.keyWindow)
         // The open photograph's film and paper, unless it does without (No film, the film scanned, a lab's scan).

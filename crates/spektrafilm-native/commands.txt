@@ -7,6 +7,7 @@ export_lut
 preset_import
 preset_export
 level
+film_edges
 preview_colour_space
 prepare_balance
 make_proxy

@@ -774,6 +774,30 @@ import AppKit
             if rest == "auto" { model.autoStraighten() }
             else if words.first == "note", words.count == 2 { try? "\(model.cropSession?.angle ?? .nan) \(model.cropSession?.levelNote ?? "")".write(toFile: words[1], atomically: true, encoding: .utf8) }
             else if let degrees = Double(rest), let session = model.cropSession { session.beginStraightening(); session.straighten(to: degrees); session.endStraightening() }
+        // filmedges: Crop to Film Edges, on or off | filmedges margin <hundredths> | filmedges note <file>, while cropping.
+        case "filmedges":
+            if words.first == "margin", words.count == 2, let margin = Double(words[1]) { model.cropSession?.filmMargin = margin }
+            else if words.first == "note", words.count == 2 {
+                let crop = model.cropSession?.settings ?? model.crop
+                try? "\(crop.rect.minX) \(crop.rect.minY) \(crop.rect.width) \(crop.rect.height) \(crop.angle) film=\(crop.film != nil) \(model.cropSession?.levelNote ?? "")".write(toFile: words[1], atomically: true, encoding: .utf8)
+            } else { model.toggleFilmEdges(model.editTargets) }
+        // pad on|off | classic|frontier | <key codes…> [hold] [settings]: the numeric keypad as the Frontier's keys, pressed as real keys.
+        case "pad":
+            if rest == "on" || rest == "off" { lab.frontierPad.active = rest == "on"; break }
+            if rest == "classic" || rest == "frontier" { lab.frontierPad.classic = rest == "classic"; break }
+            guard let main = window else { break }
+            let words = rest.split(separator: " ")
+            // settings: pressed in the Settings window.
+            let window = words.contains("settings") ? NSApp.windows.first { $0 is SettingsWindow } ?? main : main.attachedSheet ?? main
+            for code in words.compactMap({ UInt16($0) }) {
+                let cap = FrontierPad.layout.first { $0.id == code }?.cap ?? ""
+                for kind in words.contains("hold") ? [NSEvent.EventType.keyDown] : [.keyDown, .keyUp] {
+                    if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: .numericPad, timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, characters: cap, charactersIgnoringModifiers: cap, isARepeat: false, keyCode: code) {
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                }
+            }
         case "settings": if !rest.isEmpty { UserDefaults.standard.set(rest, forKey: "settingsTab") }; lab.openSettings()
         case "annotations": lab.developAnnotations = rest != "off"
         case "info": lab.infoVisible = rest != "off"
@@ -884,7 +908,7 @@ import AppKit
         case "autowb": model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets)
         case "autoexposure": model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets)
         case "asshot": model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets)
-        // applyto: Apply's window on the targets; applyto black,white,wb,auto,asshot,copied,previous,grainoff,recipe=<name>: applied
+        // applyto: Apply's window on the targets; applyto black,white,wb,auto,asshot,copied,previous,grainoff,recipe=<name>,film=<id>,paper=<id>,wb=daylight,straighten,filmedges…: applied
         // without it, or with `show`, the window open with those chosen.
         case "applyto":
             guard !rest.isEmpty else { model.chooseApplying(to: model.editTargets); break }
@@ -893,7 +917,9 @@ import AppKit
                 switch word {
                 case "black": edits.blackPoint = true
                 case "white": edits.whitePoint = true
-                case "wb": edits.whiteBalance = true
+                case "filmedges": edits.filmEdges = true
+                case "straighten": edits.straighten = true
+                case "wb": edits.balance = .auto
                 case "auto": edits.exposure = .auto
                 case "asshot": edits.exposure = .asShot
                 case "show": shown = true
@@ -902,13 +928,23 @@ import AppKit
                 case "grainoff": edits.grain = model.batchPresets(.grain)[1]
                 case "halationoff": edits.halation = model.batchPresets(.halation)[1]
                 case "asscanned": edits.scanPresets = model.batchScanPresets(for: model.editTargets)[0].presets
-                default: if word.hasPrefix("recipe=") { edits.recipe = model.presets.first { $0.name == word.dropFirst(7) } }
+                case "match": edits.exposure = .matched
+                default:
+                    let pair = word.split(separator: "=", maxSplits: 1).map(String.init)
+                    guard pair.count == 2 else { break }
+                    switch pair[0] {
+                    case "recipe": edits.recipe = model.presets.first { $0.name == pair[1] }
+                    case "film": edits.stock = pair[1]
+                    case "paper": edits.paper = pair[1]
+                    case "wb": edits.balance = BatchBalance(rawValue: pair[1])
+                    default: break
+                    }
                 }
             }
             if shown { model.chooseApplying(to: model.editTargets, edits: edits) } else { model.labApply(edits, to: model.editTargets) }
         case "developgroups": DevelopGroup.saved = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
         case "selectall": model.selectAll()
-        // type <text>, or type ⏎ / ⎋: keys through the event queue, as typed.
+        // type <text>, or type ⏎ / ⎋ / ↑ / ↓: keys through the event queue, as typed.
         case "type": type(rest)
         // edit <text>: replaces what the field being typed in holds, as typing would, and leaves it (Return).
         case "edit":
@@ -1062,7 +1098,7 @@ import AppKit
         for character in text {
             let (chars, code): (String, UInt16) = character == "⏎" ? ("\r", 36) : character == "⎋" ? ("\u{1b}", 53)
                 : character == "⌫" ? ("\u{7f}", 51) : character == "␣" ? (" ", 49) : character == "←" ? ("\u{f702}", 123)
-                : character == "→" ? ("\u{f703}", 124) : (String(character), 0)
+                : character == "→" ? ("\u{f703}", 124) : character == "↑" ? ("\u{f700}", 126) : character == "↓" ? ("\u{f701}", 125) : (String(character), 0)
             for kind in [NSEvent.EventType.keyDown, .keyUp] {
                 if let event = NSEvent.keyEvent(with: kind, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                                 windowNumber: window.windowNumber, context: nil, characters: chars,

@@ -88,6 +88,8 @@ final class EdgeSplitView: NSSplitView {
     private var originalKey: UInt16?
     /// The key held to turn the photograph upside down, likewise.
     private var turnKey: UInt16?
+    /// A key of the numeric keypad held down on the Frontier's keys (`frontierPad`).
+    private var holdingPad = false
     /// The batch export popover.
     private var batchPopover: NSPopover?
 
@@ -178,6 +180,9 @@ final class EdgeSplitView: NSSplitView {
         selector.chosen = model.lab.part
         selector.onChoose = { [weak model] part in model?.lab.choose(part) }
         editorFrame.band.selector = selector
+        let lamp = FrontierLamp()
+        lamp.pressed = { [weak model] in model?.lab.frontierPad.active = false }
+        editorFrame.band.lamp = lamp
         model.presentBatch = { [weak self] view in self?.showBatchPopover(below: view) }
         // Dragging the inspector closed hides the adjustments, like ⌥⌘I.
         collapsing = inspector.observe(\.isCollapsed) { [weak self] item, _ in
@@ -260,6 +265,7 @@ final class EdgeSplitView: NSSplitView {
             model.retouch.modifiersChanged()
             return false
         }
+        if frontierPad(event) { return true }
         if alertKeys(event) { return true }
         // The import room has its own keys, on its own frames: none of the editor's act there.
         if model.lab.workspace == .importer { return false }
@@ -285,6 +291,39 @@ final class EdgeSplitView: NSSplitView {
             || enterInspector(event) || escapeToGrid(event) || arrowsToStep(event)
     }
 
+    /// Whether Develop has a photograph for the numeric keypad to press the Frontier's keys on, and no other tool in hand.
+    private var padPresses: Bool {
+        model.lab.workspace == .develop && !shell.roomCoversEditor && model.mode == .photo && model.source != nil && model.hasCatalog
+            && !model.cropping && model.tray == nil && model.lab.loupe == nil && !model.lab.annotating && !model.lab.testStrip.shown
+    }
+
+    /// The numeric keypad while it presses the Frontier's keys: on the photograph in Develop. Held,
+    /// a key goes on, and that is one step to undo.
+    private func frontierPad(_ event: NSEvent) -> Bool {
+        let pad = model.lab.frontierPad
+        if event.type == .keyUp {
+            guard pad.keyUp(event.keyCode) else { return false }
+            if holdingPad { holdingPad = false; model.endInteraction() }
+            return true
+        }
+        guard event.type == .keyDown, model.alert == nil, let on = event.window else { return false }
+        let typing = on.firstResponder is NSText
+        // Its switch, wherever the photographs are.
+        if on === window || on === window?.attachedSheet, model.lab.workspace != .importer, pad.isToggle(event, typing: typing) {
+            if !event.isARepeat { pad.active.toggle() }
+            return true
+        }
+        guard pad.active, event.modifierFlags.isDisjoint(with: [.command, .control, .option]), !typing else { return false }
+        let times: Double = event.modifierFlags.contains(.shift) ? 3 : 1
+        guard on === window, padPresses,
+              // Return closes the card being cut.
+              event.keyCode != 76 || model.retouch.tool == nil else { return false }
+        return pad.keyDown(event) { key in
+            if event.isARepeat, !holdingPad, key.press != nil { holdingPad = true; model.beginInteraction() }
+            model.pressFrontier(key, times: times)
+        }
+    }
+
     /// The Annotate tool's keys, in Develop as on the contact sheet, wherever the last click was.
     private func annotateKeys(_ event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.window === window, model.lab.annotating, model.lab.loupe == nil, !(window?.firstResponder is NSText),
@@ -301,6 +340,8 @@ final class EdgeSplitView: NSSplitView {
         if originalKey != nil { originalKey = nil; model.holdOriginal(false) }
         if turnKey != nil { turnKey = nil; model.holdUpsideDown(false) }
         model.canvasScale.spaceHeld = false
+        model.lab.frontierPad.release()
+        if holdingPad { holdingPad = false; model.endInteraction() }
     }
 
     /// Holding \ shows the original, unless text is being
@@ -489,6 +530,8 @@ final class EdgeSplitView: NSSplitView {
         case 53: model.endCrop(apply: false)
         // A levels the photograph by its lines.
         case 0: session.autoStraighten(model.image, engine: model.engine)
+        // F cuts it to its film's edges, or no longer.
+        case 3: model.toggleFilmEdges([])
         default: return false
         }
         return true
@@ -558,6 +601,9 @@ final class EdgeSplitView: NSSplitView {
         if window.title != title { window.title = title }
         editorFrame.band.crumbs = lab.crumbs.map { TitleBand.Crumb(text: $0.text, clickable: $0.target != nil) }
         editorFrame.band.selector?.chosen = lab.part
+        let pad = lab.frontierPad
+        editorFrame.band.lamp?.state = !pad.active ? .off : lab.applying == nil && padPresses ? .lit : .waiting
+        editorFrame.band.lamp?.toolTip = pad.help
         let alert = model.alert
         if alert != nil, alertPresenter == nil { alertPresenter = AlertPresenter(model: model, window: window, root: root) }
         alertPresenter?.show(alert)

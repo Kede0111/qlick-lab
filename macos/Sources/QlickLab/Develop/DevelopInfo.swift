@@ -176,6 +176,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         add(turns, "Rotate Right", #selector(rotateRight), key: "r", enabled: developed)
         add(turns, "Crop and Straighten", #selector(crop), key: "r", modifiers: [], enabled: developed)
         add(turns, "Straighten Automatically", #selector(autoStraighten), enabled: developed)
+        add(turns, "Crop to Film Edges", #selector(filmEdges), on: model.crop.film != nil, enabled: developed && model.showsFilmEdges)
         menu.addItem(.separator())
 
         add(menu, model.exportTitle, #selector(export), key: "s", enabled: model.canExport)
@@ -314,6 +315,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
     @objc private func rotateRight() { model.quarterTurn(clockwise: true) }
     @objc private func crop() { model.beginCrop() }
     @objc private func autoStraighten() { model.autoStraighten() }
+    @objc private func filmEdges() { model.toggleFilmEdges(targets) }
     @objc private func toggleInfo() { lab.infoVisible.toggle() }
     @objc private func export() { model.exportPanel() }
     @objc private func reveal() { NSWorkspace.shared.activateFileViewerSelecting(targets.map(\.photoFile)) }

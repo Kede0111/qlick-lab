@@ -118,7 +118,7 @@ extension AdjustmentInspector {
         var count = brightnessCount(model)
         count += (prepToneControls + prepColorControls + prepDetailControls + printToneControls)
             .filter { isModified($0, model) }.count
-        count += (ColorMixer.paths + CurvePlace.film).filter(model.isModified).count
+        count += (PrintKeys.paths(model) + ColorMixer.paths + CurvePlace.film).filter(model.isModified).count
         if model.isRaw {
             count += whiteBalancePaths.filter(model.isModified).count
             if model.lensCorrectionSupported, model.isModified(EditorModel.lensCorrectionPath) { count += 1 }

@@ -50,6 +50,9 @@ struct TabEdit: Identifiable, Equatable {
             }
             return out
         }
+        for (name, key) in zip(PrintKeys.names, PrintKeys.paths(model)) where model.isModified(key) {
+            out.append(TabEdit(title: name, value: signed(model.value(key).double), target: .param(key)))
+        }
         if model.isRaw {
             path("White balance", "io.raw_white_balance.mode")
             path("Temperature (K)", "io.raw_white_balance.temperature")

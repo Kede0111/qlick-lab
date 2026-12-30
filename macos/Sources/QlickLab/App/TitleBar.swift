@@ -77,6 +77,14 @@ final class TitleBand: NSView {
             needsLayout = true
         }
     }
+    /// The Frontier keypad's lamp, at the end of the band (the main window only).
+    var lamp: FrontierLamp? {
+        didSet {
+            oldValue?.removeFromSuperview()
+            if let lamp { addSubview(lamp) }
+            needsLayout = true
+        }
+    }
     /// Between the trail and the selector.
     static let selectorGap: CGFloat = 16
     private(set) var words: [CrumbWord] = []
@@ -131,7 +139,7 @@ final class TitleBand: NSView {
     /// Only the links and the selector's segments take clicks.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
-        if hit is PartSegment { return hit }
+        if hit is PartSegment || hit is FrontierLamp { return hit }
         return (hit as? CrumbWord)?.clickable == true ? hit : nil
     }
     override var mouseDownCanMoveWindow: Bool { true }
@@ -172,12 +180,18 @@ final class TitleBand: NSView {
         var widths = words.map { size($0).width }
         // The selector in the middle of the window; a long trail pushes it right, as far as the band allows, before
         // its words give way.
-        var right = bounds.width - Theme.Size.gutter
+        var end = bounds.width - Theme.Size.gutter
+        if let lamp, lamp.state != .off {
+            let size = lamp.fittingSize
+            lamp.frame = NSRect(x: (end - size.width).rounded(), y: (middle - size.height / 2).rounded(), width: size.width, height: size.height)
+            end -= size.width + Self.selectorGap
+        }
+        var right = end
         if let selector {
             let size = selector.fittingSize
             let windowMiddle = window.map { convert(NSPoint(x: $0.frame.width / 2, y: 0), from: nil).x } ?? bounds.midX
             let trail = left + widths.reduce(0, +) + markWidth * CGFloat(separators.count) + Self.selectorGap
-            let x = min(max(windowMiddle - size.width / 2, trail, left), max(bounds.width - Theme.Size.gutter - size.width, left))
+            let x = min(max(windowMiddle - size.width / 2, trail, left), max(end - size.width, left))
             selector.frame = NSRect(x: x.rounded(), y: (middle - size.height / 2).rounded(), width: size.width, height: size.height)
             right = x - Self.selectorGap
         }
@@ -202,6 +216,57 @@ final class TitleBand: NSView {
             x += widths[index]
         }
     }
+}
+
+/// Says that the numeric keypad presses the Frontier's keys: red while it does, an outline in the rooms where it rates as
+/// usual. A click turns it off.
+final class FrontierLamp: NSView {
+    enum State { case off, waiting, lit }
+    var state = State.off {
+        didSet {
+            guard state != oldValue else { return }
+            isHidden = state == .off
+            needsDisplay = true
+            superview?.needsLayout = true
+        }
+    }
+    var pressed: () -> Void = {}
+    private static let word = "FRONTIER", padding: CGFloat = 11, gap: CGFloat = 6, icon: CGFloat = 12, height: CGFloat = 24
+
+    init() {
+        super.init(frame: .zero)
+        isHidden = true
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel("Frontier keypad on")
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    private func text(_ ink: NSColor) -> NSAttributedString {
+        NSAttributedString(string: Self.word, attributes: [.font: NSFont.systemFont(ofSize: 11, weight: .bold), .kern: 1, .foregroundColor: ink])
+    }
+
+    override var fittingSize: NSSize { NSSize(width: ceil(text(.white).size().width) + Self.icon + Self.gap + Self.padding * 2, height: Self.height) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let ink = state == .lit ? Theme.NS.onAccent : Theme.NS.dim
+        let shape = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        if state == .lit { Theme.NS.accent.setFill(); shape.fill() } else { Theme.NS.faint.setStroke(); shape.stroke() }
+        // The nine keys, as on the icon in Develop.
+        ink.setFill()
+        let dot: CGFloat = 3, step = (Self.icon - dot) / 2, y = (bounds.height - Self.icon) / 2
+        for row in 0..<3 { for column in 0..<3 {
+            NSBezierPath(ovalIn: NSRect(x: Self.padding + CGFloat(column) * step, y: y + CGFloat(row) * step, width: dot, height: dot)).fill()
+        } }
+        let string = text(ink), size = string.size()
+        string.draw(at: NSPoint(x: Self.padding + Self.icon + Self.gap, y: ((bounds.height - size.height) / 2).rounded()))
+    }
+
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { pressed() }
+    override func accessibilityPerformPress() -> Bool { pressed(); return true }
 }
 
 /// A word of the title's trail. A link is grey and lights at the pointer, the last word (where the lab is) white.

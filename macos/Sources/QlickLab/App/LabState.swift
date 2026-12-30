@@ -226,6 +226,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
     @ObservationIgnored unowned let model: EditorModel
     let store: CatalogStore
     let keys = ShortcutStore()
+    /// The numeric keypad as the Frontier's board.
+    let frontierPad = FrontierPad()
     let catalogs = CatalogList()
     /// Builds the photographs' previews ahead, in the background.
     @ObservationIgnored private(set) lazy var previewBuilder = PreviewBuilder(model: model)

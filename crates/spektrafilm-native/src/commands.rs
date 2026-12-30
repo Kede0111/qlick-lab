@@ -186,6 +186,15 @@ impl Session {
                     None => json!({ "degrees": null }),
                 })
             }
+            Command::FilmEdges { input, width, height } => {
+                let bytes = std::fs::read(&input)?;
+                ensure!(Some(bytes.len()) == width.checked_mul(height).and_then(|n| n.checked_mul(3)),
+                    "The scan to crop is {} bytes, not {width} × {height}", bytes.len());
+                Ok(json!({ "frame": spektrafilm_io::film_edges::find(&bytes, width, height, 0.0).map(|f| json!({
+                    "x": f.x, "y": f.y, "width": f.width, "height": f.height, "angle": f.angle,
+                    "sides": f.sides.map(|s| s.kind.name()),
+                })) }))
+            }
             Command::PreviewColourSpace { input } => Ok(json!({ "colour_space": declared_preview_colour_space(&input)? })),
             Command::PrepareBalance { input, source_generation, params, read_long_side } => {
                 ensure!(spektrafilm_io::is_raw(&input), "Only a RAW has a white balance to prepare");
@@ -518,6 +527,7 @@ impl Session {
                 spektrafilm_core::reprint::lock(&mut params);
                 // Qlick Lab: Film light balances for this film.
                 spektrafilm_core::film_light::resolve_by_name(&mut params, data, &film)?;
+                spektrafilm_core::lab_scan::settle_keys(&mut params, data, &film, &paper)?;
                 params.io.raw_white_balance.validate()?;
                 params.settings.serial_grain = false;
                 params.prep.validate().map_err(anyhow::Error::msg)?;

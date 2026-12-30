@@ -52,6 +52,14 @@ pub(super) enum Command {
         width: usize,
         height: usize,
     },
+    /// Qlick Lab: Film Edges. The photograph inside the film's borders of a scan, read from `input`, a file of
+    /// `width` × `height` RGB bytes (rows from the top, unrotated), written by the app (`spektrafilm_io::film_edges`):
+    /// `x`, `y`, `width`, `height` and `angle` as a crop has them. `{"frame": null}` when it shows none to be sure of.
+    FilmEdges {
+        input: PathBuf,
+        width: usize,
+        height: usize,
+    },
     /// The colour space a RAW's camera preview says it's in, for the Mac's
     /// Match camera brightness reference (`spektrafilm_io::brightness::
     /// preview_colour_space`): "srgb", "adobe_rgb", "other" or null.

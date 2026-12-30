@@ -18,6 +18,8 @@ struct CropSettings: Codable, Equatable, Sendable {
     /// The custom ratio, width by height as shown.
     var custom = CGSize(width: 5, height: 4)
     var angle = 0.0
+    /// Cut to the photograph's edges on its film (Film Edges), and what it was before; nil otherwise.
+    var film: FilmCut?
 
     var cropped: Bool { rect != Self.full || angle != 0 }
 
@@ -282,6 +284,8 @@ enum CropGeometry {
     private(set) var custom: CGSize
     /// Degrees clockwise, as `CropSettings.angle`.
     private(set) var angle: Double
+    /// The photograph's frame on its film, while Film Edges is on.
+    private(set) var film: FilmCut?
     /// The developed photograph as shown, in pixels, and its rotation.
     private(set) var photo: CGSize
     private(set) var rotation: Int
@@ -295,28 +299,33 @@ enum CropGeometry {
     @ObservationIgnored let start: EditState
     /// The crop when straightening began. The crop shrinks from it to stay on
     /// the turned photograph, and grows back as the angle returns.
-    @ObservationIgnored private var intended: CGRect?
+    @ObservationIgnored private var intended: (rect: CGRect, angle: Double)?
     /// The decoded source's size, to project Image Size's working frame; zero if unknown.
     @ObservationIgnored let source: CGSize
 
     init(start: EditState, photo: CGSize, rotation: Int, source: CGSize = .zero) {
         self.start = start; self.source = source
         let settings = start.crop
-        rect = settings.rect; aspect = settings.aspect; custom = settings.custom; angle = settings.angle
+        rect = settings.rect; aspect = settings.aspect; custom = settings.custom; angle = settings.angle; film = settings.film
         self.photo = photo; self.rotation = rotation
-        let shown = CropSettings.shown(settings.rect, rotation: rotation)
+        portrait = false
+        turnRatio()
+    }
+    /// The locked ratio, taller than wide or not, as the rectangle is.
+    private func turnRatio() {
+        let shown = CropSettings.shown(rect, rotation: rotation)
         portrait = shown.height * photo.height > shown.width * photo.width
         if aspect == .custom, (custom.height > custom.width) != portrait { custom = CGSize(width: custom.height, height: custom.width) }
     }
 
     var settings: CropSettings {
-        guard angle == 0 else { return CropSettings(rect: rect, aspect: aspect, custom: custom, angle: angle) }
+        guard angle == 0 else { return CropSettings(rect: rect, aspect: aspect, custom: custom, angle: angle, film: film) }
         let unit = rect.intersection(CropSettings.full)
         // Within a thousandth of the whole photograph is no crop.
         let whole = abs(unit.minX) < 1e-3 && abs(unit.minY) < 1e-3 && abs(unit.maxX - 1) < 1e-3 && abs(unit.maxY - 1) < 1e-3
-        return CropSettings(rect: whole ? CropSettings.full : unit, aspect: aspect, custom: custom)
+        return CropSettings(rect: whole ? CropSettings.full : unit, aspect: aspect, custom: custom, film: film)
     }
-    var modified: Bool { rect != CropSettings.full || aspect != .original || angle != 0 }
+    var modified: Bool { rect != CropSettings.full || aspect != .original || angle != 0 || film != nil }
 
     /// With an Image Size target, the frame this draft would develop: the
     /// smaller the crop, the larger the frame. Nil without a target.
@@ -334,7 +343,8 @@ enum CropGeometry {
     /// Width over height of the locked ratio, as shown; nil for freeform.
     var ratio: CGFloat? {
         if aspect == .custom { return custom.width > 0 && custom.height > 0 ? custom.width / custom.height : nil }
-        guard let ratio = aspect.ratio(photo: photo) else { return nil }
+        // Cut to the film's edges, the original is the frame, not the scan with its borders.
+        guard let ratio = aspect.ratio(photo: filmShown?.size ?? photo) else { return nil }
         return portrait ? 1 / ratio : ratio
     }
 
@@ -379,19 +389,29 @@ enum CropGeometry {
         refit()
     }
     func reset() {
-        rect = CropSettings.full; aspect = .original; angle = 0
+        rect = CropSettings.full; aspect = .original; angle = 0; film = nil
         portrait = photo.height > photo.width
     }
 
     func beginStraightening() {
-        if intended == nil { intended = shown }
+        if intended == nil { intended = (shown, angle) }
         straightening = true
     }
     /// Turns the photograph, shrinking the crop as needed to stay on it.
     func straighten(to degrees: Double) {
-        let base = intended ?? shown
-        angle = min(max((degrees * 10).rounded() / 10, -CropSettings.maxAngle), CropSettings.maxAngle)
-        shown = CropGeometry.inscribe(base, angle: angle, photo: photo)
+        let base = intended ?? (shown, angle)
+        let next = min(max((degrees * 10).rounded() / 10, -CropSettings.maxAngle), CropSettings.maxAngle)
+        // A crop with none of the film's borders in it gets none by turning, and the whole frame stays the whole frame.
+        if let film, let frame = filmShown, CropGeometry.fits(base.rect, angle: base.angle, on: frame.insetBy(dx: -1.5, dy: -1.5), filmAngle: film.angle, photo: photo) {
+            let whole = CropGeometry.fill(frame, filmAngle: film.angle, angle: base.angle, photo: photo)
+            let same = [whole.minX - base.rect.minX, whole.minY - base.rect.minY, whole.maxX - base.rect.maxX, whole.maxY - base.rect.maxY].allSatisfy { abs($0) < 1.5 }
+            angle = next
+            shown = same ? CropGeometry.fill(frame, filmAngle: film.angle, angle: next, photo: photo)
+                : CropGeometry.inscribe(base.rect, angle: next, on: frame, filmAngle: film.angle, photo: photo)
+            return
+        }
+        angle = next
+        shown = CropGeometry.inscribe(base.rect, angle: angle, photo: photo)
     }
     func endStraightening() {
         intended = nil
@@ -414,8 +434,10 @@ enum CropGeometry {
         levelling = true; levelNote = nil
         // Read off the main actor; the surface is only looked at.
         nonisolated(unsafe) let picture = shown
+        // The film's own edges are no horizon.
+        let within = film.map { $0.rect.insetBy(dx: 0.015, dy: 0.015) }
         Task { [weak self] in
-            let found = await Task.detached(priority: .userInitiated) { await AutoStraighten.find(in: picture, engine: engine) }.value
+            let found = await Task.detached(priority: .userInitiated) { await AutoStraighten.find(in: picture, within: within, engine: engine) }.value
             guard let self else { return }
             self.levelling = false
             guard let found else { self.levelNote = "No clear horizon or straight line to go by"; return }
@@ -439,10 +461,59 @@ enum CropGeometry {
         }
     }
 
+    // MARK: Film Edges (Qlick Lab)
+
+    /// Looking for the film's edges.
+    private(set) var findingFilm = false
+
+    /// The photograph's frame on its film, less its margin, in pixels as shown (turned by `film.angle`).
+    private var filmShown: CGRect? {
+        film.map { CropSettings.shown($0.inside(unrotated), rotation: rotation).scaled(to: photo) }
+    }
+    private var unrotated: CGSize { rotation % 2 != 0 ? CGSize(width: photo.height, height: photo.width) : photo }
+
+    /// Cuts the photograph to its film's edges, found in `file`, or gives back the crop there was before.
+    func toggleFilm(_ file: URL, engine: EngineClient?) {
+        guard !findingFilm else { return }
+        levelNote = nil
+        if film != nil { return take(settings.unfilmed) }
+        guard let engine else { return }
+        findingFilm = true
+        Task { [weak self] in
+            let found = try? await FilmEdges.find(in: file, engine: engine)
+            guard let self else { return }
+            self.findingFilm = false
+            guard let found else { self.levelNote = "No film edges found"; return }
+            self.cut(to: found)
+        }
+    }
+    func cut(to found: FilmEdges.Found) { take(settings.filmed(found, margin: FilmEdges.margin / 100)) }
+
+    /// How far inside the film's edges the crop is, in hundredths of the long side; kept for the next photographs.
+    var filmMargin: Double {
+        get { (film?.margin ?? 0) * 100 }
+        set {
+            guard let film else { return }
+            FilmEdges.margin = newValue
+            take(settings.filmed(.init(rect: film.rect, angle: film.angle, size: unrotated), margin: newValue / 100, turn: angle), animated: false)
+        }
+    }
+
+    private func take(_ settings: CropSettings, animated: Bool = true) {
+        withAnimation(animated ? .easeOut(duration: 0.25) : nil) {
+            rect = settings.rect; aspect = settings.aspect; custom = settings.custom; angle = settings.angle; film = settings.film
+        }
+        turnRatio()
+    }
+
     /// The largest rectangle with the locked ratio, around the current centre.
     private func refit() {
         guard let ratio else { return }
         let current = shown
+        if let film, let frame = filmShown {
+            shown = CropGeometry.fill(frame, filmAngle: film.angle, angle: angle, ratio: ratio, around: CGPoint(x: current.midX, y: current.midY), photo: photo)
+            return
+        }
         let fitted = CropGeometry.fit(ratio: ratio, around: CGPoint(x: current.midX, y: current.midY), in: photo)
         shown = CropGeometry.inscribe(fitted, angle: angle, photo: photo)
     }
@@ -856,6 +927,18 @@ struct CropInspector: View {
             InkRule()
             ScrollView {
                 VStack(spacing: 0) {
+                    if let file = model.source, model.showsFilmEdges {
+                        InkSection(title: nil) {
+                            TickRow(title: "Film Edges", isOn: Binding(get: { session.film != nil }, set: { _ in session.toggleFilm(file, engine: model.engine) }),
+                                    changed: session.film != nil, help: "Cut the film’s borders off (F)")
+                                .disabled(session.findingFilm)
+                            if session.film != nil {
+                                LabeledSlider(title: "Margin", value: $session.filmMargin, range: FilmEdges.margins, step: 0.1, unit: "%",
+                                              defaultValue: FilmEdges.usualMargin, modified: abs(session.filmMargin - FilmEdges.usualMargin) > 0.01,
+                                              reset: { session.filmMargin = FilmEdges.usualMargin }, editing: { session.adjusting = $0 })
+                            }
+                        }
+                    }
                     InkSection(title: "Aspect Ratio") {
                         ForEach(CropAspect.allCases) { aspect in
                             AspectRow(aspect: aspect, chosen: session.aspect == aspect) { session.choose(aspect) }

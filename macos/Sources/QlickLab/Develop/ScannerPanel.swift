@@ -20,13 +20,47 @@ enum ScannerSettings {
     @MainActor static func edited(_ model: EditorModel) -> Bool { paths.contains { model.isModified($0) } }
 }
 
+/// The operator's keys of a photograph a film develops: on the finished print, last of all, as on a lab's scan of it; or
+/// the scanner's own while it reads the negative in place of a paper. One set at a time: the other waits.
+enum PrintKeys {
+    static let print = ["c", "m", "y", "d"].map { "post.keys.\($0)" }
+    static let names = ["Cyan", "Magenta", "Yellow", "Density"]
+
+    static func paths(_ state: EditState, stocks: [Stock]) -> [String] { state.scannerReads(stocks) ? ScannerSettings.keys : print }
+    @MainActor static func paths(_ model: EditorModel) -> [String] { paths(model.state, stocks: model.stocks) }
+    /// Black and white film has density alone, unless a colour was already set.
+    @MainActor static func colored(_ model: EditorModel) -> Bool { !model.filmIsBW || paths(model).dropLast().contains(where: model.isModified) }
+}
+
+extension EditState {
+    /// The lab's scanner reads the negative: chosen in place of a paper, with a film to read that isn't a slide.
+    func scannerReads(_ stocks: [Stock]) -> Bool {
+        guard !isScan, !params["io.scan_film"].bool, !params["io.no_film"].bool else { return false }
+        return stocks.first { $0.paper && $0.id == paper }?.scanner == true && stocks.first { !$0.paper && $0.id == film }?.positive != true
+    }
+}
+
+/// The Frontier's keys at the head of Develop: all four, or density alone where there is no colour to set.
+struct FrontierSection: View {
+    let model: EditorModel
+    let paths: [String]
+    let colored: Bool
+
+    var body: some View {
+        InkSection(title: "Frontier", edited: (colored ? paths : [paths[3]]).contains(where: model.isModified), tool: AnyView(FrontierPadButton(pad: model.lab.frontierPad))) {
+            ScannerKeys(model: model, paths: paths, colored: colored)
+        }
+    }
+}
+
 struct ScannerSection: View {
     let model: EditorModel
     /// A slide: the scanner reads it as it is, and its settings wait.
     var skipped = false
 
     var body: some View {
-        InkSection(title: "Frontier", edited: ScannerSettings.edited(model), skipped: skipped ? "skipped" : nil) {
+        InkSection(title: "Frontier", edited: ScannerSettings.edited(model), skipped: skipped ? "skipped" : nil,
+                   tool: skipped ? nil : AnyView(FrontierPadButton(pad: model.lab.frontierPad))) {
             rows.disabled(skipped).opacity(skipped ? 0.4 : 1)
         }
     }
@@ -61,110 +95,17 @@ struct ScannerSection: View {
     }
 }
 
-/// The operator's keys: cyan, magenta, yellow and density, a key up and a key down each, the clicks between.
+/// The Frontier's keys on the photograph in Develop: a film's, or a lab's scan's.
 struct ScannerKeys: View {
     let model: EditorModel
-    /// The C, M, Y and D settings the keys press: a film's scan's, or a lab's scan's.
+    /// The C, M, Y and D settings the keys press.
     var paths = ScannerSettings.keys
-
-    private static let channels: [(letter: String, name: String)] = [("C", "Cyan"), ("M", "Magenta"), ("Y", "Yellow"), ("D", "Density")]
-
-    var body: some View {
-        HStack(spacing: 10) {
-            ForEach(Array(Self.channels.enumerated()), id: \.offset) { index, channel in
-                column(path: paths[index], letter: channel.letter, name: channel.name)
-                    .help("\(channel.name) · ⇧-click: 3 · double-click: 0")
-                if index == 2 { Rectangle().fill(Theme.line).frame(width: 1).padding(.vertical, 6) }
-            }
-        }
-        .padding(.horizontal, Theme.Size.gutter)
-        .padding(.vertical, 8)
-    }
-
-    private func column(path: String, letter: String, name: String) -> some View {
-        let clicks = model.value(path).scannerNumber ?? 0
-        return VStack(spacing: 5) {
-            ScannerKey(label: "+\(letter)") { press(path, $0 ? 3 : 1) }
-                .accessibilityLabel("More \(name.lowercased())")
-            Text(Self.format(clicks))
-                .font(Theme.serif(14.5, weight: clicks == 0 ? 400 : 700))
-                .foregroundStyle(clicks == 0 ? Theme.dim : Theme.accent)
-                .monospacedDigit()
-                .frame(maxWidth: .infinity)
-                .contentShape(Rectangle())
-                .onTapGesture(count: 2) { model.set(path, .number(0)) }
-                .accessibilityLabel(name)
-                .accessibilityValue(Self.format(clicks))
-            ScannerKey(label: "−\(letter)") { press(path, $0 ? -3 : -1) }
-                .accessibilityLabel("Less \(name.lowercased())")
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    private func press(_ path: String, _ step: Double) { Self.press(model, path, step) }
-
-    @MainActor static func press(_ model: EditorModel, _ path: String, _ step: Double) {
-        let reach = ScannerSettings.keyReach
-        let next = Swift.min(Swift.max((model.value(path).scannerNumber ?? 0) + step, -reach), reach)
-        model.set(path, .number(next))
-    }
-
-    static func format(_ clicks: Double) -> String {
-        if abs(clicks) < 1e-4 { return "0" }
-        let rounded = clicks.rounded()
-        let text = abs(clicks - rounded) < 0.05 ? String(Int(rounded.magnitude)) : String(format: "%.1f", clicks.magnitude)
-        return (clicks > 0 ? "+" : "−") + text
-    }
-}
-
-/// The density key alone, for a scan in black and white: lighter, the clicks, denser.
-struct ScannerDensityKeys: View {
-    let model: EditorModel
-    let path: String
+    var colored = true
 
     var body: some View {
-        let clicks = model.value(path).scannerNumber ?? 0
-        HStack(spacing: 8) {
-            RowLabel(title: "Density")
-            Spacer(minLength: 8)
-            ScannerKey(label: "−D") { ScannerKeys.press(model, path, $0 ? -3 : -1) }.frame(width: 52).accessibilityLabel("Less density")
-            Text(ScannerKeys.format(clicks))
-                .font(Theme.serif(14.5, weight: clicks == 0 ? 400 : 700)).monospacedDigit()
-                .foregroundStyle(clicks == 0 ? Theme.dim : Theme.accent)
-                .frame(width: 34).contentShape(Rectangle())
-                .onTapGesture(count: 2) { model.set(path, .number(0)) }
-                .accessibilityLabel("Density").accessibilityValue(ScannerKeys.format(clicks))
-            ScannerKey(label: "+D") { ScannerKeys.press(model, path, $0 ? 3 : 1) }.frame(width: 52).accessibilityLabel("More density")
-        }
-        .padding(.horizontal, Theme.Size.gutter).padding(.vertical, 8)
-        .help("Density · ⇧-click: 3 · double-click: 0")
-    }
-}
-
-/// One key of the operator's board: a raised cap that sinks when pressed.
-struct ScannerKey: View {
-    let label: String
-    /// Whether Shift was held.
-    let press: (Bool) -> Void
-
-    var body: some View {
-        Button { press(NSEvent.modifierFlags.contains(.shift)) } label: {
-            Text(label).font(Theme.ui(11.5, weight: .medium))
-        }
-        .buttonStyle(ScannerKeyStyle())
-    }
-}
-
-struct ScannerKeyStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        let pressed = configuration.isPressed
-        configuration.label
-            .foregroundStyle(pressed ? Theme.onAccent : Theme.paper)
-            .frame(maxWidth: .infinity, minHeight: 26)
-            .background(RoundedRectangle(cornerRadius: 5).fill(pressed ? Theme.accent : Theme.raised))
-            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Theme.line, lineWidth: 1))
-            .offset(y: pressed ? 1 : 0)
-            .contentShape(Rectangle())
+        FrontierBoard(pad: model.lab.frontierPad, colored: colored, clicks: FrontierBoard.clicks(model, paths)) { model.setFrontier($0, paths) }
+            .padding(.horizontal, Theme.Size.gutter)
+            .padding(.vertical, 8)
     }
 }
 

@@ -61,7 +61,11 @@ enum EditGroup: String, CaseIterable, Codable, Sendable {
         if source.isScan != target.isScan { groups.subtract([.filmAndPaper, .prep, .lab]) }
         if groups.contains(.filmAndPaper) { merged.film = source.film; merged.paper = source.paper }
         if groups.contains(.border) { merged.border = source.border }
-        if groups.contains(.cropAndRotation) { merged.crop = source.crop }
+        if groups.contains(.cropAndRotation) {
+            merged.crop = source.crop
+            // Where the film's edges are on one scan says nothing of another's.
+            merged.crop.film = nil
+        }
         // Match camera brightness on or off goes with Prep; the match itself
         // is solved again for the photograph it lands on.
         if groups.contains(.prep) { merged.brightnessMatch = source.brightnessMatch.map { _ in BrightnessMatch() } }

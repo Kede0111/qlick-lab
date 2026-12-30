@@ -29,10 +29,12 @@ enum RecipeParts {
 struct RecipePartChips: View {
     let model: EditorModel
     var carried: Set<DevelopGroup>? = nil
+    /// Only the parts the recipe has.
+    var carriedOnly = false
 
     var body: some View {
         FlowLayout(spacing: 5) {
-            ForEach(DevelopGroup.allCases, id: \.self) { group in
+            ForEach(DevelopGroup.allCases.filter { !carriedOnly || carried?.contains($0) ?? true }, id: \.self) { group in
                 let on = model.recipeApplyGroups.contains(group)
                 let has = carried?.contains(group) ?? true
                 Button { model.toggleRecipeApplyGroup(group) } label: {

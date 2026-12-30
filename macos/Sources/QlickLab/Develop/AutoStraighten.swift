@@ -226,8 +226,13 @@ enum AutoStraighten {
 
     /// The lean of what the canvas shows: the engine's answer, or the lab's own look when the engine can't be asked.
     /// Nil when nothing can be trusted.
-    nonisolated static func find(in shown: AnyObject, engine: EngineClient?) async -> Estimate? {
-        if let engine, let image = image(from: shown, longSide: engineLongSide), let (gray, width, height) = luminance(image, longSide: engineLongSide, enlarging: true) {
+    /// `within`: the only part of it to go by, a fraction of it.
+    nonisolated static func find(in shown: AnyObject, within: CGRect? = nil, engine: EngineClient?) async -> Estimate? {
+        func part(_ image: CGImage) -> CGImage? {
+            guard let within else { return image }
+            return image.cropping(to: within.scaled(to: CGSize(width: image.width, height: image.height)).integral)
+        }
+        if let engine, let image = image(from: shown, longSide: engineLongSide).flatMap(part), let (gray, width, height) = luminance(image, longSide: engineLongSide, enlarging: true) {
             let file = engine.directory.appendingPathComponent("level-\(UUID().uuidString).gray")
             defer {
                 // QLICK_LEVEL_KEEP=<folder>: the grey picture the engine read is kept there, to see what it saw.
@@ -252,8 +257,21 @@ enum AutoStraighten {
                 FileHandle.standardError.write(Data("level: \(error.localizedDescription)\n".utf8))
             }
         }
-        return image(from: shown).flatMap(estimate)
+        return image(from: shown).flatMap(part).flatMap(estimate)
     }
+
+    /// How far to turn `image` to level it, in degrees clockwise, or nil with nothing to go by. `within` as in `find`.
+    ///
+    /// For several photographs at once, where no one looks at each angle: it's read twice, the second time a little
+    /// further in, and both must agree. A horizon or a wall gives the same answer; fur or cloth, another one.
+    nonisolated static func level(_ image: CGImage, within: CGRect? = nil, engine: EngineClient) async -> Double? {
+        let whole = within ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+        guard let first = await find(in: image, within: whole, engine: engine),
+              let second = await find(in: image, within: whole.insetBy(dx: whole.width * 0.03, dy: whole.height * 0.03), engine: engine),
+              agree(first.lean, second.lean) else { return nil }
+        return (-first.lean * 10).rounded() / 10
+    }
+    nonisolated static func agree(_ first: Double, _ second: Double) -> Bool { abs(first - second) <= 0.5 }
 
     /// What the canvas shows (a developed frame's surface, or an image), as an image to read.
     nonisolated static func image(from shown: AnyObject, longSide: Int = longSide) -> CGImage? {

@@ -182,7 +182,7 @@ struct WhiteBalanceSection: View {
     let model: EditorModel
     @State private var autoBusy = false
 
-    static let mode = "io.raw_white_balance.mode", temperature = "io.raw_white_balance.temperature", tint = "io.raw_white_balance.tint"
+    nonisolated static let mode = "io.raw_white_balance.mode", temperature = "io.raw_white_balance.temperature", tint = "io.raw_white_balance.tint"
     static let shownTemperatures = 2000.0...12000.0
 
     /// What the sliders show: the custom pair, or what the preset comes to.

@@ -3,7 +3,7 @@
 //! `PostProcess` on the same GPU scan, then `preview::display_rgba`, within
 //! one 8-bit step.
 
-use spektrafilm_core::{curves::ChannelCurves, params::RuntimeParams, pipeline::Pipeline, post::PostParams, preview, profile};
+use spektrafilm_core::{curves::ChannelCurves, params::{LabKeysParams, RuntimeParams}, pipeline::Pipeline, post::PostParams, preview, profile};
 use spektrafilm_gpu::{ChainOutput, ChainResult, wgpu_backend::WgpuBackend};
 use spektrafilm_math::{image::ImageBuf, precision::from_f64};
 use std::path::Path;
@@ -60,6 +60,7 @@ fn display_post_matches_the_cpu() {
             curves: ChannelCurves { curve: vec![[0.0, 0.05], [0.4, 0.5], [1.0, 1.0]], curve_blue: vec![[0.0, 0.1], [1.0, 0.9]], ..Default::default() },
             ..post(10.0, 20.0, 0.0, 0.0, 15.0)
         },
+        PostParams { keys: LabKeysParams { c: 5.0, m: -3.0, y: 2.0, d: -4.0 }, ..post(0.0, 0.0, 15.0, -10.0, 0.0) },
     ];
     for encoded in [true, false] {
         for case in cases.clone() {
@@ -69,8 +70,8 @@ fn display_post_matches_the_cpu() {
             params.io.output_cctf_encoding = encoded;
             params.post = case.clone();
             let pipe = pipeline(params);
-            // The curves are in the encoded scan's tables: a linear one takes them on the CPU.
-            if !encoded && case.curves != ChannelCurves::default() {
+            // The curves and the keys are in the encoded scan's tables: a linear one takes them on the CPU.
+            if !encoded && (case.curves != ChannelCurves::default() || !case.keys.is_zero()) {
                 assert!(!pipe.display_on_gpu(&gpu));
                 continue;
             }

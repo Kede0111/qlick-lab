@@ -2,8 +2,8 @@
 // (crates/spektrafilm-core/src/post.rs) with the same tables and the same
 // f32 arithmetic, so a presented frame matches the CPU's adjusted scan.
 // Appended to the display shaders, which declare `post` (a `Post`) and
-// `post_tables` (decode for each channel, encode and tone, `POST_LUT` values each) at their
-// own bindings.
+// `post_tables` (decode for each channel, encode for each, then tone, `POST_LUT` values each)
+// at their own bindings.
 
 const POST_LUT: u32 = 4096u;
 
@@ -16,7 +16,7 @@ struct Post {
 }
 
 // `lookup` in post.rs: linear interpolation in table `t` (0 to 2
-// decode, 3 encode, 4 tone), sampled on [0, 1].
+// decode, 3 to 5 encode, 6 tone), sampled on [0, 1].
 fn post_lookup(t: u32, x: f32) -> f32 {
     let at = clamp(x, 0.0, 1.0) * f32(POST_LUT - 1u);
     let i = min(u32(at), POST_LUT - 2u);
@@ -49,7 +49,7 @@ fn post_rgb(rgb: vec3<f32>) -> vec3<f32> {
         c = vec3<f32>(post_lookup(0u, c.r), post_lookup(1u, c.g), post_lookup(2u, c.b));
     }
     let y = post.luma.r * c.r + post.luma.g * c.g + post.luma.b * c.b;
-    let y2 = post_lookup(4u, sqrt(max(y, 0.0)));
+    let y2 = post_lookup(6u, sqrt(max(y, 0.0)));
     if y <= 1e-9 {
         c = vec3<f32>(y2);
     } else {
@@ -75,7 +75,7 @@ fn post_rgb(rgb: vec3<f32>) -> vec3<f32> {
     }
     c = clamp(y2 + (c - y2) * f, vec3<f32>(0.0), vec3<f32>(1.0));
     if post.encoded == 1u {
-        c = vec3<f32>(post_lookup(3u, sqrt(c.r)), post_lookup(3u, sqrt(c.g)), post_lookup(3u, sqrt(c.b)));
+        c = vec3<f32>(post_lookup(3u, sqrt(c.r)), post_lookup(4u, sqrt(c.g)), post_lookup(5u, sqrt(c.b)));
     }
     return c;
 }

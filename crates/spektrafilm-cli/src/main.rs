@@ -365,6 +365,7 @@ fn cmd_process(
     };
     params.io.scan_film = scan_film;
     spektrafilm_core::reprint::lock(&mut params);
+    spektrafilm_core::lab_scan::settle_keys(&mut params, data_dir, film_name, paper_name.unwrap_or_default())?;
     if frontier {
         spektrafilm_core::lab_scan::choose(spektrafilm_core::lab_scan::PAPER_ID, &mut params);
     }

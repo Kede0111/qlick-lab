@@ -28,7 +28,7 @@ enum ScanControls {
     static func all(_ kind: ScanKind) -> [(title: String, path: String)] {
         guard kind != .off else { return [] }
         let colored = kind == .color
-        var out = colored ? Array(zip(["Cyan", "Magenta", "Yellow", "Density"], keys)) + [("Warmth", warmth), ("Tint", tint)] : [("Density", density)]
+        var out = colored ? Array(zip(PrintKeys.names, keys)) + [("Warmth", warmth), ("Tint", tint)] : [("Density", density)]
         out += [("Black point", blackPoint), ("White point", whitePoint)]
         out += ((colored ? color : []) + tone).compactMap { control in
             if case .slider(let title, let path, _, _) = control { (title, path) } else { nil }
@@ -52,9 +52,7 @@ struct ScanPanel: View {
         ScanCard(model: model)
         if let section = PresetSection(model.scanKind) { SectionPresetRow(model: model, section: section).padding(.bottom, 4) }
         // Black and white has no colour to set: of the keys, density alone.
-        InkSection(title: "Frontier", edited: edited(colored ? ScanControls.keys : [ScanControls.density])) {
-            if colored { ScannerKeys(model: model, paths: ScanControls.keys) } else { ScannerDensityKeys(model: model, path: ScanControls.density) }
-        }
+        FrontierSection(model: model, paths: ScanControls.keys, colored: colored)
         if colored {
             InkSection(title: "Colour", edited: edited([ScanControls.warmth, ScanControls.tint, "reprint.color_boost", "reprint.saturation"])) {
                 HStack(spacing: 6) {

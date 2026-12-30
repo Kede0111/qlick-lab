@@ -376,13 +376,14 @@ final class SidecarFormatTests: XCTestCase {
         // Nor is the exposure as shot (`io.as_shot_exposure`): stored with every new edit, and false for those before.
         // Nor is the colour mixer: its lanes are zero, no change, so the engine's defaults stand in for them.
         // Nor are the curves on the scene and on the print: straight lines, no change.
+        // Nor are the Frontier's keys on the print (`post.keys`): at 0, no change.
         // Nor are the film's headroom for Auto Exposure (stored with every new edit, false for those before) and Tone
         // on the print (its defaults are the scene's tone, as before it).
         // Nor are the spots and the dodges and burns: empty lists, kept with the edit as stored values.
         // Nor is the lab scanner (`lab_scan`): it acts only with its paper, which no earlier edit names, and its
         // settings are kept with the edit as stored values.
         // Nor are a finished scan's settings (`reprint`): written only for a photograph declared one.
-        for path in ["reprint", "spotting", "dodge_burn", "lab_scan", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
+        for path in ["reprint", "post.keys", "spotting", "dodge_burn", "lab_scan", "film_render.grain.luminance_only", "io.no_film", "film_render.halation.highlights_only", "io.as_shot_exposure",
                      "camera.auto_exposure_headroom", "print_render.tone",
                      "film_render.halation.threshold_ev", "film_render.halation.softness_ev", "film_render.halation.gain_ev",
                      "prep.mixer_hue", "prep.mixer_saturation", "prep.mixer_luminance"] + CurvePlace.film {

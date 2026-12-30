@@ -201,9 +201,9 @@ extension LabScanTests {
         let model = EditorModel()
         let change = try await model.batchChange(BatchEdits(exposure: .auto))
         var photo = EditState(params: .object(["prep": .object(["exposure_ev": .number(1.5)]), "camera": .object([:])]))
-        XCTAssertEqual(change(photo)?.params["prep.exposure_ev"], .number(0))
+        XCTAssertEqual(change(photo, true)?.params["prep.exposure_ev"], .number(0))
         photo.params["reprint"] = .object(["kind": .string(ScanKind.color.rawValue)])
-        XCTAssertNil(change(photo))
+        XCTAssertNil(change(photo, false))
     }
 
     /// Whatever is chosen in Apply, only that changes: every other setting of the photograph and its crop stay, on a
@@ -212,7 +212,7 @@ extension LabScanTests {
         let model = EditorModel()
         let section: (PresetSection, [String: JSONValue]) -> SectionPreset = { SectionPreset(name: $0.title, values: $1) }
         var photo = EditState(params: .object([
-            "io": .object(["raw_white_balance": .string("custom")]),
+            "io": .object(["raw_white_balance": .object(["mode": .string("custom"), "temperature": .number(6000), "tint": .number(1.1)])]),
             "prep": .object(["exposure_ev": .number(1.5), "contrast": .number(12), "shadows": .number(8)]),
             "camera": .object(["auto_exposure": .bool(false)]),
             "film_render": .object(["grain": .object(["active": .bool(true)]), "halation": .object(["active": .bool(true)])]),
@@ -231,29 +231,90 @@ extension LabScanTests {
         let allowed: [(String, BatchEdits, Set<String>, scans: Bool)] = [
             ("exposure, auto", BatchEdits(exposure: .auto), ["prep.exposure_ev", EditorModel.autoExposurePath, EditorModel.meteringPath, EditorModel.headroomPath, EditorModel.asShotExposurePath], false),
             ("exposure, as shot", BatchEdits(exposure: .asShot), ["prep.exposure_ev", EditorModel.autoExposurePath, EditorModel.meteringPath, EditorModel.headroomPath, EditorModel.asShotExposurePath], false),
+            ("exposure, matched", BatchEdits(exposure: .matched), ["prep.exposure_ev", EditorModel.autoExposurePath, EditorModel.asShotExposurePath], false),
+            ("daylight", BatchEdits(balance: .daylight), ["io.raw_white_balance.mode"], false),
+            ("film light", BatchEdits(balance: .filmLight), ["io.raw_white_balance.mode", "io.raw_white_balance.temperature", "io.raw_white_balance.tint"], false),
             ("grain", BatchEdits(grain: section(.grain, ["film_render.grain.active": .bool(false)])), ["film_render.grain.active"], false),
             ("halation", BatchEdits(halation: section(.halation, ["film_render.halation.active": .bool(false)])), ["film_render.halation.active"], false),
         ]
         for (name, edits, may, _) in allowed {
             let change = try await model.batchChange(edits)
-            let after = try XCTUnwrap(change(photo), name)
+            let after = try XCTUnwrap(change(photo, true), name)
             let changed = Set(paths(photo.params, after.params))
             XCTAssertFalse(changed.isEmpty, name)
             XCTAssertTrue(changed.isSubset(of: may), "\(name) changed \(changed.subtracting(may))")
             XCTAssertEqual(after.crop, photo.crop, name); XCTAssertEqual(after.film, photo.film, name); XCTAssertEqual(after.border, photo.border, name)
-            XCTAssertNil(change(scan), "\(name): a scan is left alone")
+            XCTAssertNil(change(scan, false), "\(name): a scan is left alone")
         }
         // The balance and the points, measured on each picture, are the settings they write; nothing else is written.
-        let balance = BatchEdits(whiteBalance: true), points = BatchEdits(blackPoint: true, whitePoint: true)
+        let balance = BatchEdits(balance: .auto), points = BatchEdits(blackPoint: true, whitePoint: true)
         for edits in [balance, points] {
             let change = try await model.batchChange(edits)
-            XCTAssertNil(change(photo)); XCTAssertNil(change(scan))
+            XCTAssertNil(change(photo, true)); XCTAssertNil(change(scan, false))
         }
         var balanced = photo
         balanced.setBalance((5200, 1))
         XCTAssertTrue(paths(photo.params, balanced.params).allSatisfy { $0.contains("white_balance") || $0.contains("temperature") || $0.contains("tint") })
         let read: JSONValue = .array([.number(0.1), .number(0.1), .number(0.1)])
         XCTAssertEqual(points.points(black: read, white: read).map(\.0), [ScanControls.blackPoint, ScanControls.whitePoint])
+    }
+
+    /// A balance is for RAWs; a film leaves the paper, and a paper the film.
+    @MainActor func testFilmsAndBalancesForSeveral() async throws {
+        let stock: (String, Bool, Bool, Bool, Bool) -> Stock = { id, paper, positive, bw, scanner in
+            Stock(.object(["id": .string(id), "name": .string(id), "paper": .bool(paper), "positive": .bool(positive), "bw": .bool(bw),
+                           "scanner": .bool(scanner), "target_print": .string("endura"), "light_kelvin": .number(id == "vision" ? 3200 : 5500)]))
+        }
+        let stocks = [stock("gold", false, false, false, false), stock("vision", false, false, false, false), stock("trix", false, false, true, false),
+                      stock("velvia", false, true, false, false), stock("endura", true, false, false, false), stock("crystal", true, false, false, false),
+                      stock("frontier_scan", true, false, false, true)]
+        var photo = EditState(params: .object(["io": .object(["scan_film": .bool(false)]), "post": .object(["keys": .object(["m": .number(2), "d": .number(-29)])])]))
+        photo.film = "gold"; photo.paper = "endura"
+        var scanned = photo; scanned.paper = "frontier_scan"
+        XCTAssertEqual(PrintKeys.paths(photo, stocks: stocks), PrintKeys.print)
+        XCTAssertEqual(PrintKeys.paths(scanned, stocks: stocks), ScannerSettings.keys)
+        scanned.film = "velvia"
+        XCTAssertFalse(scanned.scannerReads(stocks), "a slide is scanned as it is")
+
+        XCTAssertTrue(BatchEdits(balance: .daylight).changes(.off, raw: true))
+        XCTAssertFalse(BatchEdits(balance: .daylight).changes(.off, raw: false))
+        XCTAssertFalse(BatchEdits(balance: .auto).changes(.off, raw: true), "read on each picture, after")
+        var night = photo; night.film = "vision"
+        BatchBalance.filmLight.apply(to: &night, stocks: stocks)
+        XCTAssertEqual(night.params[WhiteBalanceSection.temperature], .number(3200))
+        let model = EditorModel()
+        for (edits, film, paper) in [(BatchEdits(stock: "vision"), "vision", "endura"), (BatchEdits(paper: "crystal"), "gold", "crystal")] {
+            let change = try await model.batchChange(edits)
+            let next = try XCTUnwrap(change(photo, true))
+            XCTAssertEqual([next.film, next.paper], [film, paper])
+            XCTAssertEqual(next.params["post"], photo.params["post"])
+        }
+    }
+
+    /// Reopened, a photograph keeps the keys on its print; a recipe carries them only when asked.
+    @MainActor func testTheKeysOnThePrintAreKept() {
+        XCTAssertTrue(Set(PrintKeys.print).isSubset(of: EditorModel.postToneKept))
+        XCTAssertEqual(DevelopGroup.allCases.first, .frontier)
+        var photo = EditState(); photo.params["post.keys.c"] = .number(3); photo.params["post.keys.d"] = .number(-2)
+        let carried = RecipeDevelop.taking([.frontier], from: photo, exposureOffset: 0)
+        XCTAssertEqual(carried.describe(.frontier), "C +3, D −2")
+        XCTAssertEqual(carried.applied(to: EditState(), photo: EditState()).params["post.keys.c"], .number(3))
+        let without = RecipeDevelop.taking([.tone], from: EditState(), exposureOffset: 0)
+        XCTAssertEqual(without.applied(to: EditState(), photo: photo).params["post.keys.c"], .number(3), "the photograph’s own")
+    }
+
+    /// Match camera brightness leaves the keys to do what they do: Density isn't taken back by the exposure.
+    @MainActor func testTheKeysDontMoveTheMatch() {
+        let model = EditorModel()
+        var photo = EditState(); photo.params["prep.exposure_ev"] = .number(0.4)
+        photo.brightnessMatch = BrightnessMatch(ev: 0.4, inputs: model.matchInputs(photo), highlightLimited: false)
+        XCTAssertTrue(model.matchSolved(photo))
+        for path in PrintKeys.print + ScannerSettings.keys { photo.params[path] = .number(6) }
+        XCTAssertTrue(model.matchSolved(photo))
+        let solve = model.matchSolveState(photo)
+        for path in PrintKeys.print + ScannerSettings.keys { XCTAssertEqual(solve.params[path], .null, path) }
+        photo.film = "kodak_ektar_100"
+        XCTAssertFalse(model.matchSolved(photo), "another film is matched again")
     }
 
     func testTheFilterByType() {

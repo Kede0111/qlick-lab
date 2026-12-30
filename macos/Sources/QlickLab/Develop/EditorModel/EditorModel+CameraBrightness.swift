@@ -95,11 +95,11 @@ extension EditorModel {
 
     /// What the match depends on: everything that changes how bright the
     /// developed photograph is, except the brightness edits that are the
-    /// user's own (Prep, and the enlarger's print exposure) and settings that
+    /// user's own (Prep, the enlarger's print exposure, the Frontier's keys) and settings that
     /// can't change it. A change re-solves the match; Prep edits never do.
     func matchInputs(_ state: EditState) -> JSONValue {
         var params = state.params
-        for path in ["prep", "enlarger.print_exposure", "post", "effects", "film_render.grain", "io.rotate_cw", "io.crop",
+        for path in ["prep", "enlarger.print_exposure", "post", "lab_scan.keys", "effects", "film_render.grain", "io.rotate_cw", "io.crop",
                      "io.crop_center", "io.crop_size", "io.output_color_space", "io.output_cctf_encoding",
                      "settings.serial_grain"] {
             params[path] = .null
@@ -231,7 +231,7 @@ extension EditorModel {
     func matchSolveState(_ state: EditState) -> EditState {
         var request = state
         request.params["prep"] = defaults["prep"]
-        request.params["enlarger.print_exposure"] = defaults["enlarger.print_exposure"]
+        for path in ["enlarger.print_exposure", "post", "lab_scan.keys"] { request.params[path] = defaults[path] }
         return request
     }
 

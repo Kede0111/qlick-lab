@@ -543,6 +543,8 @@ struct InkSection<Content: View>: View {
     var skipped: String? = nil
     /// The section's on/off switch, if it has one: off, its rows fade and keep their settings.
     var enabled: Binding<Bool>? = nil
+    /// A tool of the section's own, at the end of its head.
+    var tool: AnyView? = nil
     @ViewBuilder let content: Content
     @Environment(\.inkFoldPanel) private var panel
     @State private var hovered = false
@@ -568,6 +570,7 @@ struct InkSection<Content: View>: View {
                     }
                     if edited { EditDot().padding(.horizontal, 8).padding(.top, 2) }
                     Spacer(minLength: 0)
+                    tool
                     if let enabled {
                         TickBox(on: enabled.wrappedValue)
                             .contentShape(Rectangle().inset(by: -8))

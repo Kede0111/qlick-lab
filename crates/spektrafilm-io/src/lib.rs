@@ -28,6 +28,7 @@ pub mod raw;
 pub mod resize;
 pub mod save;
 pub mod source;
+pub mod film_edges;
 pub mod straighten;
 mod white_balance;
 

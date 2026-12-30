@@ -66,6 +66,10 @@ keeps sync services quiet). At most 1 MiB; a larger file is not a Qlick Lab side
 parameters, nested as the engine names them), `crop`, `border`, and `brightnessMatch` (`ev`, `highlightLimited`,
 `solved: false` when the exposure was not solved for these edits).
 
+`crop` also holds `film` while Film Edges is on, a list read and written whole: the frame found on the film (`rect`, as the
+crop's own, and its `angle`), the margin kept inside it (a share of the long side), then the crop there was before: its `rect`,
+`aspect`, `custom` ratio and `angle`. `crop`'s own `rect` and `angle` are what's shown, with or without it.
+
 How the exposure is set: table 1 has the meter on (`camera.auto_exposure: true`) and no `io.as_shot_exposure`. A new
 edit develops as shot, so it stores `camera.auto_exposure: false` and `io.as_shot_exposure: true` (a key the table
 lacks is always stored). Edits without `io.as_shot_exposure` read it as false: the brightness they were made with.
@@ -95,6 +99,9 @@ the settings of colour are kept but do nothing: the picture comes out with its t
 A photograph developed on film has the same curves twice, straight by default: `params.prep.curve` (with
 `curve_red`, `curve_green` and `curve_blue`) on the scene, before the film, from 6 stops under mid-grey (0) to 6
 over (1); and `params.post.curve` (and its three channels) on the print, along its encoded tones.
+`params.post.keys` holds the Frontier's keys on the finished print (`c`, `m`, `y`, `d`, in clicks, −30 to 30), applied last,
+after the curves, as on a lab's scan of that print. While Frontier Scan reads the negative they wait, and
+`params.lab_scan.keys` are the ones that count.
 
 ## Rules that keep files safe
 

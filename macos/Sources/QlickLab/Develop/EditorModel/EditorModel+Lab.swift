@@ -515,10 +515,10 @@ extension EditorModel {
                 let version = sidecar?.defaultsVersion ?? SidecarDefaults.latest
                 let table = try SidecarDefaults.load(version: version, data: lookup.data)
                 let saved = try variant?.edits.map { try PhotoSidecar.decodeEdits($0, table: table) }
-                let base = saved.map { restoredState($0.state, legacy: false) } ?? plainState
+                let base = saved.map { restoredState($0.state, legacy: false, matchSolved: $0.matchSolved) } ?? plainState
                 guard let next = transform(item, base), !declaring || next.scan != base.scan else { return nil }
                 let bare = declaring && !next.isScan && Self.userEdits(next.unmatched) == Self.userEdits(plainState.unmatched)
-                let edits = bare ? nil : PhotoSidecar.encodeEdits(next, matchSolved: false, table: table)
+                let edits = bare ? nil : PhotoSidecar.encodeEdits(next, matchSolved: matchSolved(next), table: table)
                 let patch = SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
                                          edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion)
                 sidecars.enqueue(patch, for: photo)
@@ -659,14 +659,31 @@ enum LabExposure: Sendable, Equatable {
     case auto
     /// Exposure as Shot: the camera's own exposure, the meter and the match off, Exposure at 0.
     case asShot
+    /// Match camera brightness, as its tick in Develop: solved on each photograph, Exposure at 0 above it.
+    case matched
 
-    var action: String { self == .auto ? "Apply Auto Exposure" : "Exposure as Shot" }
-    var batchTitle: String { self == .auto ? "Applying auto exposure" : "Back to the exposure as shot" }
+    var action: String {
+        switch self {
+        case .auto: "Apply Auto Exposure"
+        case .asShot: "Exposure as Shot"
+        case .matched: "Match Camera Brightness"
+        }
+    }
+    var batchTitle: String {
+        switch self {
+        case .auto: "Applying auto exposure"
+        case .asShot: "Back to the exposure as shot"
+        case .matched: "Matching the camera’s brightness"
+        }
+    }
     static let autoHelp = "Automatic exposure."
     static let asShotHelp = "Back to the camera’s exposure."
+    static let matchedHelp = "About as bright as the camera’s preview, or the file."
+    var title: String { switch self { case .auto: "Auto"; case .asShot: "As Shot"; case .matched: "Match Camera" } }
+    var help: String { switch self { case .auto: Self.autoHelp; case .asShot: Self.asShotHelp; case .matched: Self.matchedHelp } }
 
     func apply(to state: inout EditState) {
-        state.brightnessMatch = nil
+        state.brightnessMatch = self == .matched ? BrightnessMatch() : nil
         state.params["prep.exposure_ev"] = .number(0)
         EditorModel.developAsShot(&state)
         if self == .auto {
