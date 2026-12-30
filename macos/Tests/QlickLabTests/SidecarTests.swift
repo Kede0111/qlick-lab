@@ -527,6 +527,90 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertEqual(model.film, film)
     }
 
+    /// Two changes asked for one after the other on the same photographs, the second while the first runs: each one gets
+    /// both. The one being cropped gets them once that's done, and the others don't wait for it.
+    func testChangesAskedForTogetherAllReachEveryPhotograph() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png")
+        let others = try (0..<70).map { try fixture(in: dir, "\($0).png") }
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        model.beginCrop()
+        XCTAssertTrue(model.cropping)
+        for path in ["prep.contrast", "prep.shadows"] {
+            model.inTurn { [weak model] in
+                _ = await model?.changeEditsInBatches([open] + others, title: nil) { _, base in
+                    var next = base; next.params[path] = .number(12); return next
+                }
+            }
+        }
+        func value(_ photo: URL, _ path: String) -> Double? { ((try? store.read(photo: photo)) ?? nil)?.variants.first?.edits?["params"][path].double }
+        try await waitUntil { others.dropLast(7).allSatisfy { value($0, "prep.contrast") == 12 } }
+        XCTAssertEqual(model.value("prep.contrast").double, 0, "still being cropped")
+        model.endCrop(apply: false)
+        await model.applyTask?.value
+        await store.flush()
+        for photo in others {
+            XCTAssertEqual(value(photo, "prep.contrast"), 12, photo.lastPathComponent)
+            XCTAssertEqual(value(photo, "prep.shadows"), 12, photo.lastPathComponent)
+        }
+        XCTAssertEqual(model.value("prep.contrast").double, 12); XCTAssertEqual(model.value("prep.shadows").double, 12)
+
+        // Stop ends them all.
+        var ran = 0
+        for _ in 0..<3 { model.inTurn { ran += 1; try? await Task.sleep(for: .seconds(5)) } }
+        try await waitUntil { ran == 1 }
+        model.stopApplying()
+        await model.applyTask?.value
+        XCTAssertEqual(ran, 1)
+    }
+
+    /// A photograph changed by hand between the batch's read and its turn keeps both changes.
+    func testAChangeMadeSinceTheBatchReadIsKept() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png"), third = try fixture(in: dir, "third.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(first)
+        _ = await model.changeEditsInBatches([second, third], title: nil) { item, base in
+            if item == second { model.open(third); model.set("prep.shadows", .number(30)); model.open(first) }
+            var next = base; next.params["prep.contrast"] = .number(12); return next
+        }
+        await store.flush()
+        let edits = try XCTUnwrap(store.read(photo: third)?.variants.first?.edits)
+        XCTAssertEqual(edits["params"]["prep.shadows"].double, 30)
+        XCTAssertEqual(edits["params"]["prep.contrast"].double, 12)
+    }
+
+    /// Scans in a Box whose sidecars aren't all read yet are known for scans before Apply opens.
+    func testApplyKnowsTheScansNotReadYet() async throws {
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let scan = try fixture(in: dir, "scan.png"), photo = try fixture(in: dir, "photo.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        _ = await model.changeEditsInBatches([scan], title: nil, declaring: true) { _, base in base.declared(.color, defaults: model.defaults) }
+        await store.flush()
+        let library = PhotoLibrary(store: SidecarStore())
+        XCTAssertFalse(library.knows(scan))
+        library.learn(await PhotoLibrary.read([scan, photo], store: store))
+        XCTAssertEqual(library.summary(for: scan).scan, .color)
+        XCTAssertTrue(library.knows(photo)); XCTAssertEqual(library.summary(for: photo).scan, .off)
+        // What's learnt since stays.
+        library.set(LibrarySummary(), for: scan)
+        library.learn(await PhotoLibrary.read([scan], store: store))
+        XCTAssertEqual(library.summary(for: scan).scan, .off)
+    }
+
     /// Undoing a change made to several photographs takes back that change alone: what was edited on one of them since
     /// stays, whether it's the one open or not, and so does a photograph the change wasn't for.
     func testUndoingAChangeToSeveralKeepsWhatWasEditedSince() async throws {

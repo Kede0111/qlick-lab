@@ -27,6 +27,22 @@ import XCTest
         assertEqual(cut.filmed(found, margin: 0).rect, found.rect)
     }
 
+    /// Found again, better: the crop moves to the new frame with its margin, its own angle and what comes back once off.
+    /// One cropped by hand on its film since stays as it is.
+    func testOneCutAlreadyFollowsAFrameFoundBetter() {
+        let better = FilmEdges.Found(rect: CGRect(x: 0.04, y: 0.05, width: 0.91, height: 0.9), angle: 0.5, size: found.size)
+        let plain = CropSettings()
+        let cut = plain.filmed(found, margin: 0.01)
+        XCTAssertEqual(cut.refilmed(better), plain.filmed(better, margin: 0.01))
+        XCTAssertEqual(cut.refilmed(better).unfilmed, plain)
+        XCTAssertEqual(cut.refilmed(found), cut)
+        let turned = plain.filmed(found, margin: 0.01, turn: 2)
+        XCTAssertEqual(turned.refilmed(better).angle, 2)
+        var byHand = cut; byHand.rect = CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5)
+        XCTAssertEqual(byHand.refilmed(better), byHand)
+        XCTAssertEqual(plain.refilmed(better), plain)
+    }
+
     /// In Apply, a scan alone has points and film's edges to read; any photograph can be levelled.
     func testWhatApplyReadsOnAPicture() {
         for edits in [BatchEdits(filmEdges: true), BatchEdits(blackPoint: true)] {

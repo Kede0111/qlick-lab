@@ -140,15 +140,16 @@ extension EditorModel {
     var isScan: Bool { scanKind != .off }
 
     /// What `items` are declared as when they all say the same, for a menu's tick; from the index the lab holds, so
-    /// a menu never waits on a disk.
+    /// a menu never waits on a disk; nil too while one of them isn't read yet.
     func scanKind(of items: [URL]) -> ScanKind? {
+        guard items.allSatisfy({ $0 == sourceItem || library.knows($0) }) else { return nil }
         let kinds = Set(items.map { $0 == sourceItem ? state.scan : library.summary(for: $0).scan })
         return kinds.count == 1 ? kinds.first : nil
     }
 
     /// Whether every one of `items` is a lab's scan: what develops a film has nothing to do on them.
     func onlyScans(_ items: [URL]) -> Bool {
-        guard let kind = scanKind(of: items) else { return !items.isEmpty && items.allSatisfy { scanKind(of: [$0]) != .off } }
+        guard let kind = scanKind(of: items) else { return !items.isEmpty && items.allSatisfy { ($0 == sourceItem ? state.scan : library.summary(for: $0).scan) != .off } }
         return kind != .off
     }
 
@@ -172,7 +173,7 @@ extension EditorModel {
             note(1)
             return
         }
-        Task { [weak self] in
+        inTurn { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen, defaults = self.defaults

@@ -62,7 +62,7 @@ enum FilmEdges {
         set { UserDefaults.standard.set(newValue, forKey: marginKey) }
     }
 
-    /// The photograph in `file`, or nil when it shows no edges to be sure of.
+    /// The photograph in `file`, or nil when it shows no edges to be sure of. An error when it can't be read.
     static func find(in file: URL, engine: EngineClient) async throws -> Found? {
         let scratch = engine.directory.appendingPathComponent("film-\(UUID().uuidString).rgb")
         defer { try? FileManager.default.removeItem(at: scratch) }
@@ -70,7 +70,7 @@ enum FilmEdges {
             guard let (bytes, width, height) = picture(of: file).flatMap(pixels), (try? bytes.write(to: scratch)) != nil else { return nil }
             return CGSize(width: width, height: height)
         }.value
-        guard let size = read else { return nil }
+        guard let size = read else { throw EngineError(message: "\(file.lastPathComponent) can’t be read.") }
         let (_, answer) = try await engine.request(["command": EngineCommand.filmEdges.json, "input": .string(scratch.path),
                                                     "width": .number(size.width), "height": .number(size.height)])
         let frame = answer["frame"]
@@ -131,6 +131,16 @@ extension CropSettings {
         }
         next.rect = CropGeometry.fill(inside, filmAngle: found.angle, angle: next.angle, ratio: ratio, photo: size).scaled(to: CGSize(width: 1 / size.width, height: 1 / size.height))
         return next
+    }
+
+    /// Cut to its film's edges already, and found again: to `found`, with the margin and the angle it has. One cropped
+    /// by hand since stays.
+    func refilmed(_ found: FilmEdges.Found) -> CropSettings {
+        guard let film else { return self }
+        let old = unfilmed.filmed(.init(rect: film.rect, angle: film.angle, size: found.size), margin: film.margin, turn: angle)
+        let moved = [old.rect.minX - rect.minX, old.rect.minY - rect.minY, old.rect.maxX - rect.maxX, old.rect.maxY - rect.maxY]
+        guard moved.allSatisfy({ abs($0) < 0.001 }) else { return self }
+        return filmed(found, margin: film.margin, turn: angle == film.angle ? nil : angle)
     }
 
     /// As it was before Film Edges.
@@ -203,14 +213,12 @@ extension EditorModel {
             guard let source, showsFilmEdges else { return NSSound.beep() }
             return cropSession.toggleFilm(source, engine: engine)
         }
-        let items = items.filter { onlyScans([$0]) || labEdits(for: $0).state.crop.film != nil }
+        // From their sidecars: the library may not have read them all yet.
+        let cuts = items.map { ($0, labEdits(for: $0).state) }.filter { $0.1.isScan || $0.1.crop.film != nil }, items = cuts.map(\.0)
         guard canChangeOthers, !items.isEmpty else { return NSSound.beep() }
-        let off = items.allSatisfy { labEdits(for: $0).state.crop.film != nil }
-        applyTask?.cancel()
-        let previous = applyTask
-        applyTask = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
+        let off = cuts.allSatisfy { $0.1.crop.film != nil }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
             if off { return await self.changeCrops(items, found: items.count) { _, crop in crop.unfilmed } }
             let found = await self.filmEdges(in: items)

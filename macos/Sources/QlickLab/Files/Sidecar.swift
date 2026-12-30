@@ -473,6 +473,8 @@ extension SidecarChanges {
 /// An undo step of changes to several photographs, which what comes after (each one's own balance) can still join.
 @MainActor final class SidecarUndo {
     var changes: SidecarChanges
+    /// Taken back: nothing more joins it.
+    var undone = false
     init(_ changes: SidecarChanges) { self.changes = changes }
 }
 
@@ -498,10 +500,12 @@ final class SidecarStore: Sendable {
     private final class Queue: @unchecked Sendable {
         private let lock = NSLock()
         private var pending: [URL: [SidecarPatch]] = [:]
+        private var stamps: [URL: Int] = [:]
         private var running: Task<Void, Never>?
 
         func patches(for photo: URL) -> [SidecarPatch] { lock.withLock { pending[photo] ?? [] } }
-        func add(_ patch: SidecarPatch, for photo: URL) { lock.withLock { pending[photo, default: []].append(patch) } }
+        func add(_ patch: SidecarPatch, for photo: URL) { lock.withLock { pending[photo, default: []].append(patch); stamps[photo, default: 0] += 1 } }
+        func stamp(of photo: URL) -> Int { lock.withLock { stamps[photo] ?? 0 } }
         var all: [URL: [SidecarPatch]] { lock.withLock { pending } }
         /// Drops the first `count` patches of `photo`, which have been written.
         func written(_ count: Int, for photo: URL) {
@@ -589,6 +593,9 @@ final class SidecarStore: Sendable {
 
     /// Whether `photo` has changes still to write.
     func isPending(_ photo: URL) -> Bool { !queue.patches(for: photo.labStandardized).isEmpty }
+
+    /// Changes with each change queued for `photo`: the same before and after a read, it's still what was read.
+    func stamp(of photo: URL) -> Int { queue.stamp(of: photo.labStandardized) }
 
     /// Queues `patch`; `flush` writes it.
     func enqueue(_ patch: SidecarPatch, for photo: URL) {

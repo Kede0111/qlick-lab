@@ -228,6 +228,12 @@ import SwiftUI
         if model.lab.store.isOpen, !model.lab.store.writeUnwritten() {
             questions.append((model.lab.unwrittenQuestion(button: "Quit Without Saving"), 1))
         }
+        if let work = model.backgroundWork, work.total > 1 {
+            questions.append((AppAlert(
+                title: "Photographs are still being changed.",
+                detail: "Quitting leaves the others as they are.",
+                buttons: [.init(title: "Continue", role: .cancel), .init(title: "Quit")]), 1))
+        }
         if model.exporting {
             questions.append((AppAlert(
                 title: "An export is still in progress.",

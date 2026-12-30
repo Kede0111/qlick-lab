@@ -298,6 +298,8 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         hidesRawJPEGs = defaults.bool(forKey: Self.hidesRawJPEGsKey)
     }
 
+    /// Whether `photo`'s sidecar has been read: until then its summary says nothing of it.
+    func knows(_ photo: URL) -> Bool { summaries[photo] != nil }
     func summary(for photo: URL) -> LibrarySummary { summaries[photo] ?? LibrarySummary() }
 
     /// The photographs, each followed by its duplicates.
@@ -334,6 +336,9 @@ struct LibraryFilter: Codable, Equatable, Sendable {
         if updated != summaries { summaries = updated }
         if looks != before { looksChanged?() }
     }
+
+    /// The sidecars of photographs it hadn't read yet; what it learnt meanwhile stays.
+    func learn(_ reads: [URL: [LibraryItemRead]]) { update(reads.filter { !knows($0.key) }) }
 
     /// `reload` for several photographs, with one change at the end: a preset on thousands of frames
     /// doesn't recount the whole folder for each one.
@@ -659,6 +664,19 @@ struct LibraryFilter: Codable, Equatable, Sendable {
     }
 
     /// Whether sidecars can be written beside `photo`.
+    /// `photo`'s sidecar, to change it. A share that doesn't answer at once is asked again after each of `delays`, which
+    /// the photographs of a batch share: one that's gone doesn't hold up each of them.
+    nonisolated static func readToChange(_ photo: URL, store: SidecarStore, delays: inout ArraySlice<Duration>) throws -> JSONValue? {
+        while true {
+            do {
+                if Darwin.access(photo.deletingLastPathComponent().path, W_OK) != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EACCES) }
+                return try store.readPending(photo: photo)
+            } catch where FileLimit.isTransient(error) {
+                guard let delay = delays.popFirst() else { throw error }
+                Thread.sleep(forTimeInterval: Double(delay.components.seconds) + Double(delay.components.attoseconds) / 1e18)
+            }
+        }
+    }
     nonisolated static func canWrite(beside photo: URL) -> Bool { canWrite(in: photo.deletingLastPathComponent()) }
     nonisolated static func canWrite(in folder: URL) -> Bool { Darwin.access(folder.path, W_OK) == 0 }
 

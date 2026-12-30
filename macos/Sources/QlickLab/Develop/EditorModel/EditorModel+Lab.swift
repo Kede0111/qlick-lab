@@ -157,12 +157,8 @@ extension EditorModel {
     /// (`LabExposure.auto`): the recipe's look on photographs taken in any light.
     func labApply(_ preset: PresetFile, to items: [URL], adapting: Bool = false) {
         guard canChangePresets, canChangeOthers, !items.isEmpty, let engine else { return }
-        // A new recipe replaces the one still being applied: it stops after its batch, and this one starts.
-        applyTask?.cancel()
-        let previous = applyTask
-        applyTask = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
             do {
                 let recipe = try await self.recipeChange(preset, with: engine)
@@ -205,7 +201,7 @@ extension EditorModel {
     func labApplyFilm(_ film: String, to items: [URL]) {
         guard canChangeOthers, !items.isEmpty, films.contains(where: { $0.id == film }) else { return }
         let name = films.first { $0.id == film }?.name ?? film
-        Task { [weak self] in
+        inTurn { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
             // As choosing it from the menu: a slide is scanned, and a film brings its own paper.
@@ -239,11 +235,8 @@ extension EditorModel {
             setParams(settings)
             return
         }
-        applyTask?.cancel()
-        let previous = applyTask
-        applyTask = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
@@ -275,6 +268,25 @@ extension EditorModel {
         count == 0 ? nil : count == 1 ? "1 lab scan left as it is" : "\(count) lab scans left as they are"
     }
 
+    /// Changes several photographs once everything asked for before is done. One asked for never ends another half way,
+    /// nor changes the same photographs at the same time; Stop alone does, for all of them.
+    func inTurn(_ work: @escaping @MainActor () async -> Void) {
+        let previous = applyTask
+        applyTask = Task {
+            await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
+            guard !Task.isCancelled else { return }
+            await work()
+        }
+    }
+
+    /// Learns the marks and edits of those of `items` the library hasn't read yet (a large Box just opened, a share):
+    /// until then a lab's scan can't be told from another photograph.
+    func learn(_ items: [URL]) async {
+        let unread = Array(Set(items.filter { $0 != sourceItem && !library.knows($0) }.map(\.photoFile)))
+        guard !unread.isEmpty, let store = library.store else { return }
+        library.learn(await PhotoLibrary.read(unread, store: store))
+    }
+
     /// Stops the recipe being applied (and its balancing): what's done stays, and can be undone.
     func stopApplying() { applyTask?.cancel(); lab.proxyMaker.stopBalancing() }
 
@@ -286,14 +298,14 @@ extension EditorModel {
         let raws = items.filter { Self.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
         var done = 0, changes: SidecarChanges = [:]
         for start in stride(from: 0, to: raws.count, by: 8) {
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled, undo?.undone != true else { break }
             let offset = done, total = raws.count
             var batch = Array(raws[start..<min(start + 8, raws.count)])
             done += batch.count
             if onlyPending { batch = batch.filter { autoBalancePending.contains($0.photoFile) } }
             guard !batch.isEmpty else { continue }
             let balances = await autoBalances(batch) { [weak self] index in self?.backgroundWork = ("Balancing", offset + index, total) }
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled, undo?.undone != true else { break }
             let written = await writeBalances(balances, to: batch, onlyPending: onlyPending)
             changes.follow(written)
             undo?.changes.follow(written)
@@ -380,11 +392,8 @@ extension EditorModel {
         guard canChangeOthers else { return }
         // Each RAW waits for its own balance from now on: the batch's, or Develop's if it's opened first.
         if whiteBalance { autoBalancePending.formUnion(raws.map(\.photoFile)) }
-        let previous = applyTask
-        applyTask = Task { [weak self] in
-            // After what's being applied (a recipe, an earlier Auto), which Stop ends too.
-            await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
-            guard let self, !Task.isCancelled else { return }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
@@ -416,7 +425,7 @@ extension EditorModel {
 
     /// An import's photographs, given their recipe at once, get their own Auto white balance afterwards,
     /// in the background: from each one's proxy as soon as it's made (no RAW read again), or, without proxies made
-    /// ahead, a few at a time. A recipe applied meanwhile, or Stop, ends it.
+    /// ahead, a few at a time. Stop ends it.
     func labBalanceImported(_ photos: [URL]) {
         let raws = photos.filter { Self.rawExtensions.contains($0.photoFile.pathExtension.lowercased()) }
         guard !raws.isEmpty else { return }
@@ -426,12 +435,18 @@ extension EditorModel {
         }
         let onScreen = thumbnailsOnScreen
         let ordered = raws.filter { onScreen.contains($0) } + raws.filter { !onScreen.contains($0) }
-        let previous = applyTask
-        applyTask = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
+        balanceInTurn(ordered[...])
+    }
+
+    /// A few of `photos` balanced, then the rest after whatever was asked for meanwhile: a long import never keeps
+    /// what's applied by hand waiting.
+    private func balanceInTurn(_ photos: ArraySlice<URL>) {
+        guard !photos.isEmpty else { return }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
-            await self.balanceInBatches(ordered)
+            await self.balanceInBatches(Array(photos.prefix(24)))
+            if !Task.isCancelled { self.balanceInTurn(photos.dropFirst(24)) }
         }
     }
 
@@ -471,12 +486,14 @@ extension EditorModel {
     /// in the sidecars, for one undo; registers none itself. Stops between batches
     /// when cancelled. The open photograph changes as `changeEdits` changes it, and so does one opened while the
     /// batches run: its sidecar isn't changed under it, where the lab would show and keep the edits it opened with.
+    /// While it's being cropped, it comes last, once that's done. One whose sidecar can't be read or written is told of
+    /// (`sidecarFailed`), never passed over in silence.
     /// A lab's scan stays one whatever `transform` does, unless what's changed is just that (`declaring`): one that's
     /// that already is then left alone, and one that's none again, with nothing else of its own, has no edits.
     func changeEditsInBatches(_ items: [URL], title: String?, declaring: Bool = false,
                               each change: @escaping (URL, EditState) -> EditState?) async -> SidecarChanges {
         let transform = declaring ? change : { item, base in change(item, base)?.keepingScan(of: base) }
-        guard canChangeOthers, sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
+        guard hasCatalog, !closing, sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             if let open = sourceItem, items.contains(open), let next = transform(open, state) { apply(next, action: title ?? "Change Edits", declaring: declaring) }
             return [:]
         }
@@ -527,32 +544,38 @@ extension EditorModel {
                 current[photo] = .some(written)
                 return try written.map { try PhotoSidecar(raw: $0).items(of: photo) } ?? [LibraryItemRead(item: photo)]
             } catch {
+                sidecarFailed(photo, error.localizedDescription)
                 return nil
             }
         }
-        let open = sourceItem.flatMap { items.contains($0) && changeOpen($0) ? $0 : nil }
-        let others = items.filter { $0 != open }
+        let cropped = cropping ? sourceItem.flatMap { items.contains($0) ? $0 : nil } : nil
+        let open = cropped == nil ? sourceItem.flatMap { items.contains($0) && changeOpen($0) ? $0 : nil } : nil
+        let others = items.filter { $0 != open && $0 != cropped } + (cropped.map { [$0] } ?? [])
         for start in stride(from: 0, to: others.count, by: 64) {
             if Task.isCancelled { break }
             if let title { backgroundWork = (title, start, others.count) }
             let batch = Array(others[start..<min(start + 64, others.count)])
-            let read = await Task.detached(priority: .userInitiated) { () -> [(item: URL, raw: JSONValue?)?] in
-                var writable: [URL: Bool] = [:]
-                return batch.map { item in
-                    let folder = item.photoFile.deletingLastPathComponent()
-                    let canWrite = writable[folder] ?? PhotoLibrary.canWrite(in: folder)
-                    writable[folder] = canWrite
-                    guard canWrite else { return nil }
-                    // No sidecar yet is nil here, and fine; only one that can't be read is left out.
-                    do { return (item, try sidecars.readPending(photo: item.photoFile)) } catch { return nil }
+            let read = await Task.detached(priority: .userInitiated) {
+                var delays = SidecarStore.retryDelays[...]
+                return batch.map { item -> (item: URL, stamp: Int, raw: Result<JSONValue?, Error>) in
+                    // No sidecar yet is nil here, and fine.
+                    let stamp = sidecars.stamp(of: item.photoFile)
+                    return (item, stamp, Result { try PhotoLibrary.readToChange(item.photoFile, store: sidecars, delays: &delays) })
                 }
             }.value
             var reads: [URL: [LibraryItemRead]] = [:]
-            for entry in read {
-                guard let (item, read) = entry else { continue }
+            for (item, stamp, raw) in read {
+                while cropping, item == sourceItem, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(150)) }
                 // Opened in Develop since its sidecar was read.
                 if item == sourceItem, changeOpen(item) { continue }
-                if let now = changeOther(item, read) { reads[item.photoFile] = now }
+                do {
+                    // Changed since it was read (opened and edited meanwhile): read again, or that would be lost.
+                    let now = current[item.photoFile] == nil && sidecars.stamp(of: item.photoFile) != stamp
+                        ? try sidecars.readPending(photo: item.photoFile) : try raw.get()
+                    if let items = changeOther(item, now) { reads[item.photoFile] = items }
+                } catch {
+                    sidecarFailed(item.photoFile, error.localizedDescription)
+                }
             }
             library.update(reads)
             writeSidecars()

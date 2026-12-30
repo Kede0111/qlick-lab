@@ -31,6 +31,12 @@
   as it is. In the crop tool (F), with a margin to set; Develop › Crop to Film Edges for the photographs chosen; Film Edges in
   Apply for a whole roll; and / on the Frontier's keypad. For lab scans alone. Turned off, at any time, the crop there was before
   comes back. An angle or a ratio already chosen stays, and straightening then never brings the borders back.
+  Some scanners' masks are open in the middle of a side and let their light over the photograph there: the crop goes past it.
+  Applied again to photographs already cut, it finds their edges again, but for those cropped by hand since.
+- **Every photograph chosen is changed**, however many they are. A recipe, Apply, Treat As or Film Edges asked for while
+  another is still under way waits for its turn instead of ending it half way; Stop alone ends them. They go on while a photograph
+  is being cropped, which gets its own once that's done. Photographs not read yet, in a large Box just opened or on a
+  network share, are read first, and a share slow to answer is asked again. Quitting meanwhile asks first.
 - The Frontier's keys on screen lie as on its board, with its colours, and density's row has −3D, N and +3D.
   Settings › Frontier has the classic black and white keys too.
 - **Apply, one window for everything applied to several photographs**: right-click them in the contact sheet, the

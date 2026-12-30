@@ -48,6 +48,17 @@ const WORN: f64 = 3.0;
 const GLOW: f64 = 6.0;
 /// How far past its edge a notch of the mask lets light onto the film, in pixels.
 const LEAK: usize = 32;
+/// The opening some masks have in the middle of a frame's short side, which lets the scanner's light over the photograph: the share
+/// of the side its end is straight over, and how far past the mask's line it goes at most (pixels).
+const OPENING: std::ops::Range<f64> = 0.41..0.6;
+const PAST: usize = 28;
+/// That light is at least this bright, falls by this much where it ends, and does so in this share of the rows,
+/// less those where it rises: what's in the photograph does both.
+const SPILL: f32 = 90.0;
+const FALL: f32 = 14.0;
+const SPILT: f64 = 0.5;
+/// Brighter than this on both sides, a row says nothing of where the light ends.
+const WHITE: f32 = 243.0;
 /// How much flare can lift the film's black along a side.
 const FLARE: f32 = 25.0;
 /// Film brighter than this isn't unexposed.
@@ -118,6 +129,8 @@ struct Strip {
     depth: usize,
     /// The brightest channel, averaged along the side.
     peak: Vec<f32>,
+    /// The darkest one: the light over a blue sky still shows in it.
+    dull: Vec<f32>,
     /// How deep the scanner's light and its glow come, per row; 0 without any.
     light: Vec<usize>,
     /// Where the scanner's light first changes, however little: a pale sky begins there.
@@ -189,7 +202,7 @@ impl Strip {
                 .collect(),
             _ => vec![0; along],
         };
-        Strip { along, depth, peak, light, step, black: vec![0.0; along], film: vec![0.0; along] }
+        Strip { along, depth, peak, dull, light, step, black: vec![0.0; along], film: vec![0.0; along] }
     }
 
     /// Reads the film's black row by row, `mid` being the whole picture's and `spread` its grain: flare from a bright
@@ -226,9 +239,40 @@ impl Strip {
         end..self.along - end
     }
 
-    /// The line where the scanner's mask ends, if its light shows along this side.
-    fn mask(&self) -> Option<Edge> {
-        self.ending(&self.light, WORN).or_else(|| self.ending(&self.step, WORN + GLOW))
+    /// The line where the scanner's mask ends, if its light shows along this side, one of the `short` ones or not.
+    fn mask(&self, short: bool) -> Option<Edge> {
+        let mut line = self.ending(&self.light, WORN).or_else(|| self.ending(&self.step, WORN + GLOW))?;
+        if short {
+            line.depth = line.depth.max(self.spill(&line).unwrap_or(0.0));
+        }
+        Some(line)
+    }
+
+    /// How far in the scanner's light spills past its mask's `line`, through an opening in the middle of the side: the
+    /// deepest line there along which the picture darkens in most rows, all lit up to it.
+    fn spill(&self, line: &Edge) -> Option<f64> {
+        let rows = (self.along as f64 * OPENING.start) as usize..(self.along as f64 * OPENING.end) as usize;
+        let from = line.depth.max(3.0) as usize;
+        let to = (from + PAST).min(self.depth.saturating_sub(4));
+        // How far the picture falls from `a` to `b`, in the channel that shows it best.
+        let fall = |s: usize, a: usize, b: usize| {
+            let drop = |plane: &[f32]| plane[s * self.depth + a] - plane[s * self.depth + b];
+            drop(&self.peak).max(drop(&self.dull))
+        };
+        let end = (from..to).rev().find(|&d| {
+            let (mut telling, mut falling) = (0usize, 0i32);
+            for s in rows.clone() {
+                if self.dull[s * self.depth + d - 2] > WHITE && self.dull[s * self.depth + d + 3] > WHITE {
+                    continue;
+                }
+                telling += 1;
+                let lit = (2..d - 1).all(|d| self.at(s, d) >= SPILL);
+                falling += i32::from(lit && (d - 1..=d + 1).any(|d| fall(s, d - 1, d + 2) >= FALL));
+                falling -= i32::from((d - 1..=d + 1).any(|d| fall(s, d + 2, d - 1) >= FALL));
+            }
+            telling * 3 >= rows.len() && f64::from(falling) >= SPILT * telling as f64
+        })?;
+        Some(end as f64 + 2.0)
     }
 
     /// The line most rows of the light end on, `past` further in.
@@ -399,7 +443,7 @@ pub fn find(rgb: &[u8], width: usize, height: usize, margin: f64) -> Option<Fram
         return None;
     }
     let mut strips: Vec<Strip> = (0..4).map(|side| Strip::read(rgb, width, height, side)).collect();
-    let masks: Vec<Option<Edge>> = strips.iter().map(Strip::mask).collect();
+    let masks: Vec<Option<Edge>> = strips.iter().map(|strip| strip.mask(strip.along == width.min(height))).collect();
     let black = strips.iter().filter_map(Strip::black).min_by(|a, b| a.1.total_cmp(&b.1));
     let gates: Vec<(Option<Edge>, bool)> = match black {
         Some((mid, high)) => {
@@ -622,6 +666,29 @@ mod tests {
         let frame = find(&scan(20.0, [0.0; 4], 0.0, |x, y| 0.2 + 0.5 * x * y), W, H, 0.0).unwrap();
         assert!(frame.sides.iter().all(|s| s.kind == Kind::Mask));
         near(&frame, [20.0 + WORN; 4], 3.0);
+    }
+
+    /// The mask opens in the middle of the right side, and its light goes further in there: the cut is past it, dark
+    /// photograph or striped one. Stripes alone, without that light, move nothing.
+    #[test]
+    fn the_light_through_a_masks_opening_is_cut() {
+        for scene in [|_: f64, _: f64| 0.2, |x: f64, y: f64| 0.1 + 0.3 * f64::from((y * 60.0) as u32 % 2) + 0.2 * x] {
+            let mut picture = scan(6.0, [0.0; 4], 0.0, scene);
+            let bare = find(&picture, W, H, 0.0).unwrap();
+            assert!((1.0 - bare.x - bare.width) * (W as f64) < 12.0, "{bare:?}");
+            for y in H * 3 / 10..H * 7 / 10 {
+                for x in W - 24..W - 6 {
+                    let at = (y * W + x) * 3;
+                    for (value, light) in picture[at..at + 3].iter_mut().zip([150, 130, 80]) {
+                        *value = value.saturating_add(light);
+                    }
+                }
+            }
+            let frame = find(&picture, W, H, 0.0).unwrap();
+            let right = (1.0 - frame.x - frame.width) * W as f64;
+            assert!((24.0..30.0).contains(&right), "{right}");
+            assert_eq!((frame.x, frame.y), (bare.x, bare.y));
+        }
     }
 
     #[test]

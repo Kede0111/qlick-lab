@@ -93,6 +93,19 @@ extension EditorModel {
     /// Opens Apply on `items`.
     func chooseApplying(to items: [URL], edits: BatchEdits = BatchEdits()) {
         guard canChangeEdits, !items.isEmpty else { return NSSound.beep() }
+        // Which are a lab's scans decides what it offers.
+        guard items.allSatisfy({ $0 == sourceItem || library.knows($0) }) else {
+            Task { [weak self] in
+                await self?.learn(items)
+                self?.showApplying(to: items, edits: edits)
+            }
+            return
+        }
+        showApplying(to: items, edits: edits)
+    }
+
+    private func showApplying(to items: [URL], edits: BatchEdits) {
+        guard canChangeEdits, lab.applying == nil else { return }
         let scans = Set(items.filter { onlyScans([$0]) })
         lab.applying = ApplyTargets(all: items, film: items.filter { !scans.contains($0) }, scans: items.filter(scans.contains), edits: edits)
     }
@@ -158,18 +171,15 @@ extension EditorModel {
     /// photographs; what's done stays.
     func labApply(_ edits: BatchEdits, to items: [URL]) {
         guard canChangeOthers, !items.isEmpty, !edits.isEmpty, engine != nil else { return }
-        applyTask?.cancel()
-        let previous = applyTask
         let raws = edits.balance == .auto ? items.filter(Self.isRaw) : []
-        applyTask = Task { [weak self] in
-            await previous?.value
-            guard let self, !Task.isCancelled else { return }
+        inTurn { [weak self] in
+            guard let self else { return }
             defer { self.backgroundWork = nil }
             self.autoBalancePending.formUnion(raws.map(\.photoFile))
             defer { self.autoBalancePending.subtract(raws.map(\.photoFile)) }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var changes: SidecarChanges = [:], changed: Set<URL> = [], developed: [URL] = [], read: [URL] = []
+            var changes: SidecarChanges = [:], changed: Set<URL> = [], developed: [URL] = [], read: [URL] = [], unread = 0
             do {
                 let change = try await self.batchChange(edits)
                 guard !Task.isCancelled else { return }
@@ -187,15 +197,16 @@ extension EditorModel {
                     changed.formUnion(items.filter { balanced.keys.contains($0.photoFile) })
                 }
                 if !read.isEmpty, !Task.isCancelled {
-                    let (written, found) = await self.readPictures(edits, read)
-                    changes.follow(written)
-                    changed.formUnion(found)
+                    let pictures = await self.readPictures(edits, read)
+                    changes.follow(pictures.changes)
+                    changed.formUnion(pictures.written)
+                    unread = pictures.unread
                 }
             } catch {
                 self.report(error)
             }
             self.registerSidecarUndo(changes, action: "Apply")
-            self.libraryNote = LibraryNote(text: "Applied", detail: nil, count: changed.count, serial: (self.libraryNote?.serial ?? 0) + 1)
+            self.libraryNote = LibraryNote(text: "Applied", detail: unread == 0 ? nil : "\(unread) couldn’t be read", count: changed.count, serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
             let stale = self.lab.previewBuilder.automatic ? items.filter(self.lab.previewBuilder.needs) : []
@@ -204,19 +215,19 @@ extension EditorModel {
     }
 
     /// The black and white points `edits` asks for, read by `helper` on `scan`.
-    func scanPoints(_ edits: BatchEdits, of scan: URL, generation: Double, helper: EngineClient) async -> [(String, JSONValue)] {
+    func scanPoints(_ edits: BatchEdits, of scan: URL, generation: Double, helper: EngineClient) async throws -> [(String, JSONValue)] {
         let command: [String: JSONValue] = ["command": EngineCommand.scanPoints.json, "input": .string(scan.photoFile.path),
                                             "source_generation": .number(generation), "params": labEdits(for: scan).state.params]
-        guard let (_, result) = try? await helper.request(command) else { return [] }
+        let (_, result) = try await helper.request(command)
         return edits.points(black: result["black"], white: result["white"])
     }
 
-    /// What `edits` asks to read on `item`, by `helper`, as a change to its edits; nil when there's nothing. The points and the
-    /// film's edges are for a lab's scan alone.
-    func reading(_ edits: BatchEdits, of item: URL, scan: Bool, generation: Double, helper: EngineClient) async -> ((EditState) -> EditState)? {
-        let points = edits.points && scan ? await scanPoints(edits, of: item, generation: generation, helper: helper) : []
+    /// What `edits` asks to read on `item`, by `helper`, as a change to its edits; nil when there's nothing, an error
+    /// when it can't be read. The points and the film's edges are for a lab's scan alone.
+    func reading(_ edits: BatchEdits, of item: URL, scan: Bool, generation: Double, helper: EngineClient) async throws -> ((EditState) -> EditState)? {
+        let points = edits.points && scan ? try await scanPoints(edits, of: item, generation: generation, helper: helper) : []
         // The film's own edges are no horizon: a scan is levelled by what lies inside them.
-        let frame = scan && (edits.filmEdges || edits.straighten) ? try? await FilmEdges.find(in: item.photoFile, engine: helper) : nil
+        let frame = scan && (edits.filmEdges || edits.straighten) ? try await FilmEdges.find(in: item.photoFile, engine: helper) : nil
         let level = edits.straighten ? await level(of: item, scan: scan, within: frame?.rect, helper: helper) : nil
         let cut = edits.filmEdges ? frame : nil
         guard !points.isEmpty || cut != nil || level != nil else { return nil }
@@ -224,8 +235,8 @@ extension EditorModel {
         return { base in
             var next = base
             for (path, value) in points { next.params[path] = value }
-            // One cut to its edges already stays, as one cropped by hand that shows no border.
-            if let cut, next.crop.film == nil, !next.crop.isInside(cut) { next.crop = next.crop.filmed(cut, margin: margin) }
+            // One cropped by hand that shows no border stays.
+            if let cut { next.crop = next.crop.film != nil ? next.crop.refilmed(cut) : next.crop.isInside(cut) ? next.crop : next.crop.filmed(cut, margin: margin) }
             if let level { next.crop = next.crop.straightened(to: level.angle, size: level.size) }
             return next
         }
@@ -246,32 +257,46 @@ extension EditorModel {
         return (angle, size)
     }
 
-    /// What's read on each picture, by a helper of its own, and written a few at a time.
-    /// What was changed in the sidecars, and the pictures given theirs.
-    private func readPictures(_ edits: BatchEdits, _ items: [URL]) async -> (SidecarChanges, Set<URL>) {
-        guard !items.isEmpty, let paths = labEnginePaths, let helper = try? EngineClient(paths: paths, quality: .utility) else { return ([:], []) }
-        helper.label = "points"
-        defer { Task.detached(priority: .utility) { helper.stop() } }
-        var changes: SidecarChanges = [:], written: Set<URL> = []
-        for start in stride(from: 0, to: items.count, by: 4) {
+    /// What's read on each picture, by a helper of its own, and written a few at a time, the one being cropped last.
+    /// What was changed in the sidecars, the pictures given theirs, and how many couldn't be read, tried twice.
+    private func readPictures(_ edits: BatchEdits, _ items: [URL]) async -> (changes: SidecarChanges, written: Set<URL>, unread: Int) {
+        guard !items.isEmpty else { return ([:], [], 0) }
+        guard let paths = labEnginePaths else { return ([:], [], items.count) }
+        var helper: EngineClient?
+        func stop() { if let gone = helper { helper = nil; Task.detached(priority: .utility) { gone.stop() } } }
+        defer { stop() }
+        var changes: SidecarChanges = [:], written: Set<URL> = [], unread = 0, done = 0
+        var left = items[...]
+        while !left.isEmpty, !Task.isCancelled {
+            if cropping, left.count > 4, let open = sourceItem, let index = left.prefix(4).firstIndex(of: open) { left.append(left.remove(at: index)) }
+            let batch = Array(left.prefix(4))
+            left = left.dropFirst(4)
             var found: [URL: (EditState) -> EditState] = [:]
-            let batch = Array(items[start..<min(start + 4, items.count)])
-            for (index, item) in batch.enumerated() {
-                if Task.isCancelled { break }
-                backgroundWork = ("Reading the photographs", start + index, items.count)
-                found[item] = await reading(edits, of: item, scan: onlyScans([item]), generation: Double(start + index + 1), helper: helper)
+            for item in batch where !Task.isCancelled {
+                backgroundWork = ("Reading the photographs", done, items.count)
+                done += 1
+                for last in [false, true] {
+                    do {
+                        if helper == nil { helper = try EngineClient(paths: paths, quality: .utility); helper?.label = "points" }
+                        guard let helper else { break }
+                        found[item] = try await reading(edits, of: item, scan: labEdits(for: item).state.isScan, generation: Double(done), helper: helper)
+                        break
+                    } catch {
+                        // Once more, by a fresh helper: this one may be gone.
+                        stop()
+                        if last { unread += 1; FileHandle.standardError.write(Data("apply \(item.lastPathComponent): \(error.localizedDescription)\n".utf8)) }
+                    }
+                }
             }
-            if !found.isEmpty {
-                let readings = found
-                changes.follow(await changeEditsInBatches(batch.filter { readings[$0] != nil }, title: nil) { item, base in
-                    guard let next = readings[item]?(base) else { return nil }
-                    written.insert(item)
-                    return next
-                })
-            }
-            if Task.isCancelled { break }
+            guard !found.isEmpty else { continue }
+            let readings = found
+            changes.follow(await changeEditsInBatches(batch.filter { readings[$0] != nil }, title: nil) { item, base in
+                guard let next = readings[item]?(base) else { return nil }
+                written.insert(item)
+                return next
+            })
         }
-        return (changes, written)
+        return (changes, written, unread)
     }
 }
 
@@ -285,7 +310,7 @@ extension LabDeveloper {
         var state = change(own, EditorModel.isRaw(item)) ?? own
         if edits.reads(scan: state.isScan) {
             // A generation of its own, so the helper doesn't mistake its source for the one it develops.
-            if let reading = await model.reading(edits, of: item, scan: state.isScan, generation: Double(UInt32.random(in: 1_000_000...UInt32.max)), helper: engine) { state = reading(state) }
+            if let reading = try? await model.reading(edits, of: item, scan: state.isScan, generation: Double(UInt32.random(in: 1_000_000...UInt32.max)), helper: engine) { state = reading(state) }
         }
         if !state.isScan, edits.balance == .auto, let balance = await model.autoBalances([item], helper: engine)[item.photoFile] {
             state.setBalance(balance)

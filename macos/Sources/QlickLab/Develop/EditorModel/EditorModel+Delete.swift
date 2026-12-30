@@ -214,7 +214,8 @@ extension EditorModel {
         guard growing || !files.isEmpty else { return nil }
         let step = SidecarUndo(files)
         undoManager?.registerUndo(withTarget: libraryUndo) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restoreSidecars(step.changes, action: action) }
+            // What still joins it (a recipe balancing) would write over what's put back.
+            MainActor.assumeIsolated { step.undone = true; self?.restoreSidecars(step.changes, action: action) }
         }
         undoManager?.setActionName(action)
         return step
@@ -225,8 +226,6 @@ extension EditorModel {
     /// shows its edits as restored; a duplicate that's gone gives way to its photograph.
     func restoreSidecars(_ files: SidecarChanges, action: String) {
         guard let sidecars, !closing else { return }
-        // A recipe still balancing would write over what's put back.
-        applyTask?.cancel()
         // The open photograph's last edits are in its sidecar first: they're not what's undone.
         flushSidecar()
         let table = sidecarLookup.flatMap { try? SidecarDefaults.load(version: SidecarDefaults.latest, data: $0.data) }
