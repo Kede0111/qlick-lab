@@ -301,6 +301,8 @@ extension EditorModel {
             let thumbnail = await Task.detached(priority: .userInitiated) { Self.thumbnail(url) }.value
             if let (thumbnail, size) = thumbnail { self?.showPlaceholder(thumbnail, size: size, generation: generation) }
         }
+        applyHold = nil
+        applyToOpened(holding: true)
         changed(invalidateCache: session == nil)
         prepareAhead()
     }

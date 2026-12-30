@@ -175,48 +175,48 @@ extension EditorModel {
         guard canChangeOthers, !items.isEmpty, !edits.isEmpty, engine != nil else { return }
         let raws = edits.balance == .auto ? items.filter(Self.isRaw) : []
         showWork("Applying", items.count)
+        let run = ApplyRun(turn: applyCount + 1, edits: edits, items: items)
+        applyRuns.append(run)
         inTurn { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
-            self.autoBalancePending.formUnion(raws.map(\.photoFile))
+            self.autoBalancePending.formUnion(raws.filter(run.left.contains).map(\.photoFile))
             defer { self.autoBalancePending.subtract(raws.map(\.photoFile)) }
             let onScreen = self.thumbnailsOnScreen
             let ordered = items.filter { onScreen.contains($0) } + items.filter { !onScreen.contains($0) }
-            var changes: SidecarChanges = [:], changed: Set<URL> = [], developed: [URL] = [], read: [URL] = [], unread = 0
+            // Those done ahead of the others (`applyToOpened`) are left to it.
+            let mine = run.isWaiting
+            var developed: [URL] = [], read: [URL] = []
             do {
-                let change = try await self.batchChange(edits)
+                let change = try await run.change(in: self)
                 guard !Task.isCancelled else { return }
-                changes = await self.changeEditsInBatches(ordered, title: "Applying") { item, base in
+                run.changes.follow(await self.changeEditsInBatches(ordered.filter(mine), title: "Applying") { item, base in
+                    guard mine(item) else { return nil }
                     if !base.isScan { developed.append(item) }
                     if edits.reads(scan: base.isScan) { read.append(item) }
-                    guard let next = change(base, Self.isRaw(item)) else { return nil }
-                    if next != base { changed.insert(item) }
-                    // Nothing but what's read on its picture, next: its sidecar isn't written twice.
-                    else if !edits.film, edits.pasted == nil { return nil }
-                    return next
-                }
-                if let preset = edits.recipe { for item in developed { changes.note(item.photoFile, self.notePresetApplied(preset.url, to: item)) } }
+                    return self.applying(run, change, to: item, base)
+                })
+                if let preset = edits.recipe { for item in developed { run.changes.note(item.photoFile, self.notePresetApplied(preset.url, to: item)) } }
                 if !raws.isEmpty, !Task.isCancelled {
                     let balanced = await self.balanceInBatches(ordered, onlyPending: true)
-                    changes.follow(balanced)
-                    changed.formUnion(items.filter { balanced.keys.contains($0.photoFile) })
+                    run.changes.follow(balanced)
+                    run.changed.formUnion(items.filter { balanced.keys.contains($0.photoFile) })
                 }
-                if !read.isEmpty, !Task.isCancelled {
-                    let pictures = await self.readPictures(edits, read)
-                    changes.follow(pictures.changes)
-                    changed.formUnion(pictures.written)
-                    unread = pictures.unread
-                }
+                let reads = Set(read)
+                for item in items where !reads.contains(item) && mine(item) { run.left.remove(item) }
+                if !read.isEmpty, !Task.isCancelled { await self.readPictures(run, read) }
             } catch {
                 self.report(error)
             }
-            self.registerSidecarUndo(changes, action: "Apply")
-            self.libraryNote = LibraryNote(text: "Applied", detail: unread == 0 ? nil : "\(unread) couldn’t be read", count: changed.count, serial: (self.libraryNote?.serial ?? 0) + 1)
+            for task in run.ahead.values { await task.value }
+            self.registerSidecarUndo(run.changes, action: "Apply")
+            self.libraryNote = LibraryNote(text: "Applied", detail: run.unread == 0 ? nil : "\(run.unread) couldn’t be read", count: run.changed.count, serial: (self.libraryNote?.serial ?? 0) + 1)
             guard !Task.isCancelled else { return }
             self.backgroundWork = nil
             let stale = self.lab.previewBuilder.automatic ? items.filter(self.lab.previewBuilder.needs) : []
             if !stale.isEmpty { self.lab.previewBuilder.build(stale) }
         }
+        applyToOpened(holding: false)
     }
 
     /// The black and white points `edits` asks for, read by `helper` on `scan`.
@@ -272,46 +272,46 @@ extension EditorModel {
         return (angle, size)
     }
 
-    /// What's read on each picture, by a helper of its own, and written a few at a time, the one being cropped last.
-    /// What was changed in the sidecars, the pictures given theirs, and how many couldn't be read, tried twice.
-    private func readPictures(_ edits: BatchEdits, _ items: [URL]) async -> (changes: SidecarChanges, written: Set<URL>, unread: Int) {
-        guard !items.isEmpty else { return ([:], [], 0) }
-        guard let paths = labEnginePaths else { return ([:], [], items.count) }
+    /// What's read on each picture `run` isn't done with, by a helper of its own, and written a few at a time. One that can't
+    /// be read is tried twice.
+    private func readPictures(_ run: ApplyRun, _ items: [URL]) async {
+        guard let paths = labEnginePaths else { run.unread += items.count; return }
         var helper: EngineClient?
         func stop() { if let gone = helper { helper = nil; Task.detached(priority: .utility) { gone.stop() } } }
         defer { stop(); Task.detached(priority: .utility) { ScanReadings.shared.save() } }
-        var changes: SidecarChanges = [:], written: Set<URL> = [], unread = 0, done = 0
+        var done = 0
         var left = items[...]
         while !left.isEmpty, !Task.isCancelled {
-            if cropping, left.count > 4, let open = sourceItem, let index = left.prefix(4).firstIndex(of: open) { left.append(left.remove(at: index)) }
             let batch = Array(left.prefix(4))
             left = left.dropFirst(4)
             defer { done += batch.count }
             var found: [URL: (EditState) -> EditState] = [:]
-            for (index, item) in batch.enumerated() where !Task.isCancelled && !resetSince(item) {
+            for (index, item) in batch.enumerated() where !Task.isCancelled && run.isWaiting(item) && !resetSince(item) {
                 backgroundWork = ("Reading the photographs", done + index, items.count)
                 for last in [false, true] {
                     do {
                         if helper == nil { helper = try EngineClient(paths: paths, quality: .utility); helper?.label = "points" }
                         guard let helper else { break }
-                        found[item] = try await reading(edits, of: item, scan: labEdits(for: item).state.isScan, generation: Double(done + index + 1), helper: helper)
+                        found[item] = try await reading(run.edits, of: item, scan: labEdits(for: item).state.isScan, generation: Double(done + index + 1), helper: helper)
                         break
                     } catch {
                         // Once more, by a fresh helper: this one may be gone.
                         stop()
-                        if last { unread += 1; FileHandle.standardError.write(Data("apply \(item.lastPathComponent): \(error.localizedDescription)\n".utf8)) }
+                        if last { run.unread += 1; FileHandle.standardError.write(Data("apply \(item.lastPathComponent): \(error.localizedDescription)\n".utf8)) }
                     }
                 }
             }
-            guard !found.isEmpty else { continue }
             let readings = found
-            changes.follow(await changeEditsInBatches(batch.filter { readings[$0] != nil }, title: nil) { item, base in
-                guard let next = readings[item]?(base) else { return nil }
-                written.insert(item)
-                return next
-            })
+            if !found.isEmpty {
+                run.changes.follow(await changeEditsInBatches(batch.filter { readings[$0] != nil }, title: nil) { item, base in
+                    // Done ahead of the others meanwhile.
+                    guard run.left.contains(item), let next = readings[item]?(base) else { return nil }
+                    run.changed.insert(item)
+                    return next
+                })
+            }
+            if !Task.isCancelled { for item in batch where run.ahead[item] == nil { run.left.remove(item) } }
         }
-        return (changes, written, unread)
     }
 }
 

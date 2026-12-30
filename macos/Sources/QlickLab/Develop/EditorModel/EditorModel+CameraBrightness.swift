@@ -308,7 +308,7 @@ extension EditorModel {
     /// A change under 0.05 EV keeps the values and only marks them current.
     func applyBrightnessMatch(_ ev: Double, limited: Bool, inputs: JSONValue) {
         guard matchInputs(state) == inputs, let next = Self.matching(state, ev: ev, limited: limited, inputs: inputs) else { return }
-        replaceState(next)
+        notByHand { replaceState(next) }
     }
 
     /// `state` with its match solved as `ev`, for `inputs`.

@@ -909,6 +909,15 @@ import UserNotifications
     /// Which of them is under way, and the last one asked for before each photograph was reset (`resetSince`).
     @ObservationIgnored var applyTurn: Int?
     @ObservationIgnored var resets: [URL: Int] = [:]
+    /// What was changed by hand on a photograph while they were on their way (`HandEdits`).
+    @ObservationIgnored var handEdits: [URL: HandEdits] = [:]
+    @ObservationIgnored var changingByHand = true
+    /// Each Apply not over yet, in the order they were asked for, and what the other changes are still to come to: `once`,
+    /// each photograph is done with at its first change.
+    @ObservationIgnored var applyRuns: [ApplyRun] = []
+    @ObservationIgnored var turnItems: [Int: (items: Set<URL>, once: Bool)] = [:]
+    /// The photograph just opened isn't developed yet: what Apply does to it comes first (`applyToOpened`).
+    @ObservationIgnored var applyHold: UUID?
     /// The scan for the next thumbnails to develop.
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
     @ObservationIgnored var thumbnailsPumpAgain = false

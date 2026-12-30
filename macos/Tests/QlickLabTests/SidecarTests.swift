@@ -615,6 +615,86 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertNil(model.applyTask)
     }
 
+    /// A photograph opened while Apply is still to come to it goes before the others, and is developed once it has it all.
+    /// What's changed by hand meanwhile stays; what's asked for after that changes it again.
+    func testAPhotographOpenedGoesFirst() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let first = try fixture(in: dir, "first.png"), others = try (0..<6).map { try fixture(in: dir, "\($0).png") }, last = try fixture(in: dir, "last.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(first)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        let all = [first] + others + [last]
+        func edits(_ contrast: Double) -> BatchEdits {
+            var edits = BatchEdits()
+            edits.scanPresets = [.scanColor: SectionPreset(name: "Mine", values: ["reprint.contrast": .number(contrast), "reprint.shadows": .number(contrast)])]
+            edits.straighten = true
+            return edits
+        }
+        func value(_ photo: URL, _ path: String) -> Double { model.labEdits(for: photo).state.params[path].double }
+        var goes = false
+        model.inTurn { while !goes, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) } }
+        // Treat As, then Apply, both behind something long: they reach it in that order.
+        model.declareScan(.color, of: all)
+        model.labApply(edits(12), to: all)
+        model.open(last)
+        XCTAssertNotNil(model.applyHold, "not developed before it has them")
+        goes = true
+        try await waitUntil { model.applyHold == nil }
+        XCTAssertTrue(model.isScan)
+        XCTAssertEqual(model.value("reprint.contrast").double, 12)
+        await model.applyTask?.value
+        for photo in all { XCTAssertEqual(value(photo, "reprint.contrast"), 12, photo.lastPathComponent) }
+
+        // Apply alone behind something long: the one opened doesn't wait for that.
+        goes = false
+        model.inTurn { while !goes, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) } }
+        model.labApply(edits(20), to: all)
+        model.open(first)
+        XCTAssertNotNil(model.applyHold)
+        try await waitUntil { model.applyHold == nil }
+        XCTAssertEqual(model.value("reprint.contrast").double, 20)
+        XCTAssertEqual(value(others[3], "reprint.contrast"), 12, "the others are still to come")
+        try await waitUntil { model.previewCurrent || model.error != nil }
+
+        // By hand before it's reached: kept, there and once it's left, and shown at once.
+        model.open(others[5])
+        model.set("reprint.contrast", .number(-7))
+        XCTAssertNil(model.applyHold)
+        model.open(others[4])
+        goes = true
+        await model.applyTask?.value
+        XCTAssertEqual(value(others[5], "reprint.contrast"), -7)
+        XCTAssertEqual(value(others[5], "reprint.shadows"), 20)
+        for photo in others.dropLast() + [first, last] { XCTAssertEqual(value(photo, "reprint.contrast"), 20, photo.lastPathComponent) }
+        XCTAssertTrue(model.applyRuns.isEmpty && model.handEdits.isEmpty && model.turnItems.isEmpty)
+
+        // Asked for since: it changes it.
+        model.labApply(edits(30), to: all)
+        await model.applyTask?.value
+        XCTAssertEqual(value(others[5], "reprint.contrast"), 30)
+        await store.flush()
+    }
+
+    /// What was changed by hand since something was asked for stays; put back as it was, it doesn't count.
+    func testWhatWasChangedByHandIsKept() {
+        var base = EditState()
+        base.params["reprint.contrast"] = .number(1); base.params["reprint.shadows"] = .number(1)
+        var hand = base, marks = HandEdits(), applied = base
+        hand.params["reprint.contrast"] = .number(5); hand.film = "mine"
+        marks.note(from: base, to: hand, turn: 3)
+        applied = hand
+        applied.params["reprint.contrast"] = .number(9); applied.params["reprint.shadows"] = .number(9); applied.film = "theirs"
+        let kept = marks.kept(from: hand, in: applied, since: 3)
+        XCTAssertEqual(kept.params["reprint.contrast"].double, 5); XCTAssertEqual(kept.params["reprint.shadows"].double, 9); XCTAssertEqual(kept.film, "mine")
+        XCTAssertEqual(marks.kept(from: hand, in: applied, since: 4), applied, "asked for after")
+        marks.note(from: hand, to: base, turn: 3)
+        XCTAssertEqual(marks.kept(from: base, in: applied, since: 3), applied, "undone")
+    }
+
     /// Reset while a change is still under way: that change leaves the photograph alone from then on. One asked for after
     /// the reset reaches it.
     func testAResetEndsWhatWasAskedForBefore() async throws {

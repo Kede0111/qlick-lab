@@ -173,7 +173,7 @@ extension EditorModel {
             note(1)
             return
         }
-        inTurn { [weak self] in
+        inTurn(photos, once: true) { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
             let onScreen = self.thumbnailsOnScreen, defaults = self.defaults

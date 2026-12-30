@@ -40,6 +40,8 @@
 - **Apply after Reset Edits** is nearly immediate on a lab's scans, on a network share too: what was read on each picture (its film's
   edges, its points, its lean) is kept, and a photograph that has nothing to change isn't written again. Its progress
   shows from the click.
+- **A photograph opened during Apply** goes before all the others, and is developed with what was chosen, not first without it.
+  What's changed by hand on it meanwhile stays.
 - The Frontier's keys on screen lie as on its board, with its colours, and density's row has −3D, N and +3D.
   Settings › Frontier has the classic black and white keys too.
 - **Apply, one window for everything applied to several photographs**: right-click them in the contact sheet, the

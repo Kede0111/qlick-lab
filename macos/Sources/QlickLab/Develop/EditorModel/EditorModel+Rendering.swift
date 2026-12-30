@@ -154,7 +154,7 @@ extension EditorModel {
         #if DEBUG
         willRender?()
         #endif
-        guard !rendering, !closing, let source, let engine else { return }
+        guard !rendering, !closing, applyHold == nil, let source, let engine else { return }
         let currentRevision = revision, snapshot = renderState, generation = sourceGeneration
         let frame = FrameID(revision: currentRevision, generation: generation)
         // A quick frame's settled render waits for a solve that started after

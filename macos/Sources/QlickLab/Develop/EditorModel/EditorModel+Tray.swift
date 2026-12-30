@@ -205,6 +205,11 @@ extension EditorModel {
         // The edges burn follows the crop, whatever changed it.
         let next = withPreferences(next).edgesOnPrint(frame: imageSize)
         let render = next.rendered != state.rendered
+        if applyTask != nil, changingByHand, let item = sourceItem, next != state {
+            handEdits[item, default: HandEdits()].note(from: state, to: next, turn: applyCount)
+            // It shows as it's made.
+            endApplyHold()
+        }
         // The enlarged tile was of the edit before.
         if render { trialImage = nil }
         state = next

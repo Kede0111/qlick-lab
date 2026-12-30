@@ -226,7 +226,7 @@ extension EditorModel {
         guard canChangeOthers, !items.isEmpty else { return NSSound.beep() }
         let off = items.allSatisfy { labEdits(for: $0).state.crop.film != nil }
         showWork("Finding the film’s edges", items.count)
-        inTurn { [weak self] in
+        inTurn(items) { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
             if off { return await self.changeCrops(items, found: items.count) { _, crop in crop.unfilmed } }
@@ -247,7 +247,7 @@ extension EditorModel {
             // The open photograph alone: an edit like any other, in its own history.
             var next = state
             next.crop = change(items[0], state.crop)
-            apply(next, action: action)
+            notByHand { apply(next, action: action) }
             zoom(fit: true)
         } else {
             let changes = await changeEditsInBatches(items, title: nil) { item, base in
