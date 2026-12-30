@@ -64,6 +64,9 @@ enum FilmEdges {
 
     /// The photograph in `file`, or nil when it shows no edges to be sure of. An error when it can't be read.
     static func find(in file: URL, engine: EngineClient) async throws -> Found? {
+        let readings = ScanReadings.shared
+        let key = await Task.detached(priority: .userInitiated) { ScanReadings.key(file) }.value
+        if let key, let known = readings.frame(key) { return known }
         let scratch = engine.directory.appendingPathComponent("film-\(UUID().uuidString).rgb")
         defer { try? FileManager.default.removeItem(at: scratch) }
         let read = await Task.detached(priority: .userInitiated) { () -> CGSize? in
@@ -75,8 +78,13 @@ enum FilmEdges {
                                                     "width": .number(size.width), "height": .number(size.height)])
         let frame = answer["frame"]
         guard case .number(let x) = frame["x"], case .number(let y) = frame["y"], case .number(let width) = frame["width"],
-              case .number(let height) = frame["height"] else { return nil }
-        return Found(rect: CGRect(x: x, y: y, width: width, height: height), angle: frame["angle"].double, size: size)
+              case .number(let height) = frame["height"] else {
+            if let key { readings.keep(nil, for: key) }
+            return nil
+        }
+        let found = Found(rect: CGRect(x: x, y: y, width: width, height: height), angle: frame["angle"].double, size: size)
+        if let key { readings.keep(found, for: key) }
+        return found
     }
 
     /// The file's picture, reduced, as it's held upright.
@@ -213,10 +221,11 @@ extension EditorModel {
             guard let source, showsFilmEdges else { return NSSound.beep() }
             return cropSession.toggleFilm(source, engine: engine)
         }
-        // From their sidecars: the library may not have read them all yet.
-        let cuts = items.map { ($0, labEdits(for: $0).state) }.filter { $0.1.isScan || $0.1.crop.film != nil }, items = cuts.map(\.0)
+        // Those the library hasn't read yet, from their sidecars.
+        let items = items.filter { ($0 == sourceItem || library.knows($0)) && onlyScans([$0]) ? true : labEdits(for: $0).state.isScan || labEdits(for: $0).state.crop.film != nil }
         guard canChangeOthers, !items.isEmpty else { return NSSound.beep() }
-        let off = cuts.allSatisfy { $0.1.crop.film != nil }
+        let off = items.allSatisfy { labEdits(for: $0).state.crop.film != nil }
+        showWork("Finding the film’s edges", items.count)
         inTurn { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
@@ -264,6 +273,7 @@ extension EditorModel {
             if files.count > 1 { backgroundWork = ("Finding the film’s edges", index, files.count) }
             if let frame = try? await FilmEdges.find(in: file, engine: helper) { found[file] = frame }
         }
+        Task.detached(priority: .utility) { ScanReadings.shared.save() }
         return found
     }
 }

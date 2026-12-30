@@ -590,6 +590,60 @@ final class SidecarFormatTests: XCTestCase {
         XCTAssertEqual(edits["params"]["prep.contrast"].double, 12)
     }
 
+    /// A photograph the change leaves as it is isn't written: on a share, that held up the ones it does change. The
+    /// progress is there from the click, and gone with the last change asked for.
+    func testNothingIsWrittenWhereNothingChanges() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png"), first = try fixture(in: dir, "first.png"), second = try fixture(in: dir, "second.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        _ = await model.changeEditsInBatches([first], title: nil) { _, base in var next = base; next.params["prep.contrast"] = .number(12); return next }
+        await store.flush()
+        let stamp = store.stamp(of: first)
+        let changes = await model.changeEditsInBatches([first, second], title: nil) { _, base in var next = base; next.params["prep.contrast"] = .number(12); return next }
+        XCTAssertEqual(store.stamp(of: first), stamp)
+        XCTAssertEqual(Set(changes.keys), [second])
+        model.showWork("Applying", 2)
+        for _ in 0..<2 { model.inTurn { try? await Task.sleep(for: .milliseconds(50)) } }
+        XCTAssertEqual(model.backgroundWork?.total, 2)
+        await model.applyTask?.value
+        XCTAssertNil(model.backgroundWork)
+        XCTAssertNil(model.applyTask)
+    }
+
+    /// Reset while a change is still under way: that change leaves the photograph alone from then on. One asked for after
+    /// the reset reaches it.
+    func testAResetEndsWhatWasAskedForBefore() async throws {
+        guard FileManager.default.isExecutableFile(atPath: paths.helper.path) else { throw XCTSkip("Build the release helper first") }
+        preferences(match: false)
+        let dir = try folder()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let open = try fixture(in: dir, "open.png"), other = try fixture(in: dir, "other.png"), kept = try fixture(in: dir, "kept.png")
+        let store = SidecarStore()
+        let model = await model(store: store)
+        model.open(open)
+        try await waitUntil { model.previewCurrent || model.error != nil }
+        func ask(_ path: String) {
+            model.inTurn { [weak model] in
+                try? await Task.sleep(for: .milliseconds(100))
+                _ = await model?.changeEditsInBatches([other, kept], title: nil) { _, base in var next = base; next.params[path] = .number(12); return next }
+            }
+        }
+        ask("prep.contrast")
+        model.resetEdits(of: [other])
+        ask("prep.shadows")
+        await model.applyTask?.value
+        XCTAssertEqual(model.labEdits(for: other).state.params["prep.contrast"].double, 0)
+        XCTAssertEqual(model.labEdits(for: other).state.params["prep.shadows"].double, 12)
+        XCTAssertEqual(model.labEdits(for: kept).state.params["prep.contrast"].double, 12)
+        XCTAssertTrue(model.resets.isEmpty)
+        await store.flush()
+    }
+
     /// Scans in a Box whose sidecars aren't all read yet are known for scans before Apply opens.
     func testApplyKnowsTheScansNotReadYet() async throws {
         preferences(match: false)

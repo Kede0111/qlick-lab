@@ -43,6 +43,25 @@ import XCTest
         XCTAssertEqual(plain.refilmed(better), plain)
     }
 
+    /// What was found in a scan is kept from one launch to the next, for as long as its file is the same.
+    func testWhatWasFoundIsKept() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let scan = dir.appendingPathComponent("scan.tif"), bare = dir.appendingPathComponent("bare.tif"), kept = dir.appendingPathComponent("kept/readings.json")
+        try Data([1]).write(to: scan); try Data([1]).write(to: bare)
+        let key = try XCTUnwrap(ScanReadings.key(scan)), other = try XCTUnwrap(ScanReadings.key(bare))
+        let readings = ScanReadings(file: kept)
+        XCTAssertNil(readings.frame(key))
+        readings.keep(found, for: key); readings.keep(nil, for: other); readings.save()
+        let again = ScanReadings(file: kept)
+        XCTAssertEqual(again.frame(key), .some(found))
+        XCTAssertEqual(again.frame(other), .some(nil), "read, and it shows none")
+        try Data([1, 2]).write(to: scan)
+        XCTAssertNil(again.frame(try XCTUnwrap(ScanReadings.key(scan))))
+        XCTAssertNil(ScanReadings.key(dir.appendingPathComponent("gone.tif")))
+    }
+
     /// In Apply, a scan alone has points and film's edges to read; any photograph can be levelled.
     func testWhatApplyReadsOnAPicture() {
         for edits in [BatchEdits(filmEdges: true), BatchEdits(blackPoint: true)] {

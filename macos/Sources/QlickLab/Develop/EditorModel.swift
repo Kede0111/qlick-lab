@@ -904,6 +904,11 @@ import UserNotifications
     var backgroundWork: (title: String, done: Int, total: Int)?
     /// The recipe being applied to many photographs; a new one, Stop or an undo cancels it.
     @ObservationIgnored var applyTask: Task<Void, Never>?
+    /// How many of them were asked for: the last one to end takes the task and its progress away.
+    @ObservationIgnored var applyCount = 0
+    /// Which of them is under way, and the last one asked for before each photograph was reset (`resetSince`).
+    @ObservationIgnored var applyTurn: Int?
+    @ObservationIgnored var resets: [URL: Int] = [:]
     /// The scan for the next thumbnails to develop.
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
     @ObservationIgnored var thumbnailsPumpAgain = false

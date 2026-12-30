@@ -14,7 +14,7 @@ struct BackgroundTask: Identifiable {
             switch self {
             case .export: "Export"
             case .importing: "Import"
-            case .recipe: "Recipe"
+            case .recipe: "Apply"
             case .proxies: "Proxies"
             case .thumbnails: "Thumbnails"
             case .previews: "Previews"

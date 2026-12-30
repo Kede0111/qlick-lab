@@ -37,6 +37,9 @@
   another is still under way waits for its turn instead of ending it half way; Stop alone ends them. They go on while a photograph
   is being cropped, which gets its own once that's done. Photographs not read yet, in a large Box just opened or on a
   network share, are read first, and a share slow to answer is asked again. Quitting meanwhile asks first.
+- **Apply after Reset Edits** is nearly immediate on a lab's scans, on a network share too: what was read on each picture (its film's
+  edges, its points, its lean) is kept, and a photograph that has nothing to change isn't written again. Its progress
+  shows from the click.
 - The Frontier's keys on screen lie as on its board, with its colours, and density's row has −3D, N and +3D.
   Settings › Frontier has the classic black and white keys too.
 - **Apply, one window for everything applied to several photographs**: right-click them in the contact sheet, the

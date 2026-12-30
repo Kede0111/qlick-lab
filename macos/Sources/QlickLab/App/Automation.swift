@@ -905,6 +905,7 @@ import AppKit
         case "applygroups": model.recipeApplyGroups = Set(rest.split(separator: ",").compactMap { DevelopGroup(rawValue: String($0)) })
         // editrecipe <name>: Edit Recipe's sheet on it; editrecipe alone closes it.
         case "editrecipe": model.editingRecipe = model.presets.first { $0.name == rest }
+        case "resetedits": model.resetEdits()
         case "autowb": model.labAuto(whiteBalance: true, exposure: nil, to: model.editTargets)
         case "autoexposure": model.labAuto(whiteBalance: false, exposure: .auto, to: model.editTargets)
         case "asshot": model.labAuto(whiteBalance: false, exposure: .asShot, to: model.editTargets)

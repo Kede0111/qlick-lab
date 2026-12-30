@@ -95,8 +95,10 @@ extension EditorModel {
         guard canChangeEdits, !items.isEmpty else { return NSSound.beep() }
         // Which are a lab's scans decides what it offers.
         guard items.allSatisfy({ $0 == sourceItem || library.knows($0) }) else {
+            showWork("Reading the photographs", items.count)
             Task { [weak self] in
                 await self?.learn(items)
+                if self?.applyTask == nil { self?.backgroundWork = nil }
                 self?.showApplying(to: items, edits: edits)
             }
             return
@@ -172,6 +174,7 @@ extension EditorModel {
     func labApply(_ edits: BatchEdits, to items: [URL]) {
         guard canChangeOthers, !items.isEmpty, !edits.isEmpty, engine != nil else { return }
         let raws = edits.balance == .auto ? items.filter(Self.isRaw) : []
+        showWork("Applying", items.count)
         inTurn { [weak self] in
             guard let self else { return }
             defer { self.backgroundWork = nil }
@@ -188,6 +191,8 @@ extension EditorModel {
                     if edits.reads(scan: base.isScan) { read.append(item) }
                     guard let next = change(base, Self.isRaw(item)) else { return nil }
                     if next != base { changed.insert(item) }
+                    // Nothing but what's read on its picture, next: its sidecar isn't written twice.
+                    else if !edits.film, edits.pasted == nil { return nil }
                     return next
                 }
                 if let preset = edits.recipe { for item in developed { changes.note(item.photoFile, self.notePresetApplied(preset.url, to: item)) } }
@@ -218,7 +223,14 @@ extension EditorModel {
     func scanPoints(_ edits: BatchEdits, of scan: URL, generation: Double, helper: EngineClient) async throws -> [(String, JSONValue)] {
         let command: [String: JSONValue] = ["command": EngineCommand.scanPoints.json, "input": .string(scan.photoFile.path),
                                             "source_generation": .number(generation), "params": labEdits(for: scan).state.params]
+        // The same picture with the same edits: known already.
+        let file = scan.photoFile, encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let params = (try? encoder.encode(command["params"])).map { String(decoding: $0, as: UTF8.self) }
+        let key = await Task.detached(priority: .userInitiated) { ScanReadings.key(file) }.value.flatMap { file in params.map { "points|" + file + $0 } }
+        if let key, let known: [JSONValue] = ScanReadings.shared.reading(key) { return edits.points(black: known[0], white: known[1]) }
         let (_, result) = try await helper.request(command)
+        if let key { ScanReadings.shared.note([result["black"], result["white"]], for: key) }
         return edits.points(black: result["black"], white: result["white"])
     }
 
@@ -247,9 +259,12 @@ extension EditorModel {
     private func level(of item: URL, scan: Bool, within: CGRect?, helper: EngineClient) async -> (angle: Double, size: CGSize)? {
         if scan {
             let file = item.photoFile
+            let key = await Task.detached(priority: .userInitiated) { ScanReadings.key(file) }.value.map { "level|\($0)|\(within ?? .zero)" }
+            if let key, let known: [Double] = ScanReadings.shared.reading(key) { return known.isEmpty ? nil : (known[0], CGSize(width: known[1], height: known[2])) }
             guard let image = await Task.detached(priority: .userInitiated, operation: { FilmEdges.picture(of: file) }).value else { return nil }
-            return await AutoStraighten.level(image, within: within?.insetBy(dx: 0.015, dy: 0.015), engine: helper)
-                .map { ($0, CGSize(width: image.width, height: image.height)) }
+            let level = await AutoStraighten.level(image, within: within?.insetBy(dx: 0.015, dy: 0.015), engine: helper)
+            if let key, helper.runningLaunch != nil { ScanReadings.shared.note(level.map { [$0, Double(image.width), Double(image.height)] } ?? [], for: key) }
+            return level.map { ($0, CGSize(width: image.width, height: image.height)) }
         }
         var size = CGSize.zero
         guard let image = await labDevelop(item, longSide: Int(FilmEdges.longSide), engine: helper, whole: true, sized: { size = $0 }), size.width > 0,
@@ -264,22 +279,22 @@ extension EditorModel {
         guard let paths = labEnginePaths else { return ([:], [], items.count) }
         var helper: EngineClient?
         func stop() { if let gone = helper { helper = nil; Task.detached(priority: .utility) { gone.stop() } } }
-        defer { stop() }
+        defer { stop(); Task.detached(priority: .utility) { ScanReadings.shared.save() } }
         var changes: SidecarChanges = [:], written: Set<URL> = [], unread = 0, done = 0
         var left = items[...]
         while !left.isEmpty, !Task.isCancelled {
             if cropping, left.count > 4, let open = sourceItem, let index = left.prefix(4).firstIndex(of: open) { left.append(left.remove(at: index)) }
             let batch = Array(left.prefix(4))
             left = left.dropFirst(4)
+            defer { done += batch.count }
             var found: [URL: (EditState) -> EditState] = [:]
-            for item in batch where !Task.isCancelled {
-                backgroundWork = ("Reading the photographs", done, items.count)
-                done += 1
+            for (index, item) in batch.enumerated() where !Task.isCancelled && !resetSince(item) {
+                backgroundWork = ("Reading the photographs", done + index, items.count)
                 for last in [false, true] {
                     do {
                         if helper == nil { helper = try EngineClient(paths: paths, quality: .utility); helper?.label = "points" }
                         guard let helper else { break }
-                        found[item] = try await reading(edits, of: item, scan: labEdits(for: item).state.isScan, generation: Double(done), helper: helper)
+                        found[item] = try await reading(edits, of: item, scan: labEdits(for: item).state.isScan, generation: Double(done + index + 1), helper: helper)
                         break
                     } catch {
                         // Once more, by a fresh helper: this one may be gone.

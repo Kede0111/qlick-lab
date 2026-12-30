@@ -272,11 +272,24 @@ extension EditorModel {
     /// nor changes the same photographs at the same time; Stop alone does, for all of them.
     func inTurn(_ work: @escaping @MainActor () async -> Void) {
         let previous = applyTask
+        applyCount += 1
+        let turn = applyCount
         applyTask = Task {
             await withTaskCancellationHandler { await previous?.value } onCancel: { previous?.cancel() }
-            guard !Task.isCancelled else { return }
-            await work()
+            if !Task.isCancelled { applyTurn = turn; await work(); applyTurn = nil }
+            guard turn == applyCount else { return }
+            applyTask = nil
+            resets = [:]
+            backgroundWork = nil
         }
+    }
+
+    /// `item` was reset after the change under way was asked for: it's not for it any more.
+    func resetSince(_ item: URL) -> Bool { applyTurn.map { (resets[item] ?? 0) >= $0 } ?? false }
+
+    /// Says at once that `count` photographs are to be changed, before the first one is: on a share it takes a while.
+    func showWork(_ title: String, _ count: Int) {
+        if backgroundWork == nil, count > 1 { backgroundWork = (title, 0, count) }
     }
 
     /// Learns the marks and edits of those of `items` the library hasn't read yet (a large Box just opened, a share):
@@ -492,7 +505,10 @@ extension EditorModel {
     /// that already is then left alone, and one that's none again, with nothing else of its own, has no edits.
     func changeEditsInBatches(_ items: [URL], title: String?, declaring: Bool = false,
                               each change: @escaping (URL, EditState) -> EditState?) async -> SidecarChanges {
-        let transform = declaring ? change : { item, base in change(item, base)?.keepingScan(of: base) }
+        let transform = { [weak self] (item: URL, base: EditState) -> EditState? in
+            guard declaring || self?.resetSince(item) != true else { return nil }
+            return declaring ? change(item, base) : change(item, base)?.keepingScan(of: base)
+        }
         guard hasCatalog, !closing, sidecarsEnabled, let sidecars, sidecars.writes, let lookup = sidecarLookup else {
             if let open = sourceItem, items.contains(open), let next = transform(open, state) { apply(next, action: title ?? "Change Edits", declaring: declaring) }
             return [:]
@@ -536,6 +552,8 @@ extension EditorModel {
                 guard let next = transform(item, base), !declaring || next.scan != base.scan else { return nil }
                 let bare = declaring && !next.isScan && Self.userEdits(next.unmatched) == Self.userEdits(plainState.unmatched)
                 let edits = bare ? nil : PhotoSidecar.encodeEdits(next, matchSolved: matchSolved(next), table: table)
+                // As it is already: nothing to write, which on a share would hold up what is.
+                if let edits, edits == variant?.edits { return nil }
                 let patch = SidecarPatch(variant: variant?.id ?? SidecarRestore.newVariantID(), primary: item.variantID == nil,
                                          edits: .some(edits), known: known(table), defaultsVersion: version, app: Self.appVersion)
                 sidecars.enqueue(patch, for: photo)

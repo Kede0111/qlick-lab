@@ -522,7 +522,7 @@ extension EditorModel {
                              each transformItem: (URL, EditState) -> EditState) {
         guard canChangeEdits, !items.isEmpty else { return }
         // A photograph as if never edited names no recipe either (its sidecar drops it below).
-        if reset { for item in items { appliedPresets[item] = nil } }
+        if reset { for item in items { appliedPresets[item] = nil; if applyTask != nil { resets[item] = applyCount } } }
         let open = sourceItem
         // A lab's scan reset stays a lab's scan, as it came from the lab: it's what the file is, not an edit.
         func scanAfresh(_ state: EditState) -> EditState { newPhotoState(after: state).declared(state.scan, defaults: defaults) }
