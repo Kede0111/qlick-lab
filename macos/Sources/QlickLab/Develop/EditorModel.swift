@@ -918,6 +918,15 @@ import UserNotifications
     @ObservationIgnored var turnItems: [Int: (items: Set<URL>, once: Bool)] = [:]
     /// The photograph just opened isn't developed yet: what Apply does to it comes first (`applyToOpened`).
     @ObservationIgnored var applyHold: UUID?
+    /// The photograph just opened shows its kept develop, and isn't developed again until it's rested on (`rest`).
+    var resting = false
+    @ObservationIgnored var restTimer: Task<Void, Never>?
+    /// The edit the kept develop on the canvas is of.
+    @ObservationIgnored var restedRevision: Int?
+    /// Tests set their own.
+    @ObservationIgnored var restDelay = EditorModel.restDelay
+    /// What was asked for before the photograph was developed, and needs it (`onceDeveloped`).
+    @ObservationIgnored var afterDevelop: (@MainActor (EditorModel) -> Void)?
     /// The scan for the next thumbnails to develop.
     @ObservationIgnored var thumbnailTask: Task<Void, Never>?
     @ObservationIgnored var thumbnailsPumpAgain = false

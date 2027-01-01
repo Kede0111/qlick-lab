@@ -35,9 +35,14 @@ enum PreviewStorage {
     static var directory: URL { chosenFolder.map { $0.appendingPathComponent("Qlick Lab Previews", isDirectory: true) } ?? defaultDirectory }
     static var limitGB: Int { (UserDefaults.standard.object(forKey: limitKey) as? Int).flatMap { limits.contains($0) ? $0 : nil } ?? 10 }
     static var limitBytes: Int { limitGB * 1024 * 1024 * 1024 }
-    /// The developed previews' share of the limit: a twentieth, at least 256 MB; the proxies take the rest.
-    static var rendersLimit: Int { max(limitBytes / 20, 256 * 1024 * 1024) }
+    /// The developed previews' share of the limit: a quarter, at least 2 GB, never more than half. One takes about
+    /// 1.5 MB (`PreviewBuilder.typicalSize`): some 1,700 photographs at 10 GB.
+    static var rendersLimit: Int { rendersLimit(of: limitBytes) }
+    static func rendersLimit(of limit: Int) -> Int { max(limit / 4, min(2 << 30, limit / 2)) }
+    /// The proxies are made up to the rest.
     static var proxiesLimit: Int { max(limitBytes - rendersLimit, 0) }
+    /// Those already there only go for the room the previews really take, not for what they may take one day.
+    static func proxiesKept(of limit: Int, renders: Int) -> Int { max(limit - min(renders, rendersLimit(of: limit)), 0) }
 
     static func store() -> EditedThumbnailStore { EditedThumbnailStore(directory: directory, limit: rendersLimit) }
 
@@ -96,10 +101,10 @@ enum PreviewStorage {
         return (entries.count, entries.reduce(0) { $0 + $1.size })
     }
 
-    /// The least recently used proxies go until they're under their share of the limit (three quarters of it, so it
+    /// The least recently used proxies go until they're under what the previews leave them (three quarters of it, so it
     /// isn't done at every one).
     static func pruneProxies() {
-        let limit = proxiesLimit
+        let limit = proxiesKept(of: limitBytes, renders: store().size())
         var entries = proxies(), total = entries.reduce(0) { $0 + $1.size }
         guard total > limit else { return }
         entries.sort { $0.used < $1.used }

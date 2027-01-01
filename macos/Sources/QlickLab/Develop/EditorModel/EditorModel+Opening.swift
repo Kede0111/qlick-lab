@@ -44,7 +44,8 @@ extension EditorModel {
     /// The folder the library lists.
     var libraryFolder: URL? { libraryRoot ?? source?.deletingLastPathComponent() }
 
-    func open(_ url: URL) {
+    /// `shown`: the photographs shown, when they're listed already (`step`).
+    func open(_ url: URL, among shown: [PhotoFile]? = nil) {
         EngineTrace.log("open \(url.lastPathComponent)")
         // A photograph of the library listed keeps it; anything else lets it go.
         if libraryRoot != nil, !library.items.contains(where: { $0.url == url || $0.url.photoFile == url.photoFile }) { libraryRoot = nil }
@@ -65,7 +66,7 @@ extension EditorModel {
         mode = .photo
         // During launch it undoes a restore at launch; later it supersedes it.
         if launching { discardLaunchRestore() } else { launchRestore = nil }
-        open(url, restoring: nil)
+        open(url, restoring: nil, among: shown)
     }
 
     /// A list of photographs from several folders (a whole Archive, a Box: `PhotoFolder.register`),
@@ -187,7 +188,7 @@ extension EditorModel {
     }
 
     /// Opens a library item: a photograph, or a duplicate of one. `read`: its edits, when they're read already.
-    func open(_ item: URL, restoring session: EditorSession?, read: SidecarRestore? = nil) {
+    func open(_ item: URL, restoring session: EditorSession?, read: SidecarRestore? = nil, among shown: [PhotoFile]? = nil) {
         let item = session?.variant.map { item.photoFile.variant($0) } ?? item
         let url = item.photoFile
         guard !closing, url.isFileURL else { return }
@@ -203,12 +204,13 @@ extension EditorModel {
             return
         }
         // Forward or back through the photographs shown: what's read ahead follows.
-        noteWalk(to: item)
+        noteWalk(to: item, among: shown)
         backgroundYields(to: url)
         defer { if Self.onShare(url) { lab.proxyMaker.follow() } }
         // A stock being tried is kept, as by a click outside the tray.
         endTray(keep: true)
         trialImage = nil
+        afterDevelop = nil
         // The previous photograph's last edits go to its sidecar first, and
         // the preview on screen becomes its edited thumbnail.
         flushSidecar()
@@ -279,8 +281,10 @@ extension EditorModel {
         // that frame shows it rather than an empty canvas. A restored
         // session tries its saved frame first, off the main actor.
         // Read into memory ahead (`RenderAhead`): its kept develop shows in this very frame.
-        let shownAhead = session == nil && renderKey(of: item).flatMap { renderAhead.take($0) }
-            .map { showKept($0.image, size: $0.photoSize, generation: generation) } == true
+        let key = session == nil ? renderKey(of: item) : nil, ahead = key.flatMap { renderAhead.take($0) }
+        let shownAhead = ahead.map { showKept($0.image, size: $0.photoSize, generation: generation) } == true
+        // Its kept develop is of this engine: developing it again would show the same (`rest`).
+        let finished = ahead.map(\.current) ?? key.map(renderArchive.contains) ?? false
         let standIn = shownAhead ? nil : developedThumbnail(of: item), kept = shownAhead ? nil : keptRender(of: item)
         if session == nil, let image = standIn?() { self.standIn = image }
         EngineTrace.log("opened \(url.lastPathComponent) ahead=\(shownAhead)")
@@ -297,6 +301,8 @@ extension EditorModel {
             // develop will be, so the camera's preview isn't needed.
             if let kept, let (image, size) = await Task.detached(priority: .userInitiated, operation: kept).value,
                self?.showKept(image, size: size, generation: generation) == true { return }
+            // Its kept develop couldn't be read after all: nothing to wait on.
+            if let self, generation == self.sourceGeneration { self.endRest() }
             // Still read for the photograph's size, which lays out the canvas.
             let thumbnail = await Task.detached(priority: .userInitiated) { Self.thumbnail(url) }.value
             if let (thumbnail, size) = thumbnail { self?.showPlaceholder(thumbnail, size: size, generation: generation) }
@@ -304,7 +310,9 @@ extension EditorModel {
         applyHold = nil
         applyToOpened(holding: true)
         changed(invalidateCache: session == nil)
-        prepareAhead()
+        if finished, applyHold == nil, !brightnessMatchPending, !showsOriginals { rest() }
+        prepareAhead(among: shown)
+        lab.previewBuilder.follow()
     }
     /// Ends launch, before the window is shown: a restore at launch is no
     /// longer undone by an open, and its saved frame is shown now if it's
@@ -364,6 +372,7 @@ extension EditorModel {
     func showKept(_ render: CGImage, size: CGSize, generation: Int) -> Bool {
         guard generation == sourceGeneration, image == nil else { return true }
         placeholderSize = size; placeholder = render; standIn = nil; placeholderFor = (generation, true)
+        updateHistogram()
         updateFilmStrip()
         return true
     }

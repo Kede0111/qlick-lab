@@ -15,6 +15,7 @@ extension EditorModel {
 
     /// Shows the whole developed photograph, without the border, to crop it.
     func beginCrop() {
+        if !cropping, awaitsDevelop { return onceDeveloped { $0.beginCrop() } }
         guard !cropping, image != nil, imageSize != .zero else { return }
         retouch.tool = nil
         lab.annotating = false
@@ -32,6 +33,7 @@ extension EditorModel {
     /// menu, or ⌘R / ⌥⌘R, it starts cropping first. Done keeps it with the
     /// crop as one undo step; Cancel turns it back.
     func turn(clockwise: Bool) {
+        if !cropping, awaitsDevelop { return onceDeveloped { $0.turn(clockwise: clockwise) } }
         if !cropping { beginCrop() }
         guard cropping else { return }
         let turns = (Int(value("io.rotate_cw").double) + (clockwise ? 1 : 3)) % 4

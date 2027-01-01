@@ -113,7 +113,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         menu.appearance = NSAppearance(named: .darkAqua)
         let summary = model.library.summary(for: item)
         let editing = model.canChangeEdits
-        let developed = model.image != nil
+        let developed = model.image != nil || model.awaitsDevelop
         // A lab's scan has been developed already: no film, no recipe, no meter for it.
         let film = !model.isScan
 
@@ -134,7 +134,7 @@ struct CaptionOptions: Codable, Equatable, Sendable {
         add(view, "Information", #selector(toggleInfo), key: "i", on: lab.infoVisible)
         view.addItem(withTitle: "Caption", action: nil, keyEquivalent: "").submenu = lab.captionCommands.makeMenu()
 
-        add(menu, "Before / After", #selector(beforeAfter), key: "y", modifiers: [], on: model.holdingOriginal, enabled: model.canShowOriginal)
+        add(menu, "Before / After", #selector(beforeAfter), key: "y", modifiers: [], on: model.holdingOriginal, enabled: model.canShowOriginal || model.awaitsDevelop)
         let compare = submenu(menu, "Compare")
         add(compare, "Before and After, Side by Side", #selector(compareBeforeAfter))
         add(compare, "Films on This Photograph", #selector(compareFilms), enabled: film)

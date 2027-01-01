@@ -522,7 +522,7 @@ struct CanvasArea: View {
     @ViewBuilder private var developTag: some View {
         // A photograph's kept develop is a developed picture already: no big tag over it.
         let title = DevelopTagTitle.title(source: model.source != nil, failed: model.renderFailed,
-                                          developed: model.image != nil || model.showsKeptRender, slow: model.showsActivity)
+                                          developed: model.image != nil || model.resting || model.showsKeptRender, slow: model.showsActivity)
         ZStack {
             if let title, !dropping, !model.cropping {
                 GeometryReader { proxy in

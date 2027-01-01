@@ -13,6 +13,8 @@ final class RenderAhead: @unchecked Sendable {
     struct Entry: @unchecked Sendable {
         let image: CGImage
         let photoSize: CGSize
+        /// Of this engine; false for the one before's, which stands in until the photograph is developed again.
+        var current = true
     }
 
     /// How many photographs ahead, in the direction of travel, and behind.
@@ -136,9 +138,9 @@ final class RenderAhead: @unchecked Sendable {
 extension EditorModel {
     /// Notes the direction the photographs are walked through from the open one to `item`: forward or back in the
     /// list shown. A jump far away keeps the last direction.
-    func noteWalk(to item: URL) {
+    func noteWalk(to item: URL, among listed: [PhotoFile]? = nil) {
         guard let from = sourceItem, from != item else { return }
-        let shown = shownPhotos
+        let shown = listed ?? shownPhotos
         guard let a = shown.firstIndex(where: { $0.url == from }), let b = shown.firstIndex(where: { $0.url == item }) else { return }
         walkDirection = b > a ? 1 : -1
     }
@@ -153,9 +155,9 @@ extension EditorModel {
     /// Reads the kept develops of the photographs the next steps open into memory: `RenderAhead.ahead` in the
     /// direction of travel, `behind` the other way, and keeps the open one's. Called once a photograph has opened,
     /// and when a kept develop is made.
-    func prepareAhead() {
+    func prepareAhead(among listed: [PhotoFile]? = nil) {
         guard !closing, mode != .grid || source != nil, let open = sourceItem else { return }
-        let shown = shownPhotos
+        let shown = listed ?? shownPhotos
         guard let index = shown.firstIndex(where: { $0.url == open }) else { return }
         let archive = renderArchive
         var wanted: [(key: String, read: @Sendable () -> RenderAhead.Entry?)] = []
@@ -163,8 +165,9 @@ extension EditorModel {
             let file = shown[neighbour], item = file.url
             guard let look = thumbnailLook(for: item), let key = archive.key(for: file, look: look) else { continue }
             wanted.append((key, {
-                (archive.render(key) ?? archive.previousKey(for: file, look: look).flatMap { archive.render($0) })
-                    .map { RenderAhead.Entry(image: $0.image, photoSize: $0.photoSize) }
+                if let kept = archive.render(key) { return RenderAhead.Entry(image: kept.image, photoSize: kept.photoSize) }
+                return archive.previousKey(for: file, look: look).flatMap { archive.render($0) }
+                    .map { RenderAhead.Entry(image: $0.image, photoSize: $0.photoSize, current: false) }
             }))
         }
         let keeping = renderKey(of: open, file: shown[index]).map { Set([$0]) } ?? []

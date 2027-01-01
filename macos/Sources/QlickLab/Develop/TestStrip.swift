@@ -104,7 +104,7 @@ import SwiftUI
 
     /// There is a paper to expose, and a developed photograph to print on it.
     var available: Bool {
-        model.image != nil && !model.renderFailed && !model.cropping && model.printsOnPaper
+        (model.image != nil || model.awaitsDevelop) && !model.renderFailed && !model.cropping && model.printsOnPaper
     }
 
     /// The strip is on the canvas: asked for, and still of the photograph as it is.
@@ -117,6 +117,7 @@ import SwiftUI
     func toggle() { shown ? close() : open() }
 
     func open() {
+        if model.awaitsDevelop { return model.onceDeveloped { $0.lab.testStrip.open() } }
         guard available, let item = model.sourceItem, model.mode == .photo, model.lab.workspace == .develop else { return }
         model.lab.annotating = false
         model.retouch.tool = nil

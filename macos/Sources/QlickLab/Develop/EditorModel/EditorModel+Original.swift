@@ -39,6 +39,8 @@ extension EditorModel {
     /// Before / After: the original in place of the developed photograph while held (with Show Originals,
     /// the development in place of the original). The canvas keeps its crop, rotation, and border.
     func holdOriginal(_ held: Bool) {
+        if held, awaitsDevelop, !cropping { return onceDeveloped { $0.holdOriginal(true) } }
+        if !held, awaitsDevelop { afterDevelop = nil }
         let held = held && canShowOriginal
         if held != holdingOriginal { holdingOriginal = held }
         refreshOriginal()

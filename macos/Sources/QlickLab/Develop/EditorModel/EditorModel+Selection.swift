@@ -36,9 +36,9 @@ extension EditorModel {
     /// selection grows or shrinks instead and the current photograph stays.
     func move(by offset: Int, extending: Bool) {
         guard !cropping else { return }
+        guard mode == .grid || extending else { return step(by: offset) }
         let order = shownPhotos.map(\.url)
         if extending { return selection.extend(by: offset, in: order) }
-        guard mode == .grid else { return step(by: offset) }
         guard let current = selection.current, let index = order.firstIndex(of: current) else {
             if let first = order.first { selection.select(first) }
             return

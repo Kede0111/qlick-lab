@@ -267,6 +267,6 @@ extension EditorModel {
         guard !cropping, let source = opening?.item ?? sourceItem else { return }
         let shown = shownPhotos
         guard let index = shown.firstIndex(where: { $0.url == source }), shown.indices.contains(index + offset) else { return }
-        open(shown[index + offset].url)
+        open(shown[index + offset].url, among: shown)
     }
 }

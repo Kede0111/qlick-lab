@@ -514,6 +514,8 @@ struct SheetOptions: Codable, Equatable, Sendable {
         default: break
         }
         seenMode = model.mode
+        // Print checks the photograph's own develop.
+        if next == .print { model.endRest() }
         if next == .library {
             store.sidecars = model.sidecarLookup?.store; store.countAll()
             // Changes made on the disk meanwhile (another Mac, the Finder): the index lists the folders again and

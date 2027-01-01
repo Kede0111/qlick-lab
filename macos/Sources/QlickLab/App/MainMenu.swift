@@ -448,12 +448,12 @@ import SwiftUI
             item.state = UserDefaults.standard.bool(forKey: AdjustmentInspector.allControlsKey) ? .on : .off
             return model.mode == .photo
         case #selector(fitPhotograph), #selector(actualSize): return editing && !model.cropping
-        case #selector(rotate), #selector(rotateLeft): return model.cropping || (editing && model.image != nil)
+        case #selector(rotate), #selector(rotateLeft): return model.cropping || (editing && (model.image != nil || model.awaitsDevelop))
         case #selector(crop):
             item.title = model.cropping ? "Done Cropping" : "Crop and Straighten"
             // A plain key: never while a word is typed.
-            return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || (model.image != nil && model.mode == .photo))
-        case #selector(autoStraighten): return model.image != nil && model.mode == .photo && model.lab.workspace == .develop
+            return Self.takesRatingKeys(NSApp.keyWindow) && (model.cropping || ((model.image != nil || model.awaitsDevelop) && model.mode == .photo))
+        case #selector(autoStraighten): return (model.image != nil || model.awaitsDevelop) && model.mode == .photo && model.lab.workspace == .develop
         case #selector(filmEdges):
             let targets = model.editTargets, open = targets == model.sourceItem.map { [$0] }
             item.state = (model.cropSession.map { $0.film != nil } ?? (open && model.crop.film != nil)) ? .on : .off

@@ -53,7 +53,40 @@ import Observation
         // Their proxies, first, whatever the previews setting: the thumbnails wait for them.
         proxies.make(model.library.items.map(\.url))
         guard automatic, !held else { return }
-        build(model.library.items.map(\.url), front: false)
+        buildAhead()
+    }
+
+    /// A developed preview, 2560 pixels, on the generous side (1.5 MB measured over 1,500 of them).
+    nonisolated static let typicalSize = 2 * 1024 * 1024
+    /// How many photographs' previews are built by themselves: what the cache keeps once pruned. More, and a large
+    /// folder's last previews would push out its first, the nearest to the open photograph, to be built again.
+    nonisolated static func room(limit: Int) -> Int { max(1, limit * 3 / 4 / typicalSize) }
+    /// The photograph the previews were last built around, when the folder is larger than the room.
+    @ObservationIgnored private var centre: URL?
+
+    /// The folder's previews, or the nearest ones to the open photograph as far as there's room.
+    private func buildAhead() {
+        let items = model.library.items.map(\.url), room = Self.room(limit: model.renderArchive.limit)
+        guard items.count > room else { centre = nil; return build(items, front: false) }
+        let open = model.sourceItem.flatMap { items.firstIndex(of: $0) } ?? 0
+        centre = items[open]
+        build(Self.near(items, open: open, direction: model.sourceItem == nil ? nil : model.walkDirection, room: room), front: false)
+    }
+
+    nonisolated static func near(_ items: [URL], open: Int, direction: Int?, room: Int) -> [URL] {
+        Array(RenderAhead.walkOrder(items.indices.map { ($0, items[$0]) }, from: open, direction: direction).prefix(room))
+    }
+
+    /// In a folder larger than the room, the previews built follow the photograph opened, once it's well on its way
+    /// out of those built.
+    func follow() {
+        guard automatic, !held, let centre, let open = model.sourceItem else { return }
+        let items = model.library.items
+        guard let from = items.firstIndex(where: { $0.url == centre }), let to = items.firstIndex(where: { $0.url == open }) else { return }
+        guard abs(to - from) > Self.room(limit: model.renderArchive.limit) / 4 else { return }
+        // What's queued around the former place isn't wanted any more, unless it was asked for.
+        if !asked { queue.removeAll { !urgent.contains($0) }; total = done + queue.count + (current == nil ? 0 : 1) }
+        buildAhead()
     }
 
     /// Builds `items`' previews; `front` puts them before what's waiting. Asked for by hand, it says so at once,

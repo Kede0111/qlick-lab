@@ -36,6 +36,7 @@ extension EditorModel {
     }
 
     func changed(invalidateCache: Bool = true) {
+        cancelRest()
         heldPreview = nil
         scheduleToneCurve()
         if invalidateCache { previewCache.invalidate(); showingCachedPreview = false }
@@ -154,7 +155,7 @@ extension EditorModel {
         #if DEBUG
         willRender?()
         #endif
-        guard !rendering, !closing, applyHold == nil, let source, let engine else { return }
+        guard !rendering, !closing, applyHold == nil, !resting, let source, let engine else { return }
         let currentRevision = revision, snapshot = renderState, generation = sourceGeneration
         let frame = FrameID(revision: currentRevision, generation: generation)
         // A quick frame's settled render waits for a solve that started after
@@ -368,6 +369,7 @@ extension EditorModel {
                 // The photograph as exported, and whether the shown texture has fewer
                 // pixels: inspect grain in an export when it does. Qlick Lab: no develop time.
                 let photograph = crop.size(of: workingSize)
+                defer { runAfterDevelop() }
                 status = !settledFrame
                     ? "Preview · \(Int(reply.outputWidth)) × \(Int(reply.outputHeight))"
                     : "\(Int(photograph.width)) × \(Int(photograph.height))\(previewScale < 1 ? " · preview at \(Self.percent(previewScale))" : "")"
@@ -389,6 +391,7 @@ extension EditorModel {
             if currentRevision == revision, generation == sourceGeneration, !closing {
                 // Said on the canvas and in the status line, not in an alert (§6.10).
                 developFailure = error.localizedDescription; hideActivity()
+                afterDevelop = nil
             }
         }
     }
@@ -399,6 +402,7 @@ extension EditorModel {
         if lab.eyedropper != .balance { readScanPoint(lab.eyedropper, at: point); return }
         let scan = scanKind == .color
         guard isRaw || scan, let source, let engine, canChangeEdits else { NSSound.beep(); return }
+        endRest(marked: true)
         let generation = sourceGeneration
         let command: [String: JSONValue] = [
             "command": EngineCommand.pickBalance.json, "input": .string(source.path), "source_generation": .number(Double(generation)),
@@ -463,6 +467,8 @@ extension EditorModel {
     /// develops it again at that size, or whole past `screenPreviewMaximumScale`.
     func canvasScaleChanged() {
         if wantsOriginal { loadOriginalDetail(after: .milliseconds(160)) }
+        // Zoomed in on its kept develop: the photograph's own pixels are wanted now.
+        if resting, !canvasScale.fitting { endRest(marked: true) }
         guard fastPreview, ready, source != nil, !closing, !interacting, previewCurrent, let shown = screenFrameScale,
               let wanted = canvasScale.screenPixelsPerPhotoPixel, wanted > shown * 1.1 else { return }
         // Zoomed in with the part on screen at its own pixels already: nothing sharper to develop.
@@ -535,8 +541,16 @@ extension EditorModel {
     /// crop supersedes a count still running.
     func updateHistogram() {
         histogramRequest += 1
-        guard let image else { histogram = nil; waveform = nil; return }
         let request = histogramRequest, crop = crop, rotation = imageRotation
+        guard let image else {
+            // The kept develop's, until the photograph's own is in.
+            guard showsKeptRender, let kept = placeholder else { histogram = nil; waveform = nil; return }
+            Task.detached(priority: .userInitiated) { [weak self] in
+                guard let counted = ImageScopes.of(kept, crop: crop, rotation: rotation) else { return }
+                await self?.showHistogram(counted, request: request)
+            }
+            return
+        }
         Task.detached(priority: .userInitiated) { [weak self] in
             let counted = ImageScopes.of(image, crop: crop, rotation: rotation)
             await self?.showHistogram(counted, request: request)

@@ -261,7 +261,7 @@ extension EditorModel {
     /// A key of the Frontier's board on the photograph in Develop, `times` over.
     func pressFrontier(_ key: FrontierKey, times: Double = 1) {
         if key == .previous || key == .next { return move(by: key == .next ? 1 : -1, extending: false) }
-        if key == .straighten { return image == nil ? NSSound.beep() : autoStraighten() }
+        if key == .straighten { return image == nil && !awaitsDevelop ? NSSound.beep() : autoStraighten() }
         if key == .filmEdges { return toggleFilmEdges(sourceItem.map { [$0] } ?? []) }
         let paths = isScan ? ScanControls.keys : PrintKeys.paths(self)
         let colored = isScan ? scanKind == .color : PrintKeys.colored(self)

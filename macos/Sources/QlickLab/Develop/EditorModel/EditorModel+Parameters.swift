@@ -162,6 +162,7 @@ extension EditorModel {
 
     func beginInteraction() {
         if interactionStart == nil { interactionStart = state }
+        endRest()
         hideActivity()
     }
     func endInteraction(action: String = "Change Adjustment") {

@@ -53,7 +53,7 @@ extension EditorModel {
             if self?.trialImage != nil { try? await Task.sleep(for: .milliseconds(1100)) }
             guard let self, !Task.isCancelled else { return }
             self.activityTimer = nil
-            if !self.previewCurrent, !self.showingCachedPreview, !self.interacting, !self.renderFailed, self.source != nil {
+            if !self.previewCurrent, !self.showingCachedPreview, !self.interacting, !self.renderFailed, !self.showsRestedRender, self.source != nil {
                 self.showsActivity = true
             }
         }

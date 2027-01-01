@@ -23,6 +23,7 @@ import Darwin
     private static var running: SpeedBenchmark?
 
     static func start(_ model: EditorModel) {
+        WalkBenchmark.start(model)
         guard let path = ProcessInfo.processInfo.environment["SPEKTRAFILM_BENCHMARK_SPEED"] else { return }
         let benchmark = SpeedBenchmark(model: model, folder: URL(fileURLWithPath: path))
         running = benchmark

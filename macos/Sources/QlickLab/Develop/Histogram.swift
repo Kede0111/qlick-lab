@@ -70,8 +70,27 @@ struct ImageScopes: Equatable, Sendable {
     var histogram = Histogram()
     var waveform = Waveform()
 
+    /// A kept develop's, in its own colours, which are the preview's.
+    static func of(_ image: CGImage, crop: CropSettings, rotation: Int = 0, maxSamples: Int = 1 << 20) -> ImageScopes? {
+        guard let context = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0,
+                                      space: image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        guard let data = context.data else { return nil }
+        return of(data.assumingMemoryBound(to: UInt8.self), width: image.width, height: image.height, rowBytes: context.bytesPerRow,
+                  crop: crop, rotation: rotation, maxSamples: maxSamples)
+    }
+
     static func of(_ surface: IOSurface, crop: CropSettings, rotation: Int = 0, maxSamples: Int = 1 << 20) -> ImageScopes {
-        let size = CGSize(width: surface.width, height: surface.height)
+        surface.lock(options: .readOnly, seed: nil)
+        defer { surface.unlock(options: .readOnly, seed: nil) }
+        return of(surface.baseAddress.assumingMemoryBound(to: UInt8.self), width: surface.width, height: surface.height, rowBytes: surface.bytesPerRow,
+                  crop: crop, rotation: rotation, maxSamples: maxSamples)
+    }
+
+    private static func of(_ base: UnsafePointer<UInt8>, width photoWidth: Int, height photoHeight: Int, rowBytes: Int,
+                           crop: CropSettings, rotation: Int, maxSamples: Int) -> ImageScopes {
+        let size = CGSize(width: photoWidth, height: photoHeight)
         let area = crop.pixels(in: size)
         guard area.width >= 1, area.height >= 1, maxSamples > 0 else { return ImageScopes() }
         let width = Int(area.width), height = Int(area.height)
@@ -85,10 +104,6 @@ struct ImageScopes: Equatable, Sendable {
         var red = [UInt32](repeating: 0, count: waveWidth * 256)
         var green = red, blue = red
         var histogram = Histogram()
-        surface.lock(options: .readOnly, seed: nil)
-        defer { surface.unlock(options: .readOnly, seed: nil) }
-        let base = surface.baseAddress.assumingMemoryBound(to: UInt8.self)
-        let rowBytes = surface.bytesPerRow
         // A straightened crop is in the turned frame: turn each sample back
         // to the photograph, as CropGeometry.turn(_:by: -angle, about:).
         let (sin, cos) = (Foundation.sin(-crop.angle * .pi / 180), Foundation.cos(-crop.angle * .pi / 180))
@@ -99,7 +114,7 @@ struct ImageScopes: Equatable, Sendable {
                 let dy = area.minY + (Double(row) + 0.5) * area.height / Double(rows) - cy
                 let x = Int((cx + dx * cos - dy * sin).rounded(.down))
                 let y = Int((cy + dx * sin + dy * cos).rounded(.down))
-                guard x >= 0, x < surface.width, y >= 0, y < surface.height else { continue }
+                guard x >= 0, x < photoWidth, y >= 0, y < photoHeight else { continue }
                 let pixel = base + y * rowBytes + x * 4
                 let (r, g, b) = (Int(pixel[2]), Int(pixel[1]), Int(pixel[0]))
                 histogram.red[r] += 1; histogram.green[g] += 1; histogram.blue[b] += 1

@@ -11,6 +11,7 @@ import SwiftUI
         didSet {
             guard tool != oldValue else { return }
             draft = []; drag = nil; hover = nil; healing = []
+            if tool != nil { model?.endRest(marked: true) }
             model?.canvasScale.marking = tool == nil ? nil : self
             if tool != nil { model?.lab.annotating = false; model?.lab.developLoupe = false; model?.lab.pickingWhite = false }
             model?.canvasScale.refreshCursor()
