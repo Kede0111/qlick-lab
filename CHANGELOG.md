@@ -52,6 +52,13 @@
   halation; for a lab's scans, Tones (each one's own black and white points) and the saved presets; Crop, each one
   straightened by its own lines, and a scan cut to its film's edges; and the edits copied or from the photograph before. What
   isn't chosen stays as it is. One undo puts everything back.
+- **Walking from photograph to photograph** develops nothing any more: a photograph whose preview is kept shows it at once, its
+  histogram too, and is developed when it's rested on, or as soon as it's touched (a setting, a zoom, the crop). R, ⌘R, Y or
+  the test strip asked for before then wait for it instead of being lost. The picture was developed again each time, for the same result, which
+  kept the Mac busy and the next photographs waiting.
+- **More previews are kept**: a quarter of the room given to them in Settings › Upkeep, 2 GB at least, in place of a
+  twentieth; about 1,700 photographs at 10 GB, in place of 350. In a folder larger than that, the ones built are those around the photograph
+  open: before, the last ones built pushed out the nearest. The proxies already made stay until the previews need their room.
 - Undoing a change made to several photographs (Apply, a recipe, Reset Edits…) takes back that change alone: what was edited
   on one of them since stays. Before, the photograph went back whole to what it was before the change.
 - A change to several photographs writes nothing beside those it has nothing for.
