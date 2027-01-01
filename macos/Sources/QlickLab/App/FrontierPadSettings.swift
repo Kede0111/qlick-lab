@@ -3,8 +3,8 @@ import AppKit
 import SwiftUI
 
 /// Settings › Frontier: how the keys look on screen, then the numeric keypad as it lies on the desk, each key with what it presses, and beside it all it can
-/// press. A key is chosen on the drawing, or by pressing it; what's then clicked beside goes on it, in exchange with the
-/// key that had it, or leaves it when it was there.
+/// press. A key is chosen on the drawing, or by pressing it; what's then clicked beside goes on it, with what it can be
+/// pressed with, or leaves it when it was there. The same can be on several keys, and a key can have none.
 struct FrontierPadSettings: View {
     let pad: FrontierPad
     let keys: ShortcutStore
@@ -14,10 +14,12 @@ struct FrontierPadSettings: View {
     @State private var chosen: UInt16 = 89
 
     private static let cap: CGFloat = 50, gap: CGFloat = 5
+    /// A row of the choices, as high together as the keypad.
+    private static let choice = (span(5) - 5 * gap) / 6
     /// What a key can press, by rows.
-    private static let choices: [[FrontierKey]] = [
+    private static let choices: [[FrontierKey?]] = [
         [.lessCyan, .lessMagenta, .lessYellow], [.moreCyan, .moreMagenta, .moreYellow], [.lessDensity, .neutral, .moreDensity],
-        [.lessDensity3, .moreDensity3, .noColor], [.previous, .next, .straighten, .filmEdges]
+        [.lessDensity3, .moreDensity3, .noColor, .autoWhiteBalance], [.previous, .next, .straighten, .filmEdges], [nil]
     ]
 
     var body: some View {
@@ -92,11 +94,12 @@ struct FrontierPadSettings: View {
     private var keypad: some View {
         ZStack(alignment: .topLeading) {
             ForEach(FrontierPad.layout) { key in
-                let on = key.id == chosen, function = pad.keys[key.id]
+                let on = key.id == chosen, pressed = pad.keys[key.id] ?? []
+                let title = pressed.map(\.title).joined(separator: " · ")
                 Button { chosen = key.id } label: {
                     ZStack(alignment: .topLeading) {
                         Text(key.cap).font(Theme.ui(10)).foregroundStyle(Theme.dim).padding(.leading, 7).padding(.top, 5)
-                        if let function { FrontierLegend(key: function, plain: pad.classic).frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, 10) }
+                        legends(pressed)
                         // The switch.
                         if key.id == pad.toggle?.code {
                             Image(systemName: "power").font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.accent)
@@ -110,8 +113,8 @@ struct FrontierPadSettings: View {
                 }
                 .buttonStyle(.plain)
                 .offset(x: CGFloat(key.column) * (Self.cap + Self.gap), y: CGFloat(key.row) * (Self.cap + Self.gap))
-                .help(function?.title ?? "")
-                .accessibilityLabel("Keypad \(key.cap)").accessibilityValue(function?.title ?? "None")
+                .help(title)
+                .accessibilityLabel("Keypad \(key.cap)").accessibilityValue(title.isEmpty ? "None" : title)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -121,21 +124,36 @@ struct FrontierPadSettings: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Theme.line, lineWidth: 1))
     }
 
+    /// Two at most on a cap, one over the other; the others are in its tooltip.
+    private func legends(_ pressed: [FrontierKey]) -> some View {
+        VStack(spacing: 1) {
+            if let first = pressed.first { FrontierLegend(key: first, plain: pad.classic) }
+            if pressed.count == 2 { FrontierLegend(key: pressed[1], plain: pad.classic) }
+            if pressed.count > 2 { Text("…").font(Theme.ui(11.5, weight: .medium)).foregroundStyle(Theme.paper).frame(height: 16) }
+        }
+        .padding(.trailing, pressed.count > 1 ? 7 : 0)
+        // Beside the key's own name once there are two.
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pressed.count > 1 ? .trailing : .center).padding(.top, pressed.count > 1 ? 0 : 10)
+    }
+
     private var functions: some View {
         VStack(spacing: Self.gap) {
             ForEach(Self.choices.indices, id: \.self) { row in
                 HStack(spacing: Self.gap) {
                     ForEach(Self.choices[row].indices, id: \.self) { column in
-                        let function = Self.choices[row][column], on = pad.keys[chosen] == function
-                        Button { pad.set(on ? nil : function, for: chosen) } label: {
-                            FrontierLegend(key: function, plain: pad.classic)
-                            .frame(maxWidth: .infinity).frame(height: Self.cap)
+                        let function = Self.choices[row][column], pressed = pad.keys[chosen] ?? []
+                        let on = function.map(pressed.contains) ?? pressed.isEmpty
+                        Button { pad.choose(function, for: chosen) } label: {
+                            Group {
+                                if let function { FrontierLegend(key: function, plain: pad.classic) } else { Text("None").font(Theme.ui(11.5, weight: .medium)).foregroundStyle(Theme.paper) }
+                            }
+                            .frame(maxWidth: .infinity).frame(height: Self.choice)
                             .background(Capsule().fill(Color.white.opacity(on ? 0.16 : 0)).frame(height: 30).padding(.horizontal, 3))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
-                        .help(function.title)
-                        .accessibilityLabel(function.title)
+                        .help(function?.title ?? "This key presses nothing")
+                        .accessibilityLabel(function?.title ?? "None")
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }
                 }

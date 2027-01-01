@@ -19,8 +19,8 @@ import XCTest
     func testTheKeysLieAsOnTheFrontiersBoard() {
         let pad = FrontierPad(defaults: defaults)
         let caps: [(FrontierKey, String)] = [(.lessCyan, "7"), (.lessMagenta, "8"), (.lessYellow, "9"), (.moreCyan, "4"), (.moreMagenta, "5"), (.moreYellow, "6"),
-                                             (.lessDensity, "1"), (.neutral, "2"), (.moreDensity, "3"), (.lessDensity3, "0"), (.moreDensity3, "↩"), (.straighten, "*"), (.filmEdges, "/")]
-        for (key, cap) in caps { XCTAssertEqual(FrontierPad.layout.first { pad.keys[$0.id] == key }?.cap, cap, key.title) }
+                                             (.lessDensity, "1"), (.neutral, "2"), (.moreDensity, "3"), (.lessDensity3, "0"), (.moreDensity3, "↩"), (.straighten, "*"), (.filmEdges, "/"), (.autoWhiteBalance, "−")]
+        for (key, cap) in caps { XCTAssertEqual(FrontierPad.layout.first { pad.keys[$0.id] == [key] }?.cap, cap, key.title) }
         XCTAssertEqual(FrontierPad.layout.count, 17)
         XCTAssertEqual(Set(FrontierPad.layout.map(\.id)).count, 17)
     }
@@ -33,7 +33,7 @@ import XCTest
         XCTAssertEqual(FrontierKey.noColor.pressed([1, 2, 3, 4]), [0, 0, 0, 4])
         XCTAssertNil(FrontierKey.neutral.pressed([1, 2, 3, 0]))
         XCTAssertNil(FrontierKey.moreDensity.pressed([0, 0, 0, ScannerSettings.keyReach]))
-        for key in [FrontierKey.straighten, .filmEdges, .previous, .next] { XCTAssertNil(key.pressed([1, 2, 3, 4])) }
+        for key in [FrontierKey.straighten, .filmEdges, .autoWhiteBalance, .previous, .next] { XCTAssertNil(key.pressed([1, 2, 3, 4])) }
         // Black and white has density alone.
         XCTAssertNil(FrontierKey.moreCyan.pressed([0, 0, 0, 0], colored: false))
         XCTAssertNil(FrontierKey.noColor.pressed([1, 0, 0, 0], colored: false))
@@ -45,16 +45,20 @@ import XCTest
         XCTAssertFalse(pad.active)
         XCTAssertFalse(pad.keyDown(event(89)) { _ in XCTFail("pressed") })
         pad.active = true
-        // The digits over the letters and a keypad key with nothing on it too.
+        // The digits over the letters too.
         XCTAssertFalse(pad.keyDown(event(26)) { _ in XCTFail("pressed") })
-        XCTAssertFalse(pad.keyDown(event(78)) { _ in XCTFail("pressed") })
+        // A keypad key with nothing on it does nothing, and doesn't rate.
+        pad.choose(nil, for: 83)
+        XCTAssertTrue(pad.keyDown(event(83)) { _ in XCTFail("pressed") })
+        XCTAssertTrue(pad.keyDown(event(69)) { _ in XCTFail("pressed") })
+        XCTAssertTrue(pad.down.isEmpty)
         var pressed: [FrontierKey] = []
-        XCTAssertTrue(pad.keyDown(event(89)) { pressed.append($0) })
+        XCTAssertTrue(pad.keyDown(event(89)) { pressed += $0 })
         XCTAssertEqual(pressed, [.lessCyan])
-        XCTAssertEqual(pad.down, .lessCyan)
+        XCTAssertEqual(pad.down, [.lessCyan])
         XCTAssertFalse(pad.keyUp(91))
         XCTAssertTrue(pad.keyUp(89))
-        XCTAssertNil(pad.down)
+        XCTAssertTrue(pad.down.isEmpty)
     }
 
     func testAKeyHeldGoesOnAtItsPace() {
@@ -65,16 +69,18 @@ import XCTest
         XCTAssertEqual(count, 4)
     }
 
-    func testAKeyChangedIsKeptAndNoneIsLost() {
+    func testAKeyChangedIsKeptAndTheOthersStay() {
         let pad = FrontierPad(defaults: defaults)
         pad.active = true
-        pad.set(.straighten, for: 89)
-        XCTAssertEqual(pad.keys[89], .straighten)
-        XCTAssertEqual(pad.keys[67], .lessCyan)
-        pad.set(nil, for: 84)
+        pad.choose(.straighten, for: 89)
+        // On two keys at once.
+        XCTAssertEqual(pad.keys[89], [.straighten])
+        XCTAssertEqual(pad.keys[67], [.straighten])
+        pad.choose(nil, for: 84)
+        XCTAssertNil(pad.keys[84])
         XCTAssertFalse(pad.classic)
         pad.classic = true
-        XCTAssertEqual(pad.changes, 3)
+        XCTAssertEqual(pad.changes, 2)
         let again = FrontierPad(defaults: defaults)
         XCTAssertTrue(again.active)
         XCTAssertTrue(again.classic)
@@ -83,18 +89,66 @@ import XCTest
         XCTAssertEqual(FrontierPad(defaults: defaults).keys, FrontierPad.standard)
     }
 
+    func testAKeyPressesSeveralAtOnce() {
+        let pad = FrontierPad(defaults: defaults)
+        pad.active = true
+        for key in [FrontierKey.lessDensity, .moreMagenta, .moreCyan] { pad.choose(key, for: 69) }
+        XCTAssertEqual(pad.keys[69], [.moreCyan, .moreMagenta, .lessDensity])
+        var pressed: [FrontierKey] = []
+        XCTAssertTrue(pad.keyDown(event(69)) { pressed = $0 })
+        XCTAssertEqual(pressed, [.moreCyan, .moreMagenta, .lessDensity])
+        XCTAssertEqual(pad.down, pressed)
+        XCTAssertEqual(FrontierPad(defaults: defaults).keys, pad.keys)
+        // Chosen again, it leaves; one of the same channel takes its place.
+        pad.choose(.moreMagenta, for: 69)
+        pad.choose(.moreDensity3, for: 69)
+        XCTAssertEqual(pad.keys[69], [.moreCyan, .moreDensity3])
+        pad.choose(.noColor, for: 69)
+        XCTAssertEqual(pad.keys[69], [.moreDensity3, .noColor])
+        // What leaves the photograph goes alone.
+        pad.choose(.next, for: 69)
+        XCTAssertEqual(pad.keys[69], [.next])
+        pad.choose(.next, for: 69)
+        XCTAssertNil(pad.keys[69])
+    }
+
+    /// Held, the clicks go on without the white balance.
+    func testAHeldKeyBalancesOnce() {
+        let pad = FrontierPad(defaults: defaults)
+        pad.active = true
+        pad.choose(.moreDensity, for: 78)
+        var pressed: [[FrontierKey]] = []
+        for step in 0..<3 { XCTAssertTrue(pad.keyDown(event(78, held: step > 0, at: 1 + Double(step) * 0.2)) { pressed.append($0) }) }
+        XCTAssertEqual(pressed, [[.moreDensity, .autoWhiteBalance], [.moreDensity], [.moreDensity]])
+    }
+
+    /// A keypad changed before the white balance had a key, every key of it written, gets it on −, unless − was used.
+    func testTheWhiteBalanceGoesToItsPlaceOnAKeypadChangedBefore() {
+        var saved = Dictionary(uniqueKeysWithValues: FrontierPad.layout.map { (String($0.id), "") })
+        saved["65"] = "next"; saved["76"] = "moreDensity3"
+        defaults.set(saved, forKey: FrontierPad.keysKey)
+        let pad = FrontierPad(defaults: defaults)
+        XCTAssertEqual(pad.keys, [65: [.next], 76: [.moreDensity3], 78: [.autoWhiteBalance]])
+        // Taken off since, it stays off.
+        pad.choose(nil, for: 78)
+        XCTAssertNil(FrontierPad(defaults: defaults).keys[78])
+        saved["78"] = "previous"
+        defaults.set(saved, forKey: FrontierPad.keysKey)
+        XCTAssertEqual(FrontierPad(defaults: defaults).keys[78], [.previous])
+    }
+
     /// The film's edges on / for a keypad changed before they were on it, unless another key is there or it was emptied since.
     func testAKeyAddedSinceGoesToItsPlace() {
         defaults.set(["67": "straighten", "89": "moreCyan"], forKey: FrontierPad.keysKey)
         let pad = FrontierPad(defaults: defaults)
-        XCTAssertEqual(pad.keys[75], .filmEdges)
-        XCTAssertEqual(pad.keys[89], .moreCyan)
-        pad.set(nil, for: 75)
+        XCTAssertEqual(pad.keys[75], [.filmEdges])
+        XCTAssertEqual(pad.keys[89], [.moreCyan])
+        pad.choose(nil, for: 75)
         XCTAssertNil(FrontierPad(defaults: defaults).keys[75])
         pad.reset()
-        XCTAssertEqual(FrontierPad(defaults: defaults).keys[75], .filmEdges)
+        XCTAssertEqual(FrontierPad(defaults: defaults).keys[75], [.filmEdges])
         defaults.set(["75": "next"], forKey: FrontierPad.keysKey)
-        XCTAssertEqual(FrontierPad(defaults: defaults).keys[75], .next)
+        XCTAssertEqual(FrontierPad(defaults: defaults).keys[75], [.next])
         // Nor on the key that turns the keypad on and off.
         defaults.set(["67": "straighten"], forKey: FrontierPad.keysKey)
         defaults.set("75|Keypad /", forKey: FrontierPad.switchKey)
@@ -141,7 +195,7 @@ import XCTest
         // Num Lock given a key of the Frontier's before there was a switch: it keeps it.
         defaults.removeObject(forKey: FrontierPad.switchKey)
         let other = FrontierPad(defaults: defaults)
-        other.set(.neutral, for: 71)
+        other.choose(.neutral, for: 71)
         XCTAssertNil(FrontierPad(defaults: defaults).toggle)
     }
 

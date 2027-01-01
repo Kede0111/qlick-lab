@@ -21,9 +21,10 @@
   what the density key does.
 - **The numeric keypad as the Frontier's board**: an icon by Frontier in Develop, or Develop › Frontier Keypad
   (⌥⌘K), gives the keypad to the Frontier's keys, laid as on the scanner: 7 8 9 less cyan, magenta and yellow, 4 5 6 more,
-  1 and 3 less and more density, 2 back to neutral, 0 and Enter by three clicks; and * straightens the photograph. Held, a
-  key goes on, one step to undo. Off, and everywhere but Develop, the keypad rates as before. Settings › Frontier
-  draws the keypad to change what each key presses. Num Lock alone turns it on and off, or any single key chosen there,
+  1 and 3 less and more density, 2 back to neutral, 0 and Enter by three clicks; * straightens the photograph, and −
+  gives a RAW its auto white balance. Held, a key goes on, one step to undo. Off, and everywhere but Develop, the keypad
+  rates as before. Settings › Frontier draws the keypad to change what each key presses: nothing, one thing or several at
+  once, and the same on as many keys as you like. Num Lock alone turns it on and off, or any single key chosen there,
   and a red lamp in the title bar says it's on; in the rooms where the keypad rates, the lamp is an outline.
 - **Film Edges** crops a scan to its photograph, by its edges: the camera's gate against the black of the film, or the
   scanner's mask, each side found on its own as a line, never by an average. The photograph is straightened on its film at

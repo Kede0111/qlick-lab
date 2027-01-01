@@ -318,9 +318,9 @@ final class EdgeSplitView: NSSplitView {
         guard on === window, padPresses,
               // Return closes the card being cut.
               event.keyCode != 76 || model.retouch.tool == nil else { return false }
-        return pad.keyDown(event) { key in
-            if event.isARepeat, !holdingPad, key.press != nil { holdingPad = true; model.beginInteraction() }
-            model.pressFrontier(key, times: times)
+        return pad.keyDown(event) { keys in
+            if event.isARepeat, !holdingPad, keys.contains(where: { $0.press != nil }) { holdingPad = true; model.beginInteraction() }
+            model.pressFrontier(keys, times: times)
         }
     }
 

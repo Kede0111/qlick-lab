@@ -4,13 +4,13 @@ import SwiftUI
 
 /// The keys of the Frontier's own board: a click less or more of cyan, magenta, yellow and density, three of density at
 /// once, density back to neutral, the colours back to none; and the
-/// photograph levelled, cropped to its film's edges, or the one before or after.
+/// photograph balanced, levelled, cropped to its film's edges, or the one before or after.
 enum FrontierKey: String, CaseIterable, Codable, Sendable {
     case lessCyan, lessMagenta, lessYellow
     case moreCyan, moreMagenta, moreYellow
     case lessDensity, neutral, moreDensity
     case lessDensity3, moreDensity3, noColor
-    case previous, next, straighten, filmEdges
+    case previous, next, straighten, filmEdges, autoWhiteBalance
 
     /// The channel it presses (cyan, magenta, yellow, density), and by how many clicks.
     var press: (channel: Int, clicks: Double)? {
@@ -25,7 +25,7 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         case .moreDensity: (3, 1)
         case .lessDensity3: (3, -3)
         case .moreDensity3: (3, 3)
-        case .neutral, .noColor, .previous, .next, .straighten, .filmEdges: nil
+        case .neutral, .noColor, .previous, .next, .straighten, .filmEdges, .autoWhiteBalance: nil
         }
     }
 
@@ -48,6 +48,7 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         case .next: "▷"
         case .straighten: "⌖"
         case .filmEdges: "⛶"
+        case .autoWhiteBalance: "AWB"
         }
     }
 
@@ -69,6 +70,25 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         case .next: "Next photograph"
         case .straighten: "Straighten automatically"
         case .filmEdges: "Crop to film edges"
+        case .autoWhiteBalance: "Auto white balance"
+        }
+    }
+
+    /// Done once a press, however long the key is held.
+    var once: Bool { self == .filmEdges || self == .autoWhiteBalance }
+
+    /// Whether one key of the keypad can press both: not two of the same channel, and what leaves the photograph or
+    /// opens the crop tool goes alone.
+    func goes(with other: FrontierKey) -> Bool {
+        let alone: Set<FrontierKey> = [.previous, .next, .straighten]
+        return !alone.contains(self) && !alone.contains(other) && channels.isDisjoint(with: other.channels)
+    }
+
+    private var channels: Set<Int> {
+        switch self {
+        case .neutral: [3]
+        case .noColor: [0, 1, 2]
+        default: press.map { [$0.channel] } ?? []
         }
     }
 
@@ -120,11 +140,14 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         PadKey(id: 83, cap: "1", column: 0, row: 3), PadKey(id: 84, cap: "2", column: 1, row: 3), PadKey(id: 85, cap: "3", column: 2, row: 3), PadKey(id: 76, cap: "↩", column: 3, row: 3, rows: 2),
         PadKey(id: 82, cap: "0", column: 0, row: 4, columns: 2), PadKey(id: 65, cap: ".", column: 2, row: 4)
     ]
-    /// The Frontier's own places, and the level and the film's edges on keys it leaves free.
-    nonisolated static let standard: [UInt16: FrontierKey] = [
-        89: .lessCyan, 91: .lessMagenta, 92: .lessYellow, 86: .moreCyan, 87: .moreMagenta, 88: .moreYellow,
-        83: .lessDensity, 84: .neutral, 85: .moreDensity, 82: .lessDensity3, 76: .moreDensity3, 67: .straighten, 75: .filmEdges
+    /// The Frontier's own places, and the level, the film's edges and the white balance on keys it leaves free.
+    nonisolated static let standard: [UInt16: [FrontierKey]] = [
+        89: [.lessCyan], 91: [.lessMagenta], 92: [.lessYellow], 86: [.moreCyan], 87: [.moreMagenta], 88: [.moreYellow],
+        83: [.lessDensity], 84: [.neutral], 85: [.moreDensity], 82: [.lessDensity3], 76: [.moreDensity3], 67: [.straighten], 75: [.filmEdges],
+        78: [.autoWhiteBalance]
     ]
+    /// Written with the keys: those saved without it are from before the white balance had a key.
+    private nonisolated static let version = "version"
     nonisolated static let activeKey = "qlick.frontierPad", keysKey = "qlick.frontierPadKeys", classicKey = "qlick.frontierClassic", switchKey = "qlick.frontierPadSwitch"
     /// The key that turns the keypad to the Frontier and back, by where it is, and its cap.
     struct Switch: Equatable, Sendable {
@@ -140,11 +163,12 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
     /// The keys on screen in black and white, more over less, density in a column of its own; else as on the scanner's
     /// board, with its colours.
     var classic: Bool { didSet { defaults.set(classic, forKey: Self.classicKey) } }
-    private(set) var keys: [UInt16: FrontierKey]
+    /// What each key presses, all at once. A key that presses nothing isn't here; the same can be on several.
+    private(set) var keys: [UInt16: [FrontierKey]]
     /// Nil when only the menu's command and the icon do it.
     private(set) var toggle: Switch?
-    /// The key held down on the keypad, sunk on screen too.
-    private(set) var down: FrontierKey?
+    /// What the key held down on the keypad presses, sunk on screen too.
+    private(set) var down: [FrontierKey] = []
     @ObservationIgnored private var held: UInt16?
     @ObservationIgnored private var lastPress = 0.0
     @ObservationIgnored private let defaults: UserDefaults
@@ -155,9 +179,16 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         classic = defaults.bool(forKey: Self.classicKey)
         let saved = defaults.dictionary(forKey: Self.keysKey) as? [String: String]
         keys = saved.map { saved in
-            var keys = Dictionary(saved.compactMap { code, name in UInt16(code).flatMap { code in FrontierKey(rawValue: name).map { (code, $0) } } }, uniquingKeysWith: { first, _ in first })
+            var keys: [UInt16: [FrontierKey]] = [:]
+            for (code, names) in saved {
+                let pressed = names.split(separator: ",").compactMap { FrontierKey(rawValue: String($0)) }
+                if let code = UInt16(code), !pressed.isEmpty { keys[code] = pressed }
+            }
             // A key added since they were saved goes to its own place, unless one was put or left empty there.
-            for (code, key) in Self.standard where saved[String(code)] == nil && !keys.values.contains(key) { keys[code] = key }
+            for (code, pressed) in Self.standard where !keys.values.contains(where: { !Set($0).isDisjoint(with: pressed) }) {
+                let new = saved[String(code)] == nil || (saved[Self.version] == nil && pressed == [.autoWhiteBalance] && keys[code] == nil)
+                if new { keys[code] = pressed }
+            }
             return keys
         } ?? Self.standard
         if let saved = defaults.string(forKey: Self.switchKey) {
@@ -208,11 +239,15 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
 
     struct ToggleProblem: Error, Equatable { let words: String }
 
-    /// Gives `code` another key, or none. The one that had it takes this one's in exchange, so that none is lost.
-    func set(_ key: FrontierKey?, for code: UInt16) {
-        guard keys[code] != key else { return }
-        if let key, let other = keys.first(where: { $0.value == key })?.key { keys[other] = keys[code] }
-        keys[code] = key
+    /// Adds `key` to what `code` presses, in place of what it can't go with, or takes it off when it's there; nil takes
+    /// all off. The other keys keep theirs.
+    func choose(_ key: FrontierKey?, for code: UInt16) {
+        var pressed: [FrontierKey] = []
+        if let key {
+            let now = keys[code] ?? []
+            pressed = now.contains(key) ? now.filter { $0 != key } : now.filter(key.goes) + [key]
+        }
+        keys[code] = pressed.isEmpty ? nil : FrontierKey.allCases.filter(pressed.contains)
         save()
     }
 
@@ -223,7 +258,9 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
 
     private func save() {
         if keys == Self.standard { return defaults.removeObject(forKey: Self.keysKey) }
-        defaults.set(Dictionary(uniqueKeysWithValues: Self.layout.map { (String($0.id), keys[$0.id]?.rawValue ?? "") }), forKey: Self.keysKey)
+        var saved = Dictionary(uniqueKeysWithValues: Self.layout.map { (String($0.id), (keys[$0.id] ?? []).map(\.rawValue).joined(separator: ",")) })
+        saved[Self.version] = "2"
+        defaults.set(saved, forKey: Self.keysKey)
     }
 
     /// What the icon and the lamp say under the pointer: what it does, and its keys.
@@ -235,15 +272,15 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
     // MARK: The keypad
 
     /// A key of the keypad went down: `press` is given the Frontier's, unless it's held and it's too soon to press again.
-    /// False when the keypad's key is none of the Frontier's.
-    func keyDown(_ event: NSEvent, press: (FrontierKey) -> Void) -> Bool {
-        guard active, let key = keys[event.keyCode] else { return false }
-        // On and off again, once a press.
-        if event.isARepeat, key == .filmEdges { return true }
-        guard !event.isARepeat || event.timestamp - lastPress >= Self.repeats else { return true }
+    /// One left empty does nothing. False when the key isn't the keypad's.
+    func keyDown(_ event: NSEvent, press: ([FrontierKey]) -> Void) -> Bool {
+        guard active, Self.layout.contains(where: { $0.id == event.keyCode }) else { return false }
+        guard let all = keys[event.keyCode] else { return true }
+        let pressed = event.isARepeat ? all.filter { !$0.once } : all
+        guard !pressed.isEmpty, !event.isARepeat || event.timestamp - lastPress >= Self.repeats else { return true }
         lastPress = event.timestamp
-        held = event.keyCode; down = key
-        press(key)
+        held = event.keyCode; down = all
+        press(pressed)
         return true
     }
 
@@ -254,23 +291,30 @@ enum FrontierKey: String, CaseIterable, Codable, Sendable {
         return true
     }
 
-    func release() { held = nil; down = nil }
+    func release() { held = nil; down = [] }
 }
 
 extension EditorModel {
-    /// A key of the Frontier's board on the photograph in Develop, `times` over.
-    func pressFrontier(_ key: FrontierKey, times: Double = 1) {
-        if key == .previous || key == .next { return move(by: key == .next ? 1 : -1, extending: false) }
-        if key == .straighten { return image == nil && !awaitsDevelop ? NSSound.beep() : autoStraighten() }
-        if key == .filmEdges { return toggleFilmEdges(sourceItem.map { [$0] } ?? []) }
+    /// Keys of the Frontier's board on the photograph in Develop, pressed together, `times` over: their clicks are one step.
+    func pressFrontier(_ keys: [FrontierKey], times: Double = 1) {
         let paths = isScan ? ScanControls.keys : PrintKeys.paths(self)
         let colored = isScan ? scanKind == .color : PrintKeys.colored(self)
-        let clicks = FrontierBoard.clicks(self, paths)
-        guard let next = key.pressed(clicks, times: times, colored: colored) else {
-            if !colored, key.press.map({ $0.channel < 3 }) ?? (key == .noColor) { NSSound.beep() }
-            return
+        let before = FrontierBoard.clicks(self, paths)
+        let clicks = keys.reduce(before) { $1.pressed($0, times: times, colored: colored) ?? $0 }
+        if clicks != before { setFrontier(clicks, paths) }
+        // Colours alone, in black and white.
+        if !colored, !keys.isEmpty, keys.allSatisfy({ key in key.press.map { $0.channel < 3 } ?? (key == .noColor) }) { NSSound.beep() }
+        let open = sourceItem.map { [$0] } ?? []
+        for key in keys {
+            switch key {
+            case .previous, .next: move(by: key == .next ? 1 : -1, extending: false)
+            case .straighten: if image == nil, !awaitsDevelop { NSSound.beep() } else { autoStraighten() }
+            // With others on the key, each is for the photographs it suits.
+            case .filmEdges: if keys.count == 1 || showsFilmEdges { toggleFilmEdges(open) }
+            case .autoWhiteBalance: if keys.count == 1 || isRaw { labAuto(whiteBalance: true, exposure: nil, to: open) }
+            default: break
+            }
         }
-        setFrontier(next, paths)
     }
 
     /// The clicks of the Frontier's keys, those that changed, in one step.
@@ -367,7 +411,7 @@ struct FrontierBoard: View {
         } label: {
             FrontierLegend(key: key, says: says, plain: pad.classic)
         }
-        .buttonStyle(FrontierCapStyle(down: pad.down == key))
+        .buttonStyle(FrontierCapStyle(down: pad.down.contains(key)))
         .help("\(key.title)\(single ? " · ⇧-click: 3" : "")")
         .accessibilityLabel(key.title)
     }
