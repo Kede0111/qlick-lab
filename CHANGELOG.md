@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.7 — lab scans, the Frontier's keys, faster from photograph to photograph
 
 - **Lab scans**: a TIFF or JPEG scanned by a lab is retouched as the finished picture it is, without being developed
   again, or developed on film as any other photograph: Treat As says which, at import or at any time, for one
